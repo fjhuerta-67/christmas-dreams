@@ -1,0 +1,81 @@
+name: Christmas Dreams CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  linux-core-tests:
+    name: Linux Headless Core & Determinism Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure & build core tests (Release size-optimized)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target test_m0_core -j
+
+      - name: Run deterministic FPS & 6DoF core test suite
+        run: ./build/test_m0_core
+
+      - name: Check headless test binary size
+        run: python3 tools/check_size.py ./build/test_m0_core 153600
+
+  windows-m0-build:
+    name: Windows x64 M0 Build (Dynamic Vulkan + Slang + <=150 KB Gate)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch header-only Khronos Vulkan-Headers (0 runtime bytes)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.3.296 https://github.com/KhronosGroup/Vulkan-Headers.git deps/Vulkan-Headers
+
+      - name: Fetch latest Shader Slang compiler (slangc)
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shader-slang/slang/releases/latest" -Headers @{ "User-Agent" = "ChristmasDreamsCI" }
+          $asset = $rel.assets | Where-Object { $_.name -match "^slang-.*-windows-x86_64\.zip$" } | Select-Object -First 1
+          if (-not $asset) { throw "Could not find Windows x86_64 Slang release zip" }
+          Write-Host "Downloading $($asset.name)..."
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile slang.zip
+          Expand-Archive -Path slang.zip -DestinationPath deps/slang -Force
+          echo "$PWD\deps\slang\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Compile Slang shaders -> SPIR-V & embed into C++ header
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          slangc shaders/m0_greybox.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry vs_main -stage vertex -o build/m0_vs.spv
+          slangc shaders/m0_greybox.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry fs_main -stage fragment -o build/m0_fs.spv
+          python tools/embed_spv.py build/m0_vs.spv build/m0_fs.spv src/gfx/m0_shaders_spv.h
+
+      - name: Configure & build Release ChristmasDreams.exe (MSVC /O1 /LTCG)
+        shell: pwsh
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DVULKAN_HEADERS_DIR="$PWD/deps/Vulkan-Headers/include"
+          cmake --build build --config Release
+
+      - name: Run Windows deterministic core tests
+        shell: pwsh
+        run: .\build\Release\test_m0_core.exe
+
+      - name: Enforce M0 Binary Size Gate (<= 150 KB)
+        shell: pwsh
+        run: python tools/check_size.py build/Release/ChristmasDreams.exe 153600
+
+      - name: Upload ChristmasDreams-win64-M0 playable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChristmasDreams-win64-M0
+          path: |
+            build/Release/ChristmasDreams.exe
+            README.md
+            docs/

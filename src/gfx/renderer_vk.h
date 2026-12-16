@@ -1,0 +1,90 @@
+#pragma once
+
+#include <vector>
+#include "core/config.h"
+#include "core/math.h"
+#include "gfx/vk_loader.h"
+#include "platform/platform.h"
+#include "sim/level_gen.h"
+
+namespace cd {
+
+struct GpuBuffer {
+    VkBuffer       buf  = VK_NULL_HANDLE;
+    VkDeviceMemory mem  = VK_NULL_HANDLE;
+    void*          map  = nullptr;
+    VkDeviceSize   size = 0;
+};
+
+struct RendererVk {
+    static constexpr u32 kMaxFramesInFlight = 2;
+
+    VkApi            vk{};
+    VkInstance       instance        = VK_NULL_HANDLE;
+    VkSurfaceKHR     surface         = VK_NULL_HANDLE;
+    VkPhysicalDevice phys_dev        = VK_NULL_HANDLE;
+    VkDevice         device          = VK_NULL_HANDLE;
+    VkQueue          graphics_queue  = VK_NULL_HANDLE;
+    u32              graphics_family = 0;
+
+    bool has_colorspace_ext = false;
+    bool has_hdr_meta_ext   = false;
+    u32  output_mode        = 0;  // 0=linear->sRGB RT, 1=HDR10 PQ, 2=scRGB linear, 3=manual sRGB
+    char gpu_name[128]      = {};
+
+    VkSwapchainKHR             swapchain        = VK_NULL_HANDLE;
+    VkFormat                   swapchain_format = VK_FORMAT_B8G8R8A8_SRGB;
+    VkColorSpaceKHR            swapchain_cs     = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    VkExtent2D                 extent           = {1280, 720};
+    std::vector<VkImage>       swap_images;
+    std::vector<VkImageView>   swap_views;
+    std::vector<VkFramebuffer> framebuffers;
+
+    VkImage        depth_image = VK_NULL_HANDLE;
+    VkDeviceMemory depth_mem   = VK_NULL_HANDLE;
+    VkImageView    depth_view  = VK_NULL_HANDLE;
+
+    VkRenderPass     render_pass     = VK_NULL_HANDLE;
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    VkPipeline       pipeline        = VK_NULL_HANDLE;
+
+    VkCommandPool   cmd_pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd_bufs[kMaxFramesInFlight]{};
+    VkSemaphore     img_avail[kMaxFramesInFlight]{};
+    VkSemaphore     render_done[kMaxFramesInFlight]{};
+    VkFence         in_flight[kMaxFramesInFlight]{};
+    u32             frame_idx = 0;
+
+    GpuBuffer static_vb{};
+    GpuBuffer static_ib{};
+    u32       static_index_count = 0;
+
+    GpuBuffer dyn_vb[kMaxFramesInFlight]{};
+    GpuBuffer dyn_ib[kMaxFramesInFlight]{};
+
+    bool init(const PlatformWindow& win, const Config& cfg);
+    void shutdown();
+
+    bool upload_static_level(const std::vector<GreyboxVertex>& verts, const std::vector<u32>& indices);
+    bool draw_frame(
+        const PlatformWindow& win,
+        const Config& cfg,
+        LevelMode mode,
+        const Vec3& cam_pos,
+        const Quat& cam_rot,
+        f32 sim_time,
+        const std::vector<GreyboxVertex>& dyn_verts,
+        const std::vector<u32>& dyn_indices);
+
+    const char* output_mode_label() const;
+
+  private:
+    bool create_swapchain_and_targets(u32 width, u32 height, const Config& cfg);
+    void destroy_swapchain_and_targets();
+    bool create_pipeline();
+    u32  find_memory_type(u32 type_bits, VkMemoryPropertyFlags props) const;
+    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, GpuBuffer& out, bool map);
+    void destroy_buffer(GpuBuffer& buf);
+};
+
+}  // namespace cd

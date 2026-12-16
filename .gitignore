@@ -1,0 +1,22 @@
+# Build artifacts
+build/
+out/
+dist/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.spv
+src/gfx/m0_shaders_spv.h
+
+# IDE / OS
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local user overrides
+config.local.ini

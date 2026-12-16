@@ -1,0 +1,245 @@
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "core/config.h"
+#include "core/math.h"
+#include "core/rng.h"
+#include "game/world.h"
+
+namespace {
+
+int g_failed = 0;
+
+void check(bool cond, const char* msg, int line) {
+    if (!cond) {
+        std::printf("FAIL [line %d]: %s\n", line, msg);
+        ++g_failed;
+    }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+void test_math_and_quaternions() {
+    using namespace cd;
+
+    // 1. Verify Smallest-Three 29-bit quaternion compression accuracy (M2 6DoF netcode readiness).
+    Quat q = Quat::normalize(
+        Quat::from_axis_angle({0.3f, 0.8f, -0.5f}, 1.9f) *
+        Quat::from_axis_angle({0.0f, 0.0f, 1.0f}, -0.7f));
+    u32 packed = Quat::pack_smallest_three_29b(q);
+    Quat unpacked = Quat::unpack_smallest_three_29b(packed);
+    f32 dot_q = std::fabs(q.w * unpacked.w + q.x * unpacked.x + q.y * unpacked.y + q.z * unpacked.z);
+    CHECK(dot_q > 0.9999f);
+
+    // 2. Verify Reverse-Z infinite perspective maps z = -near to NDC z = 1.0 and far points toward 0.0.
+    Mat4 proj = Mat4::perspective_vk_reverse_z(100.0f, 16.0f / 9.0f, 0.1f);
+    Vec4 near_pt = proj.mul({0.0f, 0.0f, -0.1f, 1.0f});
+    Vec4 far_pt  = proj.mul({0.0f, 0.0f, -1000.0f, 1.0f});
+    f32 ndc_near = near_pt.z / near_pt.w;
+    f32 ndc_far  = far_pt.z / far_pt.w;
+    CHECK(std::fabs(ndc_near - 1.0f) < 1e-4f);
+    CHECK(ndc_far > 0.0f && ndc_far < 0.001f);
+    CHECK(ndc_near > ndc_far);
+}
+
+void test_config_roundtrip() {
+    using namespace cd;
+
+    Config src{};
+    src.dm_mode             = DeathmatchMode::LastSeriousCookie;
+    src.dm_max_players      = 16;
+    src.dm_arena_mode       = LevelMode::Flight6DoF;
+    src.dm_seed             = 123456789ULL;
+    src.hdr_mode            = HdrMode::Hdr10;
+    src.hdr_peak_nits       = 1400;
+    src.dof6_horizon_assist = HorizonAssist::Strong;
+    src.spatial_mode        = SpatialAudioMode::OpenHrtfHeadphones;
+    src.bleep_style         = BleepStyle::SleighBell;
+    src.udp_port            = 27125;
+
+    const char* tmp_path = "/tmp/christmas_dreams_test_config.ini";
+#ifdef _WIN32
+    tmp_path = "christmas_dreams_test_config.ini";
+#endif
+    CHECK(save_config(tmp_path, src));
+
+    Config dst{};
+    CHECK(load_config(tmp_path, dst));
+    CHECK(dst.dm_mode == DeathmatchMode::LastSeriousCookie);
+    CHECK(dst.dm_max_players == 16);
+    CHECK(dst.dm_arena_mode == LevelMode::Flight6DoF);
+    CHECK(dst.dm_seed == 123456789ULL);
+    CHECK(dst.hdr_mode == HdrMode::Hdr10);
+    CHECK(dst.hdr_peak_nits == 1400);
+    CHECK(dst.dof6_horizon_assist == HorizonAssist::Strong);
+    CHECK(dst.spatial_mode == SpatialAudioMode::OpenHrtfHeadphones);
+    CHECK(dst.bleep_style == BleepStyle::SleighBell);
+    CHECK(dst.udp_port == 27125);
+    std::remove(tmp_path);
+
+    // Verify locked default options.
+    Config def{};
+    CHECK(def.dm_mode == DeathmatchMode::TimedJoyTag);
+    CHECK(def.dm_max_players == 16);
+    CHECK(def.bleep_style == BleepStyle::Classic1kHz);
+    CHECK(def.udp_port == 27125);
+}
+
+void test_level_determinism_and_separation() {
+    using namespace cd;
+
+    LevelData fps1{}, fps2{}, dof1{}, dof2{};
+    generate_level(LevelMode::OnFootFPS, 20261225ULL, fps1);
+    generate_level(LevelMode::OnFootFPS, 20261225ULL, fps2);
+    generate_level(LevelMode::Flight6DoF, 20261225ULL, dof1);
+    generate_level(LevelMode::Flight6DoF, 20261225ULL, dof2);
+
+    // Identical seeds produce bit-exact checksums and geometry.
+    CHECK(fps1.level_checksum == fps2.level_checksum);
+    CHECK(fps1.colliders.size() == fps2.colliders.size());
+    CHECK(dof1.level_checksum == dof2.level_checksum);
+    CHECK(dof1.colliders.size() == dof2.colliders.size());
+
+    // Strict mode separation: FPS and 6DoF levels are completely distinct.
+    CHECK(fps1.level_checksum != dof1.level_checksum);
+    CHECK(fps1.mode == LevelMode::OnFootFPS && !fps1.has_map_piece);
+    CHECK(dof1.mode == LevelMode::Flight6DoF && dof1.has_map_piece);
+    CHECK(!fps1.vertices.empty() && !fps1.indices.empty());
+    CHECK(!dof1.vertices.empty() && !dof1.indices.empty());
+}
+
+void test_fps_movement_and_collision() {
+    using namespace cd;
+
+    GameWorld w{};
+    Config cfg{};
+    w.load_level(LevelMode::OnFootFPS, 20261225ULL);
+
+    // Settle onto the snowy floor.
+    UnifiedInput idle{};
+    for (int i = 0; i < 60; ++i) w.step(idle, cfg);
+    CHECK(w.fps.grounded);
+    CHECK(w.fps.pos.y >= w.fps.radius - 0.02f);
+
+    // Sprint forward straight up the central pavilion stairs at Doom speed!
+    UnifiedInput run{};
+    run.move_fwd     = 1.0f;
+    run.sprint_boost = true;
+    f32 start_z = w.fps.pos.z;
+    f32 peak_y  = w.fps.pos.y;
+    for (int i = 0; i < 65; ++i) {
+        w.step(run, cfg);
+        if (w.fps.pos.y > peak_y) peak_y = w.fps.pos.y;
+    }
+    CHECK(w.fps.pos.z < start_z - 12.0f);  // Full Doom-speed sprint progress!
+    CHECK(w.current_speed() > 13.0f);      // Reaches crisp high sprint velocity!
+    CHECK(peak_y > 1.8f);                  // Smooth automatic stair climb onto central pavilion!
+
+    // Settle onto ground/pavilion, then verify crisp jump impulse.
+    for (int i = 0; i < 45; ++i) w.step(idle, cfg);
+    CHECK(w.fps.grounded);
+    UnifiedInput jmp{};
+    jmp.jump = true;
+    f32 y_before = w.fps.pos.y;
+    w.step(jmp, cfg);
+    for (int i = 0; i < 12; ++i) w.step(idle, cfg);
+    CHECK(w.fps.pos.y > y_before + 0.5f);
+
+    // Sprint straight into perimeter wall -> must never clip outside [-32, 32].
+    UnifiedInput wall_push{};
+    wall_push.move_right   = 1.0f;
+    wall_push.sprint_boost = true;
+    for (int i = 0; i < 300; ++i) w.step(wall_push, cfg);
+    CHECK(w.fps.pos.x <= 32.0f - w.fps.radius + 0.02f);
+}
+
+void test_6dof_full_360_loop_no_gimbal_lock() {
+    using namespace cd;
+
+    GameWorld w{};
+    Config cfg{};
+    cfg.dof6_horizon_assist = HorizonAssist::Off;
+    w.load_level(LevelMode::Flight6DoF, 20261225ULL);
+
+    // Execute a full 360-degree vertical pitch loop (60 ticks * 6 deg = 360 deg).
+    UnifiedInput loop_in{};
+    loop_in.look_dy = -6.0f * kDeg2Rad;  // Pitch upward continuously
+    Vec3 start_fwd  = w.dof6.rot.forward();
+    bool passed_straight_up = false;
+    bool passed_inverted    = false;
+    for (int i = 0; i < 60; ++i) {
+        w.step(loop_in, cfg);
+        Vec3 fwd = w.dof6.rot.forward();
+        Vec3 up  = w.dof6.rot.up();
+        if (fwd.y > 0.95f) passed_straight_up = true;
+        if (up.y < -0.95f) passed_inverted    = true;
+    }
+    Vec3 end_fwd = w.dof6.rot.forward();
+    CHECK(passed_straight_up);
+    CHECK(passed_inverted);
+    CHECK(dot(start_fwd, end_fwd) > 0.999f);  // Returned seamlessly with zero gimbal lock!
+
+    // Test 6-axis flight + roll banking + canyon bounds safety.
+    UnifiedInput fly{};
+    fly.move_fwd     = 1.0f;
+    fly.move_up      = 0.5f;
+    fly.roll_input   = 1.0f;
+    fly.sprint_boost = true;
+    for (int i = 0; i < 240; ++i) w.step(fly, cfg);
+    CHECK(std::fabs(w.dof6.pos.x) <= 68.0f);
+    CHECK(std::fabs(w.dof6.pos.y) <= 42.0f);
+    CHECK(std::fabs(w.dof6.pos.z) <= 68.0f);
+}
+
+void test_friendship_conversion_and_rare_bleep() {
+    using namespace cd;
+
+    GameWorld w{};
+    Config cfg{};
+    w.load_level(LevelMode::OnFootFPS, 20261225ULL);
+    CHECK(w.allies_count() == 0);
+
+    // Aim directly at target 0 and fire Friendship Pulses until it becomes a bouncing golden Ally!
+    Vec3 to_t0 = normalize_or(w.targets[0].pos - w.fps.eye_position());
+    w.fps.yaw   = std::atan2(-to_t0.x, -to_t0.z);
+    w.fps.pitch = std::asin(clamp_val(to_t0.y, -0.99f, 0.99f));
+
+    // Place target clearly unobstructed in front of camera to deterministically verify hit & ally flip.
+    w.targets[0].base_pos    = w.fps.eye_position() + w.fps.camera_rotation().forward() * 6.0f;
+    w.targets[0].pos         = w.targets[0].base_pos;
+    w.targets[0].patrol_amp  = 0.0f;
+
+    UnifiedInput fire{};
+    fire.fire_pulse = true;
+    for (int i = 0; i < 45; ++i) {
+        w.step(fire, cfg);
+    }
+    CHECK(w.targets[0].is_ally);
+    CHECK(w.allies_count() == 1);
+
+    // Verify rare discreet "F—(BLEEEP!)" triggers once on double-nibble in same spot, never spammed!
+    CHECK(!w.record_nibble(7, 15.0f));  // First nibble: polite!
+    CHECK(w.record_nibble(7, 15.0f));   // Second nibble <2s from same attacker -> "F—(BLEEEP!)"!
+    CHECK(!w.record_nibble(7, 15.0f));  // Rate-limited: max once per level!
+    CHECK(w.bleep_trigger_count == 1);
+}
+
+}  // namespace
+
+int main() {
+    test_math_and_quaternions();
+    test_config_roundtrip();
+    test_level_determinism_and_separation();
+    test_fps_movement_and_collision();
+    test_6dof_full_360_loop_no_gimbal_lock();
+    test_friendship_conversion_and_rare_bleep();
+
+    if (g_failed == 0) {
+        std::printf("ALL CHRISTMAS DREAMS M0 CORE TESTS PASSED!\n");
+        return 0;
+    }
+    std::printf("FAILED: %d check(s)\n", g_failed);
+    return 1;
+}

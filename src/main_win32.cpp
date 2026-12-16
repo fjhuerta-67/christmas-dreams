@@ -1,0 +1,135 @@
+#ifdef _WIN32
+
+#include <cstdio>
+#include <vector>
+
+#include "core/config.h"
+#include "core/rng.h"
+#include "game/world.h"
+#include "gfx/renderer_vk.h"
+#include "platform/platform.h"
+
+int main() {
+    using namespace cd;
+
+    Config cfg{};
+    if (!load_config("config.ini", cfg)) {
+        save_config("config.ini", cfg);
+    }
+
+    PlatformWindow win{};
+    if (!platform_create_window(win, "Christmas Dreams - M0 Greybox", cfg.window_width, cfg.window_height)) {
+        return 1;
+    }
+
+    RendererVk renderer{};
+    if (!renderer.init(win, cfg)) {
+        platform_destroy_window(win);
+        return 2;
+    }
+
+    u64 current_seed = cfg.dm_seed ? cfg.dm_seed : 20261225ULL;
+    Rng seed_rng(current_seed);
+
+    GameWorld world{};
+    world.load_level(LevelMode::OnFootFPS, current_seed);
+    renderer.upload_static_level(world.level.vertices, world.level.indices);
+
+    PlatformInputState pin{};
+    std::vector<GreyboxVertex> dyn_verts;
+    std::vector<u32> dyn_indices;
+    dyn_verts.reserve(1024);
+    dyn_indices.reserve(1536);
+
+    const u64 exe_kb = platform_exe_size_bytes() / 1024ULL;
+    f64 prev_t       = platform_time_sec();
+    f64 accum        = 0.0;
+    f64 hud_timer    = 0.0;
+    u32 fps_frames   = 0;
+
+    while (!win.should_close) {
+        platform_poll_events(win, pin);
+        if (pin.req_quit) break;
+
+        if (pin.req_mode_fps) {
+            world.load_level(LevelMode::OnFootFPS, current_seed);
+            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            accum = 0.0;
+        } else if (pin.req_mode_6dof) {
+            world.load_level(LevelMode::Flight6DoF, current_seed);
+            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            accum = 0.0;
+        } else if (pin.req_new_seed) {
+            current_seed = seed_rng.next_u64();
+            world.load_level(world.level.mode, current_seed);
+            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            accum = 0.0;
+        }
+
+        f64 now = platform_time_sec();
+        f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
+        prev_t  = now;
+        accum  += dt;
+
+        // Build per-frame input scaled by mode-specific sensitivity.
+        f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
+        UnifiedInput uin{};
+        uin.move_right    = (pin.key_d ? 1.0f : 0.0f) - (pin.key_a ? 1.0f : 0.0f);
+        uin.move_fwd      = (pin.key_w ? 1.0f : 0.0f) - (pin.key_s ? 1.0f : 0.0f);
+        uin.move_up       = (pin.key_space ? 1.0f : 0.0f) - (pin.key_ctrl ? 1.0f : 0.0f);
+        uin.roll_input    = (pin.key_e ? 1.0f : 0.0f) - (pin.key_q ? 1.0f : 0.0f);
+        uin.look_dx       = pin.raw_mouse_dx * sens;
+        uin.look_dy       = pin.raw_mouse_dy * sens;
+        uin.jump          = pin.key_space;
+        uin.sprint_boost  = pin.key_shift;
+        uin.level_horizon = pin.key_r;
+        uin.fire_pulse    = pin.mouse_left;
+
+        // Deterministic 60 Hz simulation ticks (distribute raw mouse delta on first tick only).
+        bool applied_mouse = false;
+        while (accum >= static_cast<f64>(kSimDt)) {
+            UnifiedInput step_in = uin;
+            if (applied_mouse) {
+                step_in.look_dx = 0.0f;
+                step_in.look_dy = 0.0f;
+            }
+            world.step(step_in, cfg);
+            applied_mouse = true;
+            accum -= static_cast<f64>(kSimDt);
+        }
+
+        f32 alpha = static_cast<f32>(accum / static_cast<f64>(kSimDt));
+        Vec3 cam_pos = world.interpolated_cam_pos(alpha);
+        Quat cam_rot = world.interpolated_cam_rot(alpha);
+
+        world.build_dynamic_mesh(dyn_verts, dyn_indices);
+        renderer.draw_frame(win, cfg, world.level.mode, cam_pos, cam_rot, world.sim_time, dyn_verts, dyn_indices);
+        win.resized = false;
+
+        ++fps_frames;
+        hud_timer += dt;
+        if (hud_timer >= 0.25) {
+            f64 fps = static_cast<f64>(fps_frames) / hud_timer;
+            f64 ms  = (fps > 0.001) ? (1000.0 / fps) : 0.0;
+            char title[256];
+            std::snprintf(
+                title, sizeof(title),
+                "Christmas Dreams M0 [%s] | %.0f FPS (%.2f ms) | %s | Allies %u/%zu | Spd %.1f | %llu KB | [1:FPS 2:6DoF N:Seed Click:Lock]",
+                world.level.mode == LevelMode::OnFootFPS ? "On-Foot FPS" : "Pure 6DoF Flight",
+                fps, ms,
+                renderer.output_mode_label(),
+                world.allies_count(), world.targets.size(),
+                world.current_speed(),
+                static_cast<unsigned long long>(exe_kb));
+            platform_set_title(win, title);
+            fps_frames = 0;
+            hud_timer  = 0.0;
+        }
+    }
+
+    renderer.shutdown();
+    platform_destroy_window(win);
+    return 0;
+}
+
+#endif  // _WIN32
