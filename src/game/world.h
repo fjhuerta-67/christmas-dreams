@@ -19,6 +19,7 @@ struct UnifiedInput {
     f32  look_dx       = 0.0f;   // radians
     f32  look_dy       = 0.0f;   // radians
     bool jump          = false;
+    bool crouch        = false;  // FPS Ctrl / C crouch behind tactical cover!
     bool sprint_boost  = false;
     bool level_horizon = false;
     bool fire_pulse    = false;

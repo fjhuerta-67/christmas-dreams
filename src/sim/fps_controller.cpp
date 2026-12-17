@@ -9,9 +9,12 @@ void FpsController::reset(const Vec3& spawn_pos, f32 spawn_yaw) {
     vel          = {0.0f, 0.0f, 0.0f};
     yaw          = spawn_yaw;
     pitch        = 0.0f;
+    eye_offset_y = 0.98f;
+    crouch_t     = 0.0f;
     bob_phase    = 0.0f;
     coyote_timer = 0.0f;
     grounded     = false;
+    crouching    = false;
 }
 
 void FpsController::step(
@@ -25,15 +28,38 @@ void FpsController::step(
     if (yaw < -kPi) yaw += kTwoPi;
     pitch = clamp_val(pitch - in.look_dy, -88.5f * kDeg2Rad, 88.5f * kDeg2Rad);
 
-    // Doom / Duke Nukem high-velocity horizontal tuning (Quake-style proportional accel).
-    constexpr f32 kWalkSpeed    = 11.5f;
-    constexpr f32 kSprintSpeed  = 16.0f;
-    constexpr f32 kGroundAccel  = 12.0f;  // proportional to max_speed
-    constexpr f32 kAirAccel     = 2.2f;   // proportional to max_speed
-    constexpr f32 kGroundFric   = 6.5f;
-    constexpr f32 kGravity      = 23.0f;
-    constexpr f32 kJumpVel      = 9.0f;
-    constexpr f32 kStepHeight   = 0.55f;
+    // Doom / Duke Nukem high-velocity horizontal tuning + responsive tactical Crouch!
+    constexpr f32 kWalkSpeed      = 11.5f;
+    constexpr f32 kSprintSpeed    = 16.0f;
+    constexpr f32 kCrouchSpeed    = 6.4f;
+    constexpr f32 kStandEyeOffset = 0.98f;  // Standing eye = 1.53m (peeks cleanly over 1.20m Snowball Forts!)
+    constexpr f32 kCrouchEyeOffset= 0.28f;  // Crouched eye = 0.83m (tucked safely behind 1.20m cover!)
+    constexpr f32 kGroundAccel    = 12.0f;  // proportional to max_speed
+    constexpr f32 kAirAccel       = 2.2f;   // proportional to max_speed
+    constexpr f32 kGroundFric     = 6.5f;
+    constexpr f32 kGravity        = 23.0f;
+    constexpr f32 kJumpVel        = 9.0f;
+    constexpr f32 kStepHeight     = 0.55f;
+
+    // Ceiling clearance check so releasing crouch under a low arch stays safely crouched until clear.
+    bool want_crouch = in.crouch;
+    if (!want_crouch && crouch_t > 0.10f) {
+        const f32 hr = 0.40f;
+        Aabb head_box{{pos.x - hr, pos.y + 0.52f, pos.z - hr}, {pos.x + hr, pos.y + 1.26f, pos.z + hr}};
+        for (std::size_t i = 0; i < collider_count; ++i) {
+            const Aabb& b = colliders[i];
+            if (head_box.min.x < b.max.x && head_box.max.x > b.min.x &&
+                head_box.min.y < b.max.y && head_box.max.y > b.min.y &&
+                head_box.min.z < b.max.z && head_box.max.z > b.min.z) {
+                want_crouch = true;
+                break;
+            }
+        }
+    }
+    crouching = want_crouch;
+    f32 target_ct = want_crouch ? 1.0f : 0.0f;
+    crouch_t = lerp_val(crouch_t, target_ct, clamp_val(dt * 12.0f, 0.0f, 1.0f));
+    eye_offset_y = lerp_val(kStandEyeOffset, kCrouchEyeOffset, crouch_t);
 
     Vec3 fwd{-std::sin(yaw), 0.0f, -std::cos(yaw)};
     Vec3 right{std::cos(yaw), 0.0f, -std::sin(yaw)};
@@ -42,7 +68,7 @@ void FpsController::step(
     f32 wish_len = length(wish);
     if (wish_len > 1.0f) wish *= (1.0f / wish_len);
 
-    f32 max_speed = in.sprint ? kSprintSpeed : kWalkSpeed;
+    f32 max_speed = crouching ? kCrouchSpeed : (in.sprint ? kSprintSpeed : kWalkSpeed);
 
     if (grounded) {
         // Apply crisp ground friction before acceleration.
@@ -119,7 +145,8 @@ void FpsController::step(
 }
 
 Vec3 FpsController::eye_position() const {
-    f32 bob = grounded ? std::sin(bob_phase) * 0.055f : 0.0f;
+    f32 bob_amp = lerp_val(0.055f, 0.022f, crouch_t);
+    f32 bob = grounded ? std::sin(bob_phase) * bob_amp : 0.0f;
     return {pos.x, pos.y + eye_offset_y + bob, pos.z};
 }
 

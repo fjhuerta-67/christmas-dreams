@@ -816,45 +816,17 @@ float3 rotate_hue(float3 c, float angle) {
     return c * ca + cross(k, c) * sa + k * dot(k, c) * (1.0 - ca);
 }
 
-static const float3 kC64Pal[16] = {
-    float3(0.00, 0.00, 0.00),  // 0  Black
-    float3(1.00, 1.00, 1.00),  // 1  White
-    float3(0.58, 0.18, 0.16),  // 2  Red
-    float3(0.42, 0.86, 0.90),  // 3  Cyan
-    float3(0.62, 0.24, 0.68),  // 4  Violet
-    float3(0.28, 0.72, 0.30),  // 5  Green
-    float3(0.18, 0.18, 0.66),  // 6  Blue
-    float3(0.95, 0.92, 0.38),  // 7  Yellow
-    float3(0.70, 0.42, 0.16),  // 8  Orange
-    float3(0.38, 0.25, 0.06),  // 9  Brown
-    float3(0.86, 0.44, 0.42),  // 10 Light Red
-    float3(0.32, 0.32, 0.32),  // 11 Dark Grey
-    float3(0.54, 0.54, 0.54),  // 12 Mid Grey
-    float3(0.62, 0.96, 0.58),  // 13 Light Green
-    float3(0.46, 0.46, 0.96),  // 14 Light Blue
-    float3(0.76, 0.76, 0.76)   // 15 Light Grey
-};
-
-// Authentic 16-Color Commodore 64 Hardware Palette + 4x4 Bayer Ordered Dither for "8-BIT MODE ACTIVATED!"
-float3 quantize_c64_8bit(float3 srgb, float2 pixel_coord) {
+// Vibrant 120-Color (5x6x4) Retro Arcade / Amiga 8-Bit Palette + 4x4 Bayer Ordered Dither!
+// Keeps unmistakable chunky retro pixel charm while staying crisp & super playable in combat!
+float3 quantize_retro_8bit(float3 srgb, float2 pixel_coord) {
     int bx = int(fmod(abs(pixel_coord.x), 4.0));
     int by = int(fmod(abs(pixel_coord.y), 4.0));
-    // Compact 4x4 Bayer threshold in [-0.5 .. +0.5]
     int bidx = (by & 3) * 4 + (bx & 3);
     float bayer = (float(((bidx & 1) << 3) | ((bidx & 4) << 1) | ((bidx & 2) >> 1) | ((bidx & 8) >> 2)) / 16.0) - 0.5;
-    float3 target = saturate(srgb + float3(bayer, bayer, bayer) * 0.11);
-
-    float3 best_c = kC64Pal[0];
-    float best_d = 999.0;
-    for (int j = 0; j < 16; ++j) {
-        float3 diff = target - kC64Pal[j];
-        float d2 = dot(diff * float3(1.15, 1.35, 0.95), diff);
-        if (d2 < best_d) {
-            best_d = d2;
-            best_c = kC64Pal[j];
-        }
-    }
-    return best_c;
+    float lum = dot(srgb, float3(0.299, 0.587, 0.114));
+    float3 pop = saturate(lerp(float3(lum, lum, lum), srgb, 1.15));
+    float3 levels = float3(4.0, 5.0, 3.0);  // 5 x 6 x 4 = 120 vivid retro colors!
+    return floor(saturate(pop + (bayer / levels) * 0.72) * levels + 0.5) / levels;
 }
 
 [shader("fragment")]
@@ -873,15 +845,15 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     float2 uv = i.uv;
     float crt_bezel = 1.0;
 
-    // Situation #2 (Low Crumbs <= 25%): Old-School CRT Television Glass Curvature & Rolling Antenna Sync!
+    // Situation #2 (Low Crumbs <= 25%): Tasteful Playable Old-School CRT Television Glass Curvature!
     if (fx_crt > 0.01) {
         float2 dc = uv - float2(0.5, 0.5);
         float r2 = dot(dc, dc);
-        uv = float2(0.5, 0.5) + dc * (1.0 + r2 * 0.34 * fx_crt);
-        float sync_bar = exp(-abs(frac(uv.y - sim_time * 0.38) - 0.5) * 42.0);
-        float line_jit = (hash31(float3(floor(uv.y * 180.0), floor(sim_time * 24.0), 2.1)) - 0.5) * 0.014 * fx_crt * (0.25 + 1.8 * sync_bar);
+        uv = float2(0.5, 0.5) + dc * (1.0 + r2 * 0.10 * fx_crt);
+        float sync_bar = exp(-abs(frac(uv.y - sim_time * 0.34) - 0.5) * 48.0);
+        float line_jit = (hash31(float3(floor(uv.y * 180.0), floor(sim_time * 24.0), 2.1)) - 0.5) * 0.0022 * fx_crt * (0.3 + 1.1 * sync_bar);
         uv.x += line_jit;
-        float2 edge = smoothstep(float2(0.0, 0.0), float2(0.035, 0.045), uv) * smoothstep(float2(0.0, 0.0), float2(0.035, 0.045), float2(1.0, 1.0) - uv);
+        float2 edge = smoothstep(float2(0.0, 0.0), float2(0.018, 0.024), uv) * smoothstep(float2(0.0, 0.0), float2(0.018, 0.024), float2(1.0, 1.0) - uv);
         crt_bezel = lerp(1.0, edge.x * edge.y, fx_crt);
     }
 
@@ -897,11 +869,11 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         uv.y += cos(uv.x *  9.0 - sim_time * 3.1) * amp;
     }
 
-    // Situation #1 (Retro Mystery Gift): 320x180 Chunky 8-Bit Pixel Grid Snap!
+    // Situation #1 (Retro Mystery Gift): Playable 400x225 Retro 8-Bit Arcade Pixel Grid Snap!
     float2 sample_uv = saturate(uv);
     float2 px_coord  = i.clip_pos.xy;
     if (fx_8bit > 0.01) {
-        float2 retro_res = float2(320.0, 180.0);
+        float2 retro_res = float2(400.0, 225.0);
         float2 snapped = (floor(sample_uv * retro_res) + 0.5) / retro_res;
         sample_uv = lerp(sample_uv, snapped, step(0.1, fx_8bit));
         px_coord  = floor(sample_uv * retro_res);
@@ -909,14 +881,14 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
 
     float3 hdr = hdr_scene.Sample(linear_samp, sample_uv).rgb;
 
-    // Hallucination Prism Chromatic Aberration OR Old-TV RF/VHS Chroma Bleed!
+    // Hallucination Prism Chromatic Aberration OR Gentle Vintage VHS Chroma Split!
     if (fx_trip > 0.01) {
         float ca = sim_time * 2.1;
         float2 coff = float2(cos(ca), sin(ca)) * (0.0085 * fx_trip);
         hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + coff)).r;
         hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - coff)).b;
     } else if (fx_crt > 0.01) {
-        float2 vhs_off = float2(0.0045 * fx_crt, 0.0);
+        float2 vhs_off = float2(0.0018 * fx_crt, 0.0);
         hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + vhs_off)).r;
         hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - vhs_off)).b;
     }
@@ -974,36 +946,37 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         final_hdr = lerp(final_hdr, rot_c, fx_trip);
     }
 
-    // Situation #2 Color Look: Old-School CRT Scanlines, Phosphor Shadow-Mask & Rabbit-Ear Antenna Static Snow!
+    // Situation #2 Color Look: Crisp Playable Vintage Trinitron CRT Scanlines & Edge-Biased Static!
     if (fx_crt > 0.01) {
-        float scan = 0.72 + 0.28 * sin(uv.y * 740.0);
+        float scan = 0.91 + 0.09 * sin(uv.y * 620.0);
         float mask_phase = frac(i.clip_pos.x / 3.0);
         float3 grille = float3(
-            0.88 + 0.20 * step(mask_phase, 0.33),
-            0.88 + 0.20 * (step(0.33, mask_phase) * step(mask_phase, 0.66)),
-            0.88 + 0.20 * step(0.66, mask_phase)
+            0.95 + 0.05 * step(mask_phase, 0.33),
+            0.95 + 0.05 * (step(0.33, mask_phase) * step(mask_phase, 0.66)),
+            0.95 + 0.05 * step(mask_phase, 1.0) * step(0.66, mask_phase)
         );
         float lum = dot(final_hdr, float3(0.299, 0.587, 0.114));
-        float3 tv_col = lerp(final_hdr, float3(lum * 0.96, lum * 1.02, lum * 0.94), 0.52 * fx_crt);
+        float3 tv_col = lerp(final_hdr, float3(lum * 0.98, lum * 1.01, lum * 0.97), 0.20 * fx_crt);
         tv_col *= lerp(float3(1.0, 1.0, 1.0), grille * scan, fx_crt);
-        // Snowy static + rolling bright analog RF reception bar!
-        float snow = hash31(float3(floor(uv * float2(320.0, 220.0)), floor(sim_time * 30.0)));
-        float bar  = exp(-abs(frac(uv.y - sim_time * 0.38) - 0.5) * 32.0);
-        tv_col += float3(snow, snow, snow) * (0.14 + 0.32 * bar) * fx_crt;
+        // Gentle edge-biased antenna snow & subtle rolling RF bar (keeps center crosshair crystal clear!)
+        float edge_bias = smoothstep(0.10, 0.62, length(uv - float2(0.5, 0.5)));
+        float snow = hash31(float3(floor(uv * float2(360.0, 240.0)), floor(sim_time * 30.0)));
+        float bar  = exp(-abs(frac(uv.y - sim_time * 0.34) - 0.5) * 38.0);
+        tv_col += float3(snow, snow, snow) * (0.025 + 0.065 * bar) * (0.42 + 0.85 * edge_bias) * fx_crt;
         final_hdr = tv_col * crt_bezel;
     }
 
-    // Situation #1 Color Look: Crisp 16-Color C64 8-Bit Palette Quantization (consistent across HDR10 / EDR / sRGB!)
+    // Situation #1 Color Look: Vibrant 120-Color Retro 8-Bit Arcade Palette (consistent across HDR10 / EDR / sRGB!)
     if (fx_8bit > 0.01) {
-        float3 mapped_srgb = linear_to_srgb(saturate(agx_tonemap(final_hdr * 1.08)));
-        float3 c64_srgb    = quantize_c64_8bit(mapped_srgb, px_coord);
-        float3 c64_lin     = pow(max(c64_srgb, 1e-6), 2.2) * 1.15;
+        float3 mapped_srgb = linear_to_srgb(saturate(agx_tonemap(final_hdr * 1.10)));
+        float3 retro_srgb  = quantize_retro_8bit(mapped_srgb, px_coord);
+        float3 retro_lin   = pow(max(retro_srgb, 1e-6), 2.2) * 1.15;
         if (output_mode == 1u) {
-            return float4(linear_to_pq(rec709_to_rec2020(c64_lin) * (240.0 / 10000.0)), 1.0);
+            return float4(linear_to_pq(rec709_to_rec2020(retro_lin) * (240.0 / 10000.0)), 1.0);
         } else if (output_mode == 2u || output_mode == 0u) {
-            return float4(c64_lin, 1.0);
+            return float4(retro_lin, 1.0);
         }
-        return float4(c64_srgb, 1.0);
+        return float4(retro_srgb, 1.0);
     }
 
     float dither = (hash31(float3(i.clip_pos.xy, sim_time * 60.0)) - 0.5) / 255.0;

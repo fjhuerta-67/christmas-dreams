@@ -187,32 +187,30 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.13 (Native Fullscreen + 6 Hardcore Demoscene Turbo Optimizations!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.14 (FPS Crouch + Snowball Fort Cover + Playable 120-Color 8-Bit & CRT TV + Lush 6DoF Flying Wonderland!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.13 (Native Fullscreen + 6 Demoscene Turbo Tricks!):**
-          * **Native Fullscreen vs. Windowed (\`F11\` / \`Alt+Enter\` / \`Option+Enter\` + Config → Advanced → Display Mode):**
-            * **macOS:** Native Metal Direct-to-Display Fullscreen (bypasses WindowServer, unlocks smooth 120 Hz ProMotion & max XDR/EDR HDR brightness!).
-            * **Windows:** Borderless Direct-Flip Fullscreen (bypasses DWM copy, +5–15% FPS, lower latency, clean HDR10/G-Sync handoff!).
-          * **6 Hardcore Demoscene Turbo Optimizations:**
-            1. **Skybox Drawn LAST with Reverse-Z \`depth == 0.0\`:** Early-Z/Hi-Z skips shading 60–75% occluded sky pixels!
-            2. **Camera-Cone Frustum + Distance Culling on Dynamic Cast:** Cuts per-frame dynamic CPU/GPU vertex upload by ~70% (100% 5120x1440 ultrawide pop-free!).
-            3. **Automatic Distance LOD Tessellation (\`>= 28m\`):** Drops distant dynamic spheres/cylinders/rings ~3x in triangle count with zero visible loss!
-            4. **\`.kkrieger\`-Style Multi-Threaded Baked Vertex Contact AO (\`0.00 ms\` GPU cost!):** Casts cool arctic Pixar shadows under houses, walls, maze corners, trees & presents!
-            5. **Hardware Bilinear Half-Texel Kawase Bloom & Flares:** Each GPU texture read averages 4 neighboring pixels (~50% less 4K/Retina bloom bandwidth!).
-            6. **Cross-Shader LZ4-HC Shader Packing + \`slangc -O3\`:** Compresses all 8 SPIR-V & Metal shaders into one shared 64 KB dictionary unpacked in \`<0.3 ms\` at boot — slashing binary size dramatically!
-          * **Plus M1.12 Gameplay:** 3D Overhead Life Meters on every enemy • Full Enemy AI (Candy Canes, Snowball Elves, Belly-Sliding Penguins, Charging Reindeer, Boulder Polar Bears, Nasty Birds, Ally Companions) • L2 Pterodactyl & L10 3-Phase Santa Boss • Multi-Level Key-Door Mazes (\`M\` Automap) • 4 World Situations (\`F5–F8\`)!
+          **What's New in M1.14 (Playtest Polish + Tactical Cover + Lush 6DoF Skies!):**
+          * **Playable 120-Color Retro 8-Bit Mode (\`F5\`):** Upgraded from 16 to **120 vivid retro arcade colors** (\`5×6×4\` RGB + 4×4 Bayer dither at sharper \`400×225\`) — nostalgic pixel charm while keeping enemies, life bars & hallways crystal clear!
+          * **Playable Vintage CRT TV Mode (Low Crumbs / \`F6\`):** Dialed back barrel curve, line jitter (~80% calmer), scanlines, desaturation & static snow (edge-biased so the center aiming zone stays sharp!).
+          * **FPS Crouch (\`Ctrl\` or \`C\`) + Waist-High Tactical Cover Everywhere:**
+            * Smoothly duck from \`1.53m\` standing → \`0.83m\` crouched (with ceiling clearance & \`CROUCHING\` HUD pill) behind solid \`1.20m\` **Snowball Fort Walls**, **Gift-Crate Barricades**, and **Parked Christmas Sleighs** across every village, street & boss arena!
+            * Crouching behind cover breaks enemy line-of-sight and physically blocks incoming Snowballs, Snow-Boulders & Gift Bombs — release \`Ctrl/C\` to pop up and fire back!
+          * **Lush 6DoF Flying Wonderland (\`L3, L5, L8\`):**
+            * **Friendly Pterodactyl Cockpit Frame:** Watch your flapping teal & gold Pterodactyl wings and crest bobbing at the lower edges of your screen as you roll 360°!
+            * **Soaring North Pole Steam Train Viaducts** (buzz the puffing locomotive or barrel-roll under the arches!), **10 Banked Giant Christmas Wreath Slalom Gates**, **14 Striped Hot-Air Balloons**, **18 Fluffy Moonlit Cloud Banks**, **Draped Cathedral Fairy-Light Garlands**, **Hanging Icicle Chandeliers**, **Candy Windmill Towers** & **Aerial Floating Gift Cover**!
+          * **Plus M1.13 Turbo & Fullscreen:** Native Fullscreen (\`F11\` / \`Alt+Enter\` / \`Option+Enter\`) + All 6 Demoscene Optimizations (Skybox-Last Reverse-Z, Frustum Cull, Distance LOD, \`.kkrieger\` Contact AO, Bilinear Bloom & Cross-Shader LZ4-HC Packing)!
 
-          **Controls:** \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
+          **Controls:** \`Ctrl\` / \`C\` Crouch (FPS) • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.13 Demoscene Turbo & Fullscreen (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.14 Crouch Cover, Playable FX & 6DoF Wonderland (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.13 Demoscene Turbo & Fullscreen (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.14 Crouch Cover, Playable FX & 6DoF Wonderland (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

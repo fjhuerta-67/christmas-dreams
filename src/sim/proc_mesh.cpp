@@ -1468,4 +1468,302 @@ void sculpt_locked_door(
     }
 }
 
+// ==================== WAIST-HIGH (1.20M) FPS TACTICAL COVER PROPS ====================
+
+void prop_add_snowball_fort(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 width,
+    f32 yaw_rad) {
+    Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
+    Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b = -f;
+    f32 hw = width * 0.5f;
+
+    // Carved Snow-Brick low bunker parapet (1.18m tall so standing 1.53m sees cleanly over, crouching 0.83m hides!)
+    mesh_add_oriented_box(verts, indices, base_center + u * 0.56f, r, u, b, {hw, 0.56f, 0.44f}, {0.93f, 0.97f, 1.00f}, MAT_POWDER_SNOW);
+    mesh_add_oriented_box(verts, indices, base_center + u * 1.15f, r, u, b, {hw + 0.08f, 0.09f, 0.52f}, {0.72f, 0.92f, 1.00f}, MAT_GLACIAL_ICE);
+    // Flanking curved snow-fort wing piers + festive candy-cane corner posts!
+    for (f32 s : {-1.0f, 1.0f}) {
+        Vec3 wing = base_center + r * (s * (hw + 0.20f)) - f * 0.35f;
+        mesh_add_oriented_box(verts, indices, wing + u * 0.62f, r, u, b, {0.34f, 0.62f, 0.68f}, {0.90f, 0.96f, 1.00f}, MAT_POWDER_SNOW);
+        mesh_add_cylinder(verts, indices, wing + u * 0.05f, wing + u * 1.38f, 0.11f, 0.10f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        mesh_add_sphere(verts, indices, wing + u * 1.44f, {0.14f, 0.14f, 0.14f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 2.2f);
+    }
+    // Cozy decorative ammo pyramid of snowballs stacked right inside the fort!
+    for (int k = -1; k <= 1; ++k) {
+        mesh_add_sphere(verts, indices, base_center - f * 0.62f + r * (static_cast<f32>(k) * 0.32f) + u * 0.18f, {0.18f, 0.18f, 0.18f}, 6, 4, {0.96f, 0.98f, 1.0f}, MAT_POWDER_SNOW, 0.0f, -1.0f);
+    }
+}
+
+void prop_add_gift_barricade(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 yaw_rad) {
+    Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
+    Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b = -f;
+
+    // Waist-high (1.20m) tactical row of Gingerbread Supply Crates, Wrapped Gift Chest & Candy Barrel!
+    mesh_add_oriented_box(verts, indices, base_center + u * 0.58f, r, u, b, {0.72f, 0.58f, 0.52f}, {0.88f, 0.10f, 0.18f}, MAT_TOY_ENAMEL);
+    mesh_add_oriented_box(verts, indices, base_center + u * 0.60f, r, u, b, {0.16f, 0.61f, 0.56f}, {1.00f, 0.82f, 0.20f}, MAT_ORNAMENT_BRASS, 0.45f);
+    mesh_add_oriented_box(verts, indices, base_center - r * 1.15f + u * 0.54f, r, u, b, {0.50f, 0.54f, 0.48f}, {0.62f, 0.31f, 0.13f}, MAT_GINGERBREAD);
+    mesh_add_oriented_box(verts, indices, base_center - r * 1.15f + u * 1.12f, r, u, b, {0.54f, 0.08f, 0.52f}, {0.98f, 0.96f, 0.94f}, MAT_ICING_CREAM);
+    mesh_add_cylinder(verts, indices, base_center + r * 1.12f, base_center + r * 1.12f + u * 1.18f, 0.46f, 0.44f, 9, {0.10f, 0.58f, 0.26f}, MAT_VELVET_WOOL);
+    mesh_add_torus_ring(verts, indices, base_center + r * 1.12f + u * 0.92f, r, f, 0.46f, 0.055f, 10, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 0.8f);
+}
+
+void prop_add_parked_sleigh(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 yaw_rad) {
+    Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
+    Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b = -f;
+    const Vec3 red{0.90f, 0.07f, 0.14f}, gold{1.00f, 0.82f, 0.20f}, trim{0.98f, 0.96f, 0.94f};
+
+    // Gleaming twin golden sleigh runners + crimson hull (1.20m cover height!)
+    for (f32 s : {-0.58f, 0.58f}) {
+        mesh_add_oriented_box(verts, indices, base_center + f * s + u * 0.10f, r, u, b, {1.80f, 0.07f, 0.07f}, gold, MAT_ORNAMENT_BRASS, 0.8f);
+        mesh_add_oriented_box(verts, indices, base_center + f * s + r * 1.65f + u * 0.34f, r, u, b, {0.22f, 0.28f, 0.07f}, gold, MAT_ORNAMENT_BRASS, 0.8f);
+    }
+    mesh_add_oriented_box(verts, indices, base_center + u * 0.68f, r, u, b, {1.50f, 0.46f, 0.62f}, red, MAT_VELVET_WOOL, 0.12f);
+    mesh_add_oriented_box(verts, indices, base_center + u * 1.16f, r, u, b, {1.56f, 0.07f, 0.66f}, gold, MAT_ORNAMENT_BRASS, 1.1f);
+    // Stuffed holiday gift parcels peeking out of the back seat!
+    mesh_add_oriented_box(verts, indices, base_center - r * 0.72f + u * 1.10f, r, u, b, {0.48f, 0.36f, 0.46f}, {0.14f, 0.56f, 0.96f}, MAT_TOY_ENAMEL);
+    mesh_add_sphere(verts, indices, base_center + r * 0.55f + u * 1.05f, {0.42f, 0.34f, 0.44f}, 8, 6, trim, MAT_ICING_CREAM, 0.0f, -1.0f);
+}
+
+// ==================== 6DoF FLYING WONDERLAND SPECTACLES & PTERODACTYL COCKPIT ====================
+
+void sculpt_pterodactyl_cockpit(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& cam_pos,
+    const Quat& cam_rot,
+    f32 sim_time,
+    f32 speed) {
+    Vec3 r = cam_rot.right();
+    Vec3 u = cam_rot.up();
+    Vec3 f = cam_rot.forward();
+    Vec3 b = -f;
+
+    const Vec3 teal{0.12f, 0.74f, 0.84f};
+    const Vec3 coral{0.95f, 0.24f, 0.36f};
+    const Vec3 gold{1.00f, 0.82f, 0.22f};
+
+    f32 flap_freq = 3.2f + clamp_val(speed * 0.08f, 0.0f, 3.0f);
+    f32 flap = std::sin(sim_time * flap_freq) * 0.14f;
+
+    // Friendly Pterodactyl's sculpted head crest & shoulders low-center-left (never blocks the crosshair!)
+    Vec3 neck_base = cam_pos - u * 0.58f + f * 0.92f - r * 0.20f;
+    Vec3 head_pos  = cam_pos - u * 0.40f + f * 1.38f - r * 0.22f + u * (flap * 0.20f);
+    mesh_add_cylinder(verts, indices, neck_base, head_pos, 0.12f, 0.09f, 8, teal, MAT_TOY_ENAMEL, 0.15f, -2.0f);
+    mesh_add_sphere(verts, indices, head_pos, {0.11f, 0.10f, 0.16f}, 8, 6, teal, MAT_TOY_ENAMEL, 0.15f, -2.0f);
+    mesh_add_cylinder(verts, indices, head_pos + f * 0.10f, head_pos + f * 0.42f - u * 0.03f, 0.06f, 0.015f, 7, gold, MAT_ORNAMENT_BRASS, 0.45f, -2.0f);
+    mesh_add_cylinder(verts, indices, head_pos - f * 0.04f + u * 0.05f, head_pos - f * 0.28f + u * 0.18f, 0.06f, 0.015f, 7, coral, MAT_TOY_ENAMEL, 0.35f, -2.0f);
+
+    // Sweeping Articulated Left & Right Pterodactyl Wings framing the lower peripheral cockpit!
+    for (f32 s : {-1.0f, 1.0f}) {
+        Vec3 inner = cam_pos + r * (s * 0.72f) - u * 0.46f + f * 1.05f + u * (flap * 0.45f);
+        Vec3 outer = cam_pos + r * (s * 1.48f) - u * 0.34f + f * 0.96f + u * flap;
+        mesh_add_oriented_box(verts, indices, inner, r, u, b, {0.42f, 0.025f, 0.24f}, coral, MAT_TOY_ENAMEL, 0.22f, -2.0f);
+        mesh_add_oriented_box(verts, indices, outer, r, u, b, {0.40f, 0.020f, 0.18f}, teal, MAT_TOY_ENAMEL, 0.25f, -2.0f);
+        // Gleaming festive golden wingtip stars!
+        mesh_add_sphere(verts, indices, outer + r * (s * 0.38f), {0.045f, 0.045f, 0.045f}, 6, 4, gold, MAT_ORNAMENT_BRASS, 2.8f, -2.0f);
+    }
+}
+
+void prop_add_giant_wreath_ring(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& axis_r,
+    const Vec3& axis_u,
+    f32 radius) {
+    Vec3 axis_n = normalize_or(cross(axis_r, axis_u));
+    // Lush emerald pine wreath torus!
+    mesh_add_torus_ring(verts, indices, center, axis_r, axis_u, radius, radius * 0.11f, 22, 6, {0.06f, 0.54f, 0.22f}, MAT_VELVET_WOOL, 0.12f);
+    // 10 Glowing Christmas Ornaments & Fairy Bulbs encircling the giant wreath!
+    const Vec3 bc[4] = {{1.0f, 0.12f, 0.20f}, {1.0f, 0.82f, 0.20f}, {0.20f, 0.94f, 1.0f}, {1.0f, 0.32f, 0.86f}};
+    for (int k = 0; k < 10; ++k) {
+        f32 a = static_cast<f32>(k) * (kTwoPi / 10.0f);
+        Vec3 op = center + (axis_r * std::cos(a) + axis_u * std::sin(a)) * radius + axis_n * (radius * 0.08f);
+        mesh_add_sphere(verts, indices, op, {radius * 0.075f, radius * 0.075f, radius * 0.075f}, 7, 5, bc[k % 4], MAT_ORNAMENT_BRASS, 6.2f);
+    }
+    // Giant Iconic Crimson Ribbon Bow crowning the top of the wreath!
+    Vec3 top = center + axis_u * radius;
+    const Vec3 red{0.94f, 0.06f, 0.14f}, gold{1.0f, 0.82f, 0.20f};
+    mesh_add_sphere(verts, indices, top - axis_r * (radius * 0.18f), {radius * 0.18f, radius * 0.12f, radius * 0.10f}, 7, 5, red, MAT_VELVET_WOOL, 0.35f);
+    mesh_add_sphere(verts, indices, top + axis_r * (radius * 0.18f), {radius * 0.18f, radius * 0.12f, radius * 0.10f}, 7, 5, red, MAT_VELVET_WOOL, 0.35f);
+    mesh_add_sphere(verts, indices, top, {radius * 0.09f, radius * 0.09f, radius * 0.09f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 2.2f);
+}
+
+void prop_add_hot_air_balloon(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    f32 radius,
+    const Vec3& col_a,
+    const Vec3& col_b) {
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    // Striped Toy-Story Balloon Envelope (main sphere + festive contrasting waist band + crown finial!)
+    mesh_add_sphere(verts, indices, center, {radius, radius * 1.15f, radius}, 14, 9, col_a, MAT_TOY_ENAMEL, 0.30f);
+    mesh_add_torus_ring(verts, indices, center + u * (radius * 0.10f), {1, 0, 0}, {0, 0, 1}, radius * 0.98f, radius * 0.14f, 16, 5, col_b, MAT_VELVET_WOOL, 0.40f);
+    mesh_add_torus_ring(verts, indices, center - u * (radius * 0.45f), {1, 0, 0}, {0, 0, 1}, radius * 0.84f, radius * 0.11f, 14, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 2.4f);
+    // Warm HDR glowing burner flame lighting the throat!
+    Vec3 throat = center - u * (radius * 1.16f);
+    mesh_add_sphere(verts, indices, throat, {radius * 0.26f, radius * 0.32f, radius * 0.26f}, 7, 5, {1.0f, 0.72f, 0.18f}, MAT_ORNAMENT_BRASS, 9.0f);
+    // Woven Gingerbread Wicker Basket & twin suspension ropes!
+    Vec3 basket = center - u * (radius * 1.88f);
+    mesh_add_box(verts, indices, basket - Vec3{radius * 0.32f, radius * 0.28f, radius * 0.32f},
+                 basket + Vec3{radius * 0.32f, radius * 0.28f, radius * 0.32f}, {0.62f, 0.34f, 0.15f}, MAT_GINGERBREAD);
+    for (f32 s : {-1.0f, 1.0f}) {
+        mesh_add_cylinder(verts, indices, basket + Vec3{s * radius * 0.26f, radius * 0.26f, 0.0f},
+                          throat + Vec3{s * radius * 0.36f, 0.0f, 0.0f}, 0.06f, 0.06f, 5, {1.0f, 0.84f, 0.24f}, MAT_ORNAMENT_BRASS);
+    }
+}
+
+void prop_add_cloud_bank(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    f32 scale,
+    const Vec3& tint) {
+    // 6 overlapping soft matte-Gouraud Pixar cloud puffs (-1.0f smooth shading -> dreamy moonlight volume!)
+    const Vec3 offs[6] = {
+        { 0.0f,  0.4f,  0.0f},
+        {-2.6f, -0.2f,  0.5f},
+        { 2.7f, -0.1f, -0.4f},
+        {-1.3f,  0.9f, -0.7f},
+        { 1.4f,  0.8f,  0.8f},
+        { 0.0f, -0.5f, -1.2f},
+    };
+    const Vec3 rads[6] = {
+        {2.8f, 1.5f, 2.3f},
+        {2.2f, 1.2f, 1.9f},
+        {2.3f, 1.2f, 2.0f},
+        {1.9f, 1.2f, 1.7f},
+        {1.8f, 1.1f, 1.7f},
+        {2.4f, 1.0f, 1.8f},
+    };
+    for (int k = 0; k < 6; ++k) {
+        mesh_add_sphere(verts, indices, center + offs[k] * scale, rads[k] * scale, 9, 6, tint, MAT_POWDER_SNOW, 0.22f, -1.0f);
+    }
+}
+
+void prop_add_sky_train_viaduct(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    f32 y_deck,
+    f32 z_pos,
+    f32 half_span,
+    const Vec3& pier_col,
+    const Vec3& trim_col) {
+    // Glowing candy-trimmed Sky-Viaduct Track Deck spanning across the canyon!
+    mesh_add_box(verts, indices, {-half_span, y_deck - 1.6f, z_pos - 3.6f}, {half_span, y_deck, z_pos + 3.6f}, pier_col, MAT_GINGERBREAD);
+    mesh_add_box(verts, indices, {-half_span, y_deck, z_pos - 3.9f}, {half_span, y_deck + 0.45f, z_pos - 3.1f}, trim_col, MAT_CANDY_CANE, 0.35f);
+    mesh_add_box(verts, indices, {-half_span, y_deck, z_pos + 3.1f}, {half_span, y_deck + 0.45f, z_pos + 3.9f}, trim_col, MAT_CANDY_CANE, 0.35f);
+    // Illuminated hanging railway arch lamps along the underside!
+    for (f32 x = -half_span + 18.0f; x <= half_span - 18.0f; x += 26.0f) {
+        mesh_add_box(verts, indices, {x - 1.6f, y_deck - 14.0f, z_pos - 2.6f}, {x + 1.6f, y_deck - 1.6f, z_pos + 2.6f}, pier_col, MAT_GLACIAL_ICE);
+        mesh_add_sphere(verts, indices, {x, y_deck - 2.4f, z_pos + 3.4f}, {0.65f, 0.65f, 0.65f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 7.5f);
+        mesh_add_sphere(verts, indices, {x, y_deck - 2.4f, z_pos - 3.4f}, {0.65f, 0.65f, 0.65f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 7.5f);
+    }
+
+    // Iconic Toy-Story NORTH POLE STEAM EXPRESS perched right on the viaduct!
+    const Vec3 red{0.92f, 0.08f, 0.16f}, gold{1.0f, 0.82f, 0.20f}, grn{0.10f, 0.58f, 0.24f}, blu{0.14f, 0.46f, 0.94f};
+    f32 ty = y_deck + 0.45f;
+    // Crimson Steam Locomotive Engine (facing +X!)
+    mesh_add_cylinder(verts, indices, {10.0f, ty + 2.2f, z_pos}, {21.0f, ty + 2.2f, z_pos}, 2.1f, 2.0f, 12, red, MAT_TOY_ENAMEL, 0.20f);
+    mesh_add_box(verts, indices, {3.5f, ty + 0.4f, z_pos - 2.4f}, {11.0f, ty + 5.8f, z_pos + 2.4f}, grn, MAT_TOY_ENAMEL, 0.15f);
+    mesh_add_box(verts, indices, {2.8f, ty + 5.8f, z_pos - 2.7f}, {11.6f, ty + 6.4f, z_pos + 2.7f}, gold, MAT_ORNAMENT_BRASS, 0.8f);
+    // Warm glowing golden cab windows + blazing locomotive headlamp + chimney puffing icing steam!
+    mesh_add_box(verts, indices, {5.2f, ty + 3.0f, z_pos - 2.52f}, {9.4f, ty + 5.0f, z_pos + 2.52f}, {1.0f, 0.80f, 0.28f}, MAT_TOY_ENAMEL, 5.5f);
+    mesh_add_sphere(verts, indices, {21.2f, ty + 2.6f, z_pos}, {0.85f, 0.85f, 0.85f}, 8, 6, {1.0f, 0.92f, 0.45f}, MAT_ORNAMENT_BRASS, 9.5f);
+    mesh_add_cylinder(verts, indices, {17.5f, ty + 3.8f, z_pos}, {17.5f, ty + 7.2f, z_pos}, 0.75f, 1.15f, 9, gold, MAT_ORNAMENT_BRASS, 0.5f);
+    for (int p = 0; p < 4; ++p) {
+        f32 fp = static_cast<f32>(p);
+        mesh_add_sphere(verts, indices, {16.8f - fp * 2.8f, ty + 8.6f + fp * 1.4f, z_pos}, {1.4f + fp * 0.4f, 1.1f + fp * 0.3f, 1.3f + fp * 0.3f}, 7, 5, {0.98f, 0.98f, 1.0f}, MAT_POWDER_SNOW, 0.35f, -1.0f);
+    }
+    // 3 Festive Wrapped-Gift Passenger & Toy Freight Cars trailing behind!
+    const Vec3 car_c[3] = {blu, red, grn};
+    for (int c = 0; c < 3; ++c) {
+        f32 cx = -7.0f - static_cast<f32>(c) * 14.5f;
+        mesh_add_box(verts, indices, {cx - 5.5f, ty + 0.5f, z_pos - 2.3f}, {cx + 5.5f, ty + 4.4f, z_pos + 2.3f}, car_c[c], MAT_TOY_ENAMEL, 0.18f);
+        mesh_add_box(verts, indices, {cx - 5.8f, ty + 4.4f, z_pos - 2.5f}, {cx + 5.8f, ty + 5.0f, z_pos + 2.5f}, {0.98f, 0.98f, 1.0f}, MAT_ICING_CREAM);
+        mesh_add_box(verts, indices, {cx - 3.6f, ty + 1.8f, z_pos - 2.42f}, {cx + 3.6f, ty + 3.4f, z_pos + 2.42f}, {1.0f, 0.80f, 0.28f}, MAT_TOY_ENAMEL, 4.2f);
+    }
+}
+
+void prop_add_garland_cable(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& p0,
+    const Vec3& p1,
+    f32 sag,
+    int bulbs) {
+    const Vec3 bc[4] = {{1.0f, 0.82f, 0.20f}, {1.0f, 0.12f, 0.24f}, {0.18f, 0.94f, 1.0f}, {0.20f, 0.96f, 0.42f}};
+    Vec3 prev = p0;
+    for (int i = 1; i <= bulbs; ++i) {
+        f32 t = static_cast<f32>(i) / static_cast<f32>(bulbs);
+        f32 drop = 4.0f * t * (1.0f - t) * sag;
+        Vec3 cur = lerp(p0, p1, t) - Vec3{0.0f, drop, 0.0f};
+        mesh_add_cylinder(verts, indices, prev, cur, 0.18f, 0.18f, 5, {0.08f, 0.48f, 0.20f}, MAT_VELVET_WOOL);
+        if (i < bulbs) {
+            mesh_add_sphere(verts, indices, cur - Vec3{0.0f, 0.35f, 0.0f}, {0.42f, 0.52f, 0.42f}, 6, 4, bc[i % 4], MAT_ORNAMENT_BRASS, 7.8f);
+        }
+        prev = cur;
+    }
+}
+
+void prop_add_icicle_chandelier(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& top_anchor,
+    f32 length_y,
+    f32 spread_r,
+    const Vec3& glow_col) {
+    // Central tapering crystal stalactite + glowing crown ring + 5 orbiting jagged icicle spears!
+    mesh_add_cylinder(verts, indices, top_anchor, top_anchor - Vec3{0.0f, length_y, 0.0f}, spread_r * 0.42f, 0.12f, 8, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.45f);
+    mesh_add_torus_ring(verts, indices, top_anchor - Vec3{0.0f, length_y * 0.25f, 0.0f}, {1, 0, 0}, {0, 0, 1}, spread_r * 0.95f, 0.22f, 14, 5, glow_col, MAT_ORNAMENT_BRASS, 5.2f);
+    for (int k = 0; k < 5; ++k) {
+        f32 a = static_cast<f32>(k) * (kTwoPi / 5.0f);
+        Vec3 p = top_anchor + Vec3{std::cos(a) * spread_r * 0.78f, 0.0f, std::sin(a) * spread_r * 0.78f};
+        f32 ly = length_y * (0.55f + 0.18f * static_cast<f32>(k % 2));
+        mesh_add_cylinder(verts, indices, p, p - Vec3{0.0f, ly, 0.0f}, spread_r * 0.22f, 0.08f, 6, {0.68f, 0.94f, 1.0f}, MAT_GLACIAL_ICE, 0.35f);
+        mesh_add_sphere(verts, indices, p - Vec3{0.0f, ly, 0.0f}, {0.36f, 0.36f, 0.36f}, 6, 4, glow_col, MAT_ORNAMENT_BRASS, 6.0f);
+    }
+}
+
+void prop_add_candy_windmill(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    f32 yaw_rad) {
+    Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
+    Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b = -f;
+
+    // Tapered Gingerbread & Icing Windmill Tower with 4 festive peppermint sails!
+    mesh_add_cylinder(verts, indices, base_center, base_center + u * height, 2.2f, 1.35f, 10, {0.62f, 0.31f, 0.14f}, MAT_GINGERBREAD);
+    mesh_add_cylinder(verts, indices, base_center + u * height, base_center + u * (height + 2.4f), 1.65f, 0.12f, 10, {0.92f, 0.08f, 0.16f}, MAT_VELVET_WOOL);
+    Vec3 hub = base_center + u * (height * 0.82f) + f * 1.65f;
+    mesh_add_sphere(verts, indices, hub, {0.55f, 0.55f, 0.55f}, 8, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.2f);
+    for (int k = 0; k < 4; ++k) {
+        f32 a = static_cast<f32>(k) * (kPi * 0.5f) + 0.38f;
+        Vec3 sr = r * std::cos(a) + u * std::sin(a);
+        Vec3 su = -r * std::sin(a) + u * std::cos(a);
+        mesh_add_oriented_box(verts, indices, hub + sr * 2.5f, sr, su, b, {2.3f, 0.52f, 0.10f}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.45f);
+    }
+}
+
 }  // namespace cd

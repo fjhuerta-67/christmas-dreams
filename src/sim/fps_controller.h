@@ -13,6 +13,7 @@ struct FpsInput {
     f32  look_dy    = 0.0f;  // raw radians (pitch delta)
     bool jump       = false;
     bool sprint     = false;
+    bool crouch     = false; // Ctrl / C: duck behind waist-high Snowball Forts & cover!
 };
 
 struct FpsController {
@@ -21,10 +22,12 @@ struct FpsController {
     f32  yaw           = 0.0f;
     f32  pitch         = 0.0f;
     f32  radius        = 0.55f;
-    f32  eye_offset_y  = 0.80f;
+    f32  eye_offset_y  = 0.98f;  // Standing eye ~1.53m (peeks over 1.2m cover); crouched ~0.83m (hidden!)
+    f32  crouch_t      = 0.0f;   // Smooth 0.0 (stand) -> 1.0 (crouched)
     f32  bob_phase     = 0.0f;
     f32  coyote_timer  = 0.0f;
     bool grounded      = false;
+    bool crouching     = false;
 
     void reset(const Vec3& spawn_pos, f32 spawn_yaw = 0.0f);
 

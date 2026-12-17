@@ -111,6 +111,34 @@ void add_lamp_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vecto
     cols.push_back({{base.x - 0.42f, base.y, base.z - 0.42f}, {base.x + 0.42f, base.y + h, base.z + 0.42f}});
 }
 
+// Waist-high (1.20m) solid tactical cover wrappers: standing (1.53m) peeks over, crouching (0.83m) hides safely!
+void add_snowball_fort_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
+                             const Vec3& base, f32 width, f32 yaw) {
+    prop_add_snowball_fort(v, idx, base, width, yaw);
+    f32 c = std::fabs(std::cos(yaw)), s = std::fabs(std::sin(yaw));
+    f32 ex = (width * 0.52f * c + 0.56f * s);
+    f32 ez = (width * 0.52f * s + 0.56f * c);
+    cols.push_back({{base.x - ex, base.y, base.z - ez}, {base.x + ex, base.y + 1.22f, base.z + ez}});
+}
+
+void add_barricade_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
+                         const Vec3& base, f32 yaw) {
+    prop_add_gift_barricade(v, idx, base, yaw);
+    f32 c = std::fabs(std::cos(yaw)), s = std::fabs(std::sin(yaw));
+    f32 ex = (1.62f * c + 0.56f * s);
+    f32 ez = (1.62f * s + 0.56f * c);
+    cols.push_back({{base.x - ex, base.y, base.z - ez}, {base.x + ex, base.y + 1.20f, base.z + ez}});
+}
+
+void add_sleigh_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
+                      const Vec3& base, f32 yaw) {
+    prop_add_parked_sleigh(v, idx, base, yaw);
+    f32 c = std::fabs(std::cos(yaw)), s = std::fabs(std::sin(yaw));
+    f32 ex = (1.60f * c + 0.68f * s);
+    f32 ez = (1.60f * s + 0.68f * c);
+    cols.push_back({{base.x - ex, base.y, base.z - ez}, {base.x + ex, base.y + 1.22f, base.z + ez}});
+}
+
 void add_solid_box(
     LevelData& out,
     const Vec3& mn,
@@ -532,17 +560,26 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
             add_igloo_solid(v, idx, cols, { 21.0f, 0.0f, -1.5f}, 3.8f, -1.57f);
             add_nutcracker_solid(v, idx, cols, {-3.4f, 0.0f, 12.2f}, 1.1f,  0.2f);
             add_nutcracker_solid(v, idx, cols, { 3.4f, 0.0f, 12.2f}, 1.1f, -0.2f);
+            // Waist-high (1.20m) Tactical Crouch Cover: Snowball Forts, Sleighs & Gift Barricades!
+            add_snowball_fort_solid(v, idx, cols, {-11.0f, 0.0f,  10.0f}, 3.6f,  0.45f);
+            add_snowball_fort_solid(v, idx, cols, {-11.5f, 0.0f, -12.0f}, 3.6f,  2.55f);
+            add_snowball_fort_solid(v, idx, cols, { 11.5f, 0.0f, -12.0f}, 3.6f, -2.55f);
+            add_sleigh_solid(v, idx, cols,        { -8.2f, 0.0f,  21.5f}, 0.25f);
+            add_barricade_solid(v, idx, cols,     {  8.5f, 0.0f,  21.5f}, -0.30f);
         } else if (t == 1u) {
-            // District 2 Gingerbread Main Street solid shops & lampposts!
+            // District 2 Gingerbread Main Street solid shops, lampposts & alternating tactical street cover!
             for (int k = 0; k < 4; ++k) {
                 f32 z = -40.0f - static_cast<f32>(k) * 13.0f;
                 add_house_solid(v, idx, cols, {-15.5f, 0.0f, z}, 6.2f, 5.4f, 4.8f,  1.57f);
                 add_house_solid(v, idx, cols, { 15.5f, 0.0f, z}, 6.2f, 5.4f, 4.8f, -1.57f);
                 add_lamp_solid(v, idx, cols, {-10.2f, 0.0f, z}, 5.2f, col_fairy_gold);
                 add_lamp_solid(v, idx, cols, { 10.2f, 0.0f, z}, 5.2f, col_fairy_gold);
+                f32 cx = (k % 2 == 0) ? -4.5f : 4.5f;
+                if (k % 2 == 0) add_snowball_fort_solid(v, idx, cols, {cx, 0.0f, z + 3.0f}, 3.4f, 0.15f);
+                else            add_barricade_solid(v, idx, cols,     {cx, 0.0f, z + 3.0f}, -0.20f);
             }
         } else if (t == 2u) {
-            // District 3 Central Crossroads Solid Monumental Tree + Ring of Gifts & Snowmen!
+            // District 3 Central Crossroads Solid Monumental Tree + Ring of Gifts, Snowmen & Crouch Cover!
             add_tree_solid(v, idx, cols, {0.0f, 0.0f, -116.0f}, 12.5f, 4.2f);
             for (int k = 0; k < 8; ++k) {
                 f32 a = static_cast<f32>(k) * (kTwoPi / 8.0f);
@@ -554,9 +591,11 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
                 f32 sz = (k < 2) ? -108.0f : -134.0f;
                 add_snowman_solid(v, idx, cols, {sx, 0.0f, sz}, 1.3f, sx > 0 ? -1.2f : 1.2f);
                 add_lamp_solid(v, idx, cols, {sx * 0.65f, 0.0f, sz}, 5.4f, col_fairy_gold);
+                if (k % 2 == 0) add_snowball_fort_solid(v, idx, cols, {sx * 0.55f, 0.0f, sz + 6.0f}, 3.6f, sx > 0 ? -0.5f : 0.5f);
+                else            add_sleigh_solid(v, idx, cols,        {sx * 0.55f, 0.0f, sz - 5.0f}, sx > 0 ? 0.4f : -0.4f);
             }
         } else if (t == 3u) {
-            // District 4 (West) Frozen Igloo Hills — 6 solid igloos, snowmen & glowing tree!
+            // District 4 (West) Frozen Igloo Hills — 6 solid igloos, snowmen, crouch forts & glowing tree!
             for (int k = 0; k < 6; ++k) {
                 f32 a = static_cast<f32>(k) * (kTwoPi / 6.0f);
                 f32 ix = -68.0f + std::cos(a) * 25.0f;
@@ -564,6 +603,9 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
                 add_igloo_solid(v, idx, cols, {ix, 0.0f, iz}, 4.2f, std::atan2(-68.0f - ix, -116.0f - iz));
             }
             add_tree_solid(v, idx, cols, {-68.0f, 0.0f, -116.0f}, 9.5f, 3.0f);
+            add_snowball_fort_solid(v, idx, cols, {-54.0f, 0.0f, -116.0f}, 3.6f, 1.57f);
+            add_snowball_fort_solid(v, idx, cols, {-80.0f, 0.0f, -106.0f}, 3.6f, -0.6f);
+            add_barricade_solid(v, idx, cols,     {-68.0f, 0.0f, -130.0f}, 0.2f);
         } else if (t == 4u) {
             // District 5 (East) Candy-Cane Maze Perimeter Landmarks (keeps maze corridors clear!)
             for (int k = 0; k < 6; ++k) {
@@ -582,6 +624,9 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
                 f32 pz = -156.0f - static_cast<f32>(k % 3) * 10.0f;
                 add_present_solid(v, idx, cols, {px, 0.0f, pz}, {2.2f, 2.0f, 2.2f}, wrap_pal[k % 5], rib_pal[k % 3], tr.range_f32(-0.5f, 0.5f));
             }
+            add_snowball_fort_solid(v, idx, cols, {-8.0f, 0.0f, -164.0f}, 3.6f,  0.35f);
+            add_snowball_fort_solid(v, idx, cols, { 8.0f, 0.0f, -164.0f}, 3.6f, -0.35f);
+            add_sleigh_solid(v, idx, cols,        { 0.0f, 0.0f, -176.0f}, 0.0f);
         } else {
             // Workers 6 & 7 scatter solid presents, toy clusters, snowmen & lollipops across District 1 & 3!
             for (int k = 0; k < 16; ++k) {
@@ -904,6 +949,24 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     // Solid collider for the Elf DJ Booth desk!
     out.colliders.push_back({{-1.9f, 0.0f, 56.0f - 0.8f}, {1.9f, 1.75f, 56.0f + 0.8f}});
 
+    // Waist-High (1.20m) Tactical Crouch Cover Ring across Foyer, Central Boss Arena, West Rim & North Sanctum!
+    add_snowball_fort_solid(out.vertices, out.indices, out.colliders, {-11.0f, 0.0f,  74.0f}, 3.6f,  0.30f);
+    add_snowball_fort_solid(out.vertices, out.indices, out.colliders, { 11.0f, 0.0f,  74.0f}, 3.6f, -0.30f);
+    for (int k = 0; k < 8; ++k) {
+        f32 a = static_cast<f32>(k) * (kTwoPi / 8.0f) + 0.39f;
+        f32 r_cov = (k % 2 == 0) ? 14.5f : 27.5f;
+        Vec3 cp{std::cos(a) * r_cov, 0.0f, std::sin(a) * r_cov};
+        f32 yaw = std::atan2(-cp.x, -cp.z);
+        if (k % 3 == 0)      add_snowball_fort_solid(out.vertices, out.indices, out.colliders, cp, 3.6f, yaw);
+        else if (k % 3 == 1) add_barricade_solid(out.vertices, out.indices, out.colliders, cp, yaw);
+        else                 add_sleigh_solid(out.vertices, out.indices, out.colliders, cp, yaw);
+    }
+    add_snowball_fort_solid(out.vertices, out.indices, out.colliders, {-54.0f, 0.0f, -12.0f}, 3.4f, 1.57f);
+    add_barricade_solid(out.vertices, out.indices, out.colliders,     {-54.0f, 0.0f,  12.0f}, 1.57f);
+    add_snowball_fort_solid(out.vertices, out.indices, out.colliders, {-12.0f, 0.0f, -64.0f}, 3.6f,  0.35f);
+    add_sleigh_solid(out.vertices, out.indices, out.colliders,        { 12.0f, 0.0f, -64.0f}, -0.35f);
+    add_barricade_solid(out.vertices, out.indices, out.colliders,     {  0.0f, 0.0f, -86.0f}, 0.0f);
+
     add_exit_candy_gate(out, {0.0f, 0.0f, -101.0f}, accent_c);
 
     // 32 Hungry Cast (Candy Canes, Elves, Penguins, Reindeer & Polar Bears!) across all 5 wings + Boss Encounters!
@@ -1057,8 +1120,19 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_light(out, {px, py + 6.0f, pz}, 42.0f, (i % 2 == 0) ? col_gold : col_cyan, 22.0f);
     }
 
-    // Multi-threaded 6DoF architectural rings, SOLID islands & floating comets/ornaments!
-    constexpr u32 kTasks = 6u;
+    // 2 Soaring North Pole Toy Train Viaducts spanning high across the 6DoF canyon (dive under arches or buzz the steam engine!)
+    const f32 viaduct_z[2] = {44.0f, -66.0f};
+    const f32 viaduct_y[2] = {29.0f, 26.0f};
+    for (int vi = 0; vi < 2; ++vi) {
+        prop_add_sky_train_viaduct(out.vertices, out.indices, viaduct_y[vi], viaduct_z[vi], hx - 4.0f, wall_col, rib_col);
+        // Solid deck collider so you soar cleanly over or barrel-roll right underneath the steam train!
+        add_collider_and_rt(out, {-hx + 4.0f, viaduct_y[vi] - 1.6f, viaduct_z[vi] - 3.6f},
+                                 { hx - 4.0f, viaduct_y[vi] + 0.4f, viaduct_z[vi] + 3.6f}, MAT_GINGERBREAD, false);
+        add_light(out, {16.0f, viaduct_y[vi] + 6.0f, viaduct_z[vi]}, 56.0f, col_gold, 28.0f);
+    }
+
+    // Multi-threaded 6DoF architectural rings, SOLID islands, Hot-Air Balloons, Giant Wreaths, Cloud Banks, Garlands & Aerial Cover!
+    constexpr u32 kTasks = 8u;
     std::vector<MeshChunk> chunks(kTasks);
     const u64 bseed = rng.next_u64();
     parallel_for(kTasks, [&](u32 t) {
@@ -1067,37 +1141,102 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         auto& cols = chunks[t].colliders;
         Rng tr(bseed ^ (0x9E3779B97F4A7C15ULL * (t + 1)));
         if (t == 0u) {
+            // Arch candy-canes + glowing portal rings + Giant Festive Christmas Wreath Slalom Gates!
             for (int i = 0; i < 8; ++i) {
                 const auto& a = arches[i];
                 add_cane_solid(v, idx, cols, {a.cx - a.gap - 1.8f, a.cy + a.gap + 3.2f, a.z}, 7.5f, 0.45f,  1.57f);
                 add_cane_solid(v, idx, cols, {a.cx + a.gap + 1.8f, a.cy + a.gap + 3.2f, a.z}, 7.5f, 0.45f, -1.57f);
                 mesh_add_torus_ring(v, idx, {a.cx, a.cy, a.z}, {1, 0, 0}, {0, 1, 0}, a.gap - 1.4f, 0.34f, 24, 7, a.col, MAT_ORNAMENT_BRASS, 3.8f);
+                if (i % 2 == 0) {
+                    // Giant banked Christmas Wreath suspended right between arches!
+                    f32 bank = (i % 4 == 0) ? 0.28f : -0.28f;
+                    Vec3 wr{std::cos(bank), std::sin(bank), 0.0f};
+                    Vec3 wu{-std::sin(bank), std::cos(bank), 0.0f};
+                    prop_add_giant_wreath_ring(v, idx, {a.cx * 0.6f, a.cy + 1.5f, a.z - 18.0f}, wr, wu, 11.5f);
+                }
+            }
+            // 4 Lower Abyss Giant Glowing Slalom Wreaths & Neon Tunnel Rings!
+            for (int k = 0; k < 4; ++k) {
+                f32 wz = 100.0f - static_cast<f32>(k) * 62.0f;
+                f32 wx = (k % 2 == 0) ? -36.0f : 36.0f;
+                prop_add_giant_wreath_ring(v, idx, {wx, -26.0f, wz}, {1, 0, 0}, {0, 1, 0}, 12.0f);
+                if (lvl == 5u) {
+                    mesh_add_torus_ring(v, idx, {0.0f, -24.0f, wz - 20.0f}, {1, 0, 0}, {0, 1, 0}, 15.0f, 0.55f, 22, 6, col_pink, MAT_ORNAMENT_BRASS, 6.2f);
+                }
             }
         } else if (t >= 1u && t <= 4u) {
             for (int i = static_cast<int>(t - 1u); i < 10; i += 4) {
                 const auto& isl = islands[i];
                 Vec3 top{isl.px, isl.py + 0.6f, isl.pz};
                 f32 yaw = isl.side > 0.0f ? -1.57f : 1.57f;
-                if (i % 3 == 0) {
+                if (i % 4 == 0) {
                     add_house_solid(v, idx, cols, top, 6.4f, 5.6f, 4.8f, yaw);
                     add_snowman_solid(v, idx, cols, top + Vec3{-isl.side * 4.5f, 0.0f, 3.8f}, 1.2f, yaw);
-                } else if (i % 3 == 1) {
+                } else if (i % 4 == 1) {
                     add_igloo_solid(v, idx, cols, top, 4.2f, yaw);
                     add_tree_solid(v, idx, cols, top + Vec3{0.0f, 0.0f, 4.4f}, 7.2f, 2.3f);
+                } else if (i % 4 == 2) {
+                    // Spinning-look Candy Windmill Tower crowning the floating sky island!
+                    prop_add_candy_windmill(v, idx, top, 9.5f, yaw);
+                    cols.push_back({top - Vec3{2.4f, 0.0f, 2.4f}, top + Vec3{2.4f, 11.5f, 2.4f}});
+                    add_present_solid(v, idx, cols, top + Vec3{-isl.side * 4.0f, 0.0f, 3.6f}, {3.0f, 2.6f, 3.0f}, {0.14f, 0.52f, 0.96f}, col_gold, 0.3f);
                 } else {
                     add_present_solid(v, idx, cols, top, {4.4f, 3.8f, 4.4f}, {0.88f, 0.10f, 0.18f}, {1.0f, 0.80f, 0.20f}, 0.35f);
                     add_nutcracker_solid(v, idx, cols, top + Vec3{-isl.side * 4.0f, 0.0f, -3.8f}, 1.3f, yaw);
                 }
             }
+        } else if (t == 5u) {
+            // 14 Striped Festive Hot-Air Balloons drifting across Upper Sky & Lower Abyss (usable as 3D aerial cover!)
+            const Vec3 b_a[5] = {{0.94f, 0.10f, 0.18f}, {0.14f, 0.56f, 0.96f}, {0.12f, 0.72f, 0.30f}, {0.86f, 0.20f, 0.92f}, {1.00f, 0.76f, 0.18f}};
+            const Vec3 b_b[5] = {{0.98f, 0.97f, 0.96f}, {1.00f, 0.84f, 0.20f}, {0.96f, 0.12f, 0.22f}, {0.20f, 0.94f, 1.00f}, {0.94f, 0.08f, 0.16f}};
+            for (int i = 0; i < 14; ++i) {
+                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
+                f32 bx = side * tr.range_f32(30.0f, 104.0f);
+                f32 by = (i < 9) ? tr.range_f32(12.0f, 40.0f) : tr.range_f32(-36.0f, -14.0f);
+                f32 bz = 135.0f - static_cast<f32>(i) * 19.5f;
+                f32 br = tr.range_f32(5.2f, 7.6f);
+                prop_add_hot_air_balloon(v, idx, {bx, by, bz}, br, b_a[i % 5], b_b[i % 5]);
+                cols.push_back({{bx - br * 0.9f, by - br * 1.1f, bz - br * 0.9f}, {bx + br * 0.9f, by + br * 1.1f, bz + br * 0.9f}});
+            }
+        } else if (t == 6u) {
+            // 18 Fluffy Multi-Puff 3D Moonlit Cloud Banks + 12 Draped Cathedral Fairy-Light Garland Cables!
+            Vec3 cloud_tint = (lvl == 5u) ? Vec3{0.78f, 0.86f, 1.00f} : (lvl == 8u ? Vec3{0.74f, 0.80f, 0.98f} : Vec3{0.94f, 0.97f, 1.00f});
+            for (int i = 0; i < 18; ++i) {
+                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
+                f32 cx = side * tr.range_f32(28.0f, 108.0f);
+                f32 cy = (i % 3 == 0) ? tr.range_f32(-42.0f, -16.0f) : tr.range_f32(4.0f, 44.0f);
+                f32 cz = 148.0f - static_cast<f32>(i) * 16.5f;
+                prop_add_cloud_bank(v, idx, {cx, cy, cz}, tr.range_f32(2.6f, 4.4f), cloud_tint);
+            }
+            // Draped festive fairy-light garlands zig-zagging across the canyon walls & arches!
+            for (int g = 0; g < 10; ++g) {
+                f32 gz = 140.0f - static_cast<f32>(g) * 28.0f;
+                f32 gy = (g % 2 == 0) ? 40.0f : -8.0f;
+                prop_add_garland_cable(v, idx, {-hx + 3.0f, gy, gz}, {hx - 3.0f, gy, gz - 12.0f}, 9.5f, 12);
+            }
         } else {
-            // Giant floating ornaments / crystal comets (with solid colliders!) + Map Piece Star Chamber!
+            // Giant Hanging Icicle Crystal Chandeliers + Aerial Floating Gift-Box Cover + Map Piece Star Chamber!
             const Vec3 oc[4] = {{0.96f, 0.10f, 0.18f}, col_gold, col_cyan, col_pink};
-            for (int i = 0; i < 20; ++i) {
-                Vec3 p{tr.range_f32(-110.0f, 110.0f), (i % 2 ? tr.range_f32(10.0f, 38.0f) : tr.range_f32(-42.0f, -14.0f)), tr.range_f32(-120.0f, 130.0f)};
-                if (std::fabs(p.x) < 28.0f) continue;
-                f32 r = tr.range_f32(1.8f, 3.0f);
-                mesh_add_sphere(v, idx, p, {r, r, r}, 10, 7, oc[i % 4], MAT_ORNAMENT_BRASS, lvl == 8u ? 2.4f : 0.9f);
-                cols.push_back({p - Vec3{r, r, r}, p + Vec3{r, r, r}});
+            for (int i = 0; i < 10; ++i) {
+                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
+                f32 ix = side * tr.range_f32(36.0f, 96.0f);
+                f32 iz = 132.0f - static_cast<f32>(i) * 26.0f;
+                prop_add_icicle_chandelier(v, idx, {ix, hy - 1.0f, iz}, tr.range_f32(12.0f, 19.0f), tr.range_f32(3.6f, 5.4f), oc[i % 4]);
+                cols.push_back({{ix - 3.2f, hy - 16.0f, iz - 3.2f}, {ix + 3.2f, hy, iz + 3.2f}});
+            }
+            // Oversized floating wrapped Gift-Blocks & glowing mirror ornaments right near the flight lanes for aerial cover!
+            for (int i = 0; i < 16; ++i) {
+                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
+                Vec3 p{side * tr.range_f32(18.0f, 64.0f), (i % 2 ? tr.range_f32(8.0f, 34.0f) : tr.range_f32(-36.0f, -12.0f)), 128.0f - static_cast<f32>(i) * 16.5f};
+                if (i % 2 == 0) {
+                    f32 s = tr.range_f32(4.2f, 5.8f);
+                    prop_add_wrapped_present(v, idx, p - Vec3{0.0f, s * 0.5f, 0.0f}, {s, s, s}, oc[i % 4], col_gold, tr.range_f32(0.0f, kTwoPi));
+                    cols.push_back({p - Vec3{s * 0.5f, s * 0.5f, s * 0.5f}, p + Vec3{s * 0.5f, s * 0.5f, s * 0.5f}});
+                } else {
+                    f32 r = tr.range_f32(2.4f, 3.6f);
+                    mesh_add_sphere(v, idx, p, {r, r, r}, 10, 7, oc[i % 4], MAT_ORNAMENT_BRASS, lvl == 8u ? 2.6f : 1.1f);
+                    cols.push_back({p - Vec3{r, r, r}, p + Vec3{r, r, r}});
+                }
             }
             Vec3 mp{0.0f, 16.0f, -158.0f};
             mesh_add_torus_ring(v, idx, mp, {1, 0, 0}, {0, 1, 0}, 6.5f, 0.34f, 24, 8, col_pink, MAT_ORNAMENT_BRASS, 5.2f);

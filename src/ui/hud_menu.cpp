@@ -665,6 +665,12 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.50f, buff_y + 0.007f, 0.016f, buf, 1.0f, 0.88f, 0.56f);
     }
 
+    // Tactical FPS Crouch indicator pill when ducking behind Snowball Forts & Gift Cover!
+    if (!is_6dof && !ui_state.menu_open && world.fps.crouch_t > 0.35f) {
+        ui.box_framed(0.018f, 0.808f, 0.165f, 0.036f, 0.0025f, 0.24f, 0.94f, 1.0f, 0.94f, 0.04f, 0.10f, 0.18f, 0.86f);
+        ui.text_centered(0.100f, 0.818f, 0.017f, "CROUCHING [CTRL/C]", 0.72f, 0.98f, 1.0f);
+    }
+
     // 6DoF Descent-Style Left Speed Gauge!
     if (is_6dof && !ui_state.menu_open) {
         f32 spd_f = clamp_val(world.current_speed() / 36.0f, 0.0f, 1.0f);

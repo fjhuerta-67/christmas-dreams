@@ -300,4 +300,88 @@ void prop_add_north_pole_lamp(
     f32 height,
     const Vec3& glow_col);
 
+// Waist-high (1.20m) FPS tactical cover props: stand (1.53m eye) peeks over, crouch (0.83m) hides safely behind!
+void prop_add_snowball_fort(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 width,
+    f32 yaw_rad);
+
+void prop_add_gift_barricade(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 yaw_rad);
+
+void prop_add_parked_sleigh(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 yaw_rad);
+
+// Rich 6DoF Flying Wonderland Spectacles + Friendly Pterodactyl Cockpit Frame!
+void sculpt_pterodactyl_cockpit(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& cam_pos,
+    const Quat& cam_rot,
+    f32 sim_time,
+    f32 speed);
+
+void prop_add_giant_wreath_ring(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& axis_r,
+    const Vec3& axis_u,
+    f32 radius);
+
+void prop_add_hot_air_balloon(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    f32 radius,
+    const Vec3& col_a,
+    const Vec3& col_b);
+
+void prop_add_cloud_bank(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    f32 scale,
+    const Vec3& tint);
+
+void prop_add_sky_train_viaduct(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    f32 y_deck,
+    f32 z_pos,
+    f32 half_span,
+    const Vec3& pier_col,
+    const Vec3& trim_col);
+
+void prop_add_garland_cable(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& p0,
+    const Vec3& p1,
+    f32 sag,
+    int bulbs);
+
+void prop_add_icicle_chandelier(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& top_anchor,
+    f32 length_y,
+    f32 spread_r,
+    const Vec3& glow_col);
+
+void prop_add_candy_windmill(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    f32 yaw_rad);
+
 }  // namespace cd

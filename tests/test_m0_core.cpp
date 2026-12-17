@@ -487,6 +487,38 @@ void test_dashboard_config_menu_and_treat_jar() {
         const u8 bad_off[] = {0x10u, 'X', 0x05u, 0x00u};
         CHECK(!lz4_unpack(bad_off, sizeof(bad_off), unpacked, 10u));
     }
+
+    // 9. Verify M1.14 FPS Crouch (Ctrl/C) behind 1.2m Snowball Forts + Lush 6DoF Wonderland & Pterodactyl Wings!
+    {
+        GameWorld crw{};
+        crw.load_level_index(1u, 20261225ULL);
+        for (int i = 0; i < 40; ++i) crw.step(idle, cfg);
+        f32 stand_eye_y = crw.fps.eye_position().y;
+        CHECK(stand_eye_y > 1.45f);  // Standing eye ~1.53m sees cleanly OVER 1.20m Snowball Forts!
+
+        UnifiedInput crouch_in{};
+        crouch_in.crouch = true;
+        for (int i = 0; i < 40; ++i) crw.step(crouch_in, cfg);
+        f32 crouch_eye_y = crw.fps.eye_position().y;
+        CHECK(crw.fps.crouching && crw.fps.crouch_t > 0.90f);
+        CHECK(crouch_eye_y < 0.95f && (stand_eye_y - crouch_eye_y) > 0.55f);  // Tucked safely behind 1.20m cover!
+
+        // Release crouch in open air -> smoothly stands back up!
+        for (int i = 0; i < 40; ++i) crw.step(idle, cfg);
+        CHECK(!crw.fps.crouching && crw.fps.eye_position().y > 1.45f);
+
+        // Verify Lush 6DoF Flying Wonderland (Sky Train Viaducts, Hot-Air Balloons, Wreaths, Clouds, Garlands, Pterodactyl Wings!)
+        GameWorld fw{};
+        fw.load_level_index(3u, 20261225ULL);
+        CHECK(fw.level.vertices.size() > 35000u);
+        std::vector<PbrVertex> fv;
+        std::vector<u32> fi;
+        fw.targets.clear();
+        fw.pickups.clear();
+        fw.level.special_props.clear();
+        fw.build_dynamic_mesh(fw.curr_cam_pos, fw.curr_cam_rot, fv, fi);
+        CHECK(fv.size() > 400u);  // Weapon viewmodel + flapping Pterodactyl Mount cockpit wings!
+    }
 }
 
 }  // namespace

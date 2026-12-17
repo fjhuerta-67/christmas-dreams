@@ -178,6 +178,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.look_dx    = in.look_dx;
         fi.look_dy    = cfg.invert_pitch_fps ? -in.look_dy : in.look_dy;
         fi.jump       = in.jump;
+        fi.crouch     = in.crouch;
         fi.sprint     = in.sprint_boost || cocoa_boost;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
         curr_cam_pos = fps.eye_position();
@@ -206,7 +207,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    Vec3 player_pos = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    Vec3 player_pos     = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    // Cover-aware upper-body sightline point: standing (~1.37m) peeks over 1.2m cover, crouched (~0.67m) hides behind it!
+    Vec3 player_aim_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.eye_position() - Vec3{0.0f, 0.16f, 0.0f}) : dof6.pos;
 
     // Discover Hidden Secret Areas (3 per mega-map!)
     for (std::size_t s = 0; s < level.secrets.size() && s < secret_found.size(); ++s) {
@@ -505,7 +508,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                         t.ai_state        = EnemyAiState::Patrol;
                         t.attack_cooldown = 2.8f / diff_aggro;
                     }
-                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_pos, active_colliders)) {
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_aim_pos, active_colliders)) {
                     t.ai_state    = EnemyAiState::Windup;
                     t.state_timer = 0.55f;
                 }
@@ -555,7 +558,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                         }
                         t.ai_state = EnemyAiState::Chase;
                     }
-                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos + Vec3{0, 1.5f, 0}, player_pos, active_colliders)) {
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos + Vec3{0, 1.5f, 0}, player_aim_pos, active_colliders)) {
                     t.ai_state    = EnemyAiState::Windup;
                     t.state_timer = 0.50f;
                 }
@@ -563,19 +566,19 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             continue;
         }
 
-        // REGULAR CAST AI (Active after 0.7s spawn grace when within aggro radius & clear line-of-sight!)
+        // REGULAR CAST AI (Cover-aware! Crouching behind 1.2m Snowball Forts breaks enemy LOS!)
         f32 aggro_r = (t.kind == CastKind::NastyBird) ? 42.0f : (t.kind == CastKind::Reindeer ? 34.0f : 28.0f);
         bool sees_player = (sim_time > 0.75f) && (dist_p < aggro_r) &&
                            (std::fabs(to_p.y) < (is_6dof_lvl ? 40.0f : 6.0f)) &&
-                           enemy_has_los(t.pos + Vec3{0, 0.5f, 0}, player_pos, active_colliders);
+                           enemy_has_los(t.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders);
 
         if (t.ai_state == EnemyAiState::Stunned) {
             if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;
         } else if (t.ai_state == EnemyAiState::Windup) {
             if (t.state_timer <= 0.0f) {
                 if (t.kind == CastKind::GigglyElf) {
-                    Vec3 aim = normalize_or(player_pos - (t.pos + Vec3{0, 0.6f, 0}), fdir);
-                    spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.6f, 0} + fdir * 0.5f, aim * (17.5f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
+                    Vec3 aim = normalize_or(player_aim_pos - (t.pos + Vec3{0, 0.65f, 0}), fdir);
+                    spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.65f, 0} + fdir * 0.5f, aim * (17.5f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
                     t.ai_state        = EnemyAiState::Chase;
                     t.attack_cooldown = 2.4f / diff_aggro;
                 } else if (t.kind == CastKind::PolarBear) {
@@ -702,8 +705,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
             }
         } else if (!remove) {
-            // Check player hit (note: PeppermintWave travels at ankle height y=0.45 so JUMPING clears it cleanly!)
-            if (length(pr.pos - player_pos) <= (pr.radius + 0.72f)) {
+            // Check player hit: ankle-height PeppermintWave checks feet (jump clears it!),
+            // while head/chest Snowballs & Darts check crouch-aware upper body (ducking behind cover blocks them!).
+            Vec3 hit_ref = (pr.kind == ProjectileKind::PeppermintWave) ? player_pos : player_aim_pos;
+            f32 hit_r = (!is_6dof_lvl && fps.crouch_t > 0.5f && pr.kind != ProjectileKind::PeppermintWave) ? 0.56f : 0.72f;
+            if (length(pr.pos - hit_ref) <= (pr.radius + hit_r)) {
                 hurt_player(pr.owner_id, pr.power);
                 remove = true;
             }
@@ -1058,8 +1064,11 @@ void GameWorld::build_dynamic_mesh(
         }
     }
 
-    // 3. Sculpted First-Person Friendship Arsenal Viewmodel + High-Contrast Crosshair!
+    // 3. Sculpted First-Person Friendship Arsenal Viewmodel + Friendly Pterodactyl Wings in 6DoF Flight!
     sculpt_weapon_viewmodel(verts, indices, active_weapon, cam_pos, cam_rot, sim_time, weapon_recoil);
+    if (level.mode == LevelMode::Flight6DoF) {
+        sculpt_pterodactyl_cockpit(verts, indices, cam_pos, cam_rot, sim_time, current_speed());
+    }
 }
 
 void GameWorld::fill_scene_uniforms(

@@ -175,6 +175,7 @@ int main() {
                 uin.look_dx       = pin.raw_mouse_dx * sens;
                 uin.look_dy       = pin.raw_mouse_dy * sens;
                 uin.jump          = pin.is_bound_down(cfg.binds.jump_up);
+                uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C);
                 uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost);
                 uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
                 uin.fire_pulse    = pin.mouse_locked && pin.is_bound_down(cfg.binds.fire);
