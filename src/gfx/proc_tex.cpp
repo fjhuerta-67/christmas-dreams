@@ -260,23 +260,27 @@ void bake_single_tile(u32 tile_id, ProceduralAtlas& out) {
                 coat = 0.92f;  // Packed into A channel -> interpreted as Velvet Sheen for mat==6!
                 sparkle = gold_line * 0.55f;
             } else {
-                // MAT_TOY_ENAMEL (7): Glossy Christmas gift-wrap with snowflakes, golden polka dots & satin sheen!
+                // MAT_TOY_ENAMEL (7): Crisp Satin Christmas Gift Wrap — subtle diagonal satin sheen,
+                // delicate 6-point golden snowflakes & neat festive polka dots!
+                f32 diag_sheen = 0.5f + 0.5f * std::sin((u + v) * kTwoPi * 4.0f);
+                f32 sheen_band = smoothstep_f(0.35f, 0.65f, diag_sheen);
+
                 f32 gx = std::fmod(u * 2.0f, 1.0f) - 0.5f;
                 f32 gy = std::fmod(v * 2.0f, 1.0f) - 0.5f;
-                f32 flake = snowflake_mask(gx * 1.15f, gy * 1.15f);
+                f32 flake = snowflake_mask(gx * 1.25f, gy * 1.25f);
 
                 f32 dx = std::fmod(u * 2.0f + 0.5f, 1.0f) - 0.5f;
                 f32 dy = std::fmod(v * 2.0f + 0.5f, 1.0f) - 0.5f;
-                f32 dot_r = std::sqrt(dx * dx + dy * dy);
-                f32 polka = smoothstep_f(0.11f, 0.08f, dot_r);
+                f32 polka = smoothstep_f(0.095f, 0.065f, std::sqrt(dx * dx + dy * dy));
 
-                f32 pattern = clamp01(flake + polka * 0.85f);
-                // Keep base near white (1,1,1) so vertex gift color multiplies vibrantly, with bright gold-white motif!
-                col = lerp(Vec3{0.88f, 0.88f, 0.90f}, Vec3{1.0f, 0.98f, 0.86f}, pattern);
-                h = 0.48f + pattern * 0.30f;
-                rough = lerpf(0.08f, 0.18f, pattern);
-                coat = 0.95f;
-                sparkle = pattern * 0.45f;
+                f32 gold_motif = clamp01(flake * 0.95f + polka * 0.80f);
+                // Clean bright white-satin base so vibrant red/green/blue gift colors stay pure & rich!
+                f32 base_l = 0.90f + 0.10f * sheen_band;
+                col = {base_l, base_l, base_l};
+                h = 0.50f + gold_motif * 0.16f + sheen_band * 0.06f;
+                rough = lerpf(0.26f, 0.14f, gold_motif);
+                coat = 0.35f;
+                sparkle = gold_motif;  // Drives crisp golden foil snowflake & dot motif in shader!
             }
 
             heights[y * S + x] = h;

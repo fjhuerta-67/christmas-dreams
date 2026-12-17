@@ -164,6 +164,7 @@ float4 sky_fs(SkyVsOut i) : SV_Target0 {
 
 // ==================== 1-PASS EXACT ANALYTIC RAY-VS-AABB RAYTRACER ====================
 
+// Fast slab ray-box test: returns hit distance t > 0.12 (NEVER self-intersects if ray starts inside box!).
 float ray_aabb_hit(float3 ro, float3 inv_rd, float3 c, float3 h) {
     float3 t0 = (c - h - ro) * inv_rd;
     float3 t1 = (c + h - ro) * inv_rd;
@@ -171,8 +172,8 @@ float ray_aabb_hit(float3 ro, float3 inv_rd, float3 c, float3 h) {
     float3 tmax = max(t0, t1);
     float t_enter = max(max(tmin.x, tmin.y), tmin.z);
     float t_exit  = min(min(tmax.x, tmax.y), tmax.z);
-    if (t_exit < max(t_enter, 0.02)) return -1.0;
-    return max(t_enter, 0.02);
+    if (t_enter <= 0.12 || t_exit < t_enter) return -1.0;
+    return t_enter;
 }
 
 float3 safe_inv_rd(float3 rd) {
@@ -190,29 +191,38 @@ float trace_shadow_fast(float3 ro, float3 rd) {
     float best_t = 44.0;
     bool hit = false;
     for (uint i = 0u; i < count; ++i) {
-        float t = ray_aabb_hit(ro, inv_rd, u.sdf_center_mat[i].xyz, u.sdf_halfext_pad[i].xyz);
+        float3 c = u.sdf_center_mat[i].xyz;
+        float3 h = u.sdf_halfext_pad[i].xyz;
+        // Skip any occluder box whose padded hull contains ro (zero self-shadow acne!).
+        if (all(abs(ro - c) <= h + float3(0.18, 0.18, 0.18))) continue;
+        float t = ray_aabb_hit(ro, inv_rd, c, h);
         if (t > 0.0 && t < best_t) {
             best_t = t;
             hit = true;
         }
     }
-    return hit ? lerp(0.28, 0.58, saturate(best_t / 22.0)) : 1.0;
+    return hit ? lerp(0.32, 0.62, saturate(best_t / 22.0)) : 1.0;
 }
 
 float3 trace_reflection_fast(float3 ro, float3 rd, bool is_6dof, float sim_time) {
     uint count = min(u.counts.y, 24u);
     float3 inv_rd = safe_inv_rd(rd);
-    float best_t = 52.0;
+    float best_t = 48.0;
     uint hit_mat = 255u;
     for (uint i = 0u; i < count; ++i) {
-        float t = ray_aabb_hit(ro, inv_rd, u.sdf_center_mat[i].xyz, u.sdf_halfext_pad[i].xyz);
+        float3 c = u.sdf_center_mat[i].xyz;
+        float3 h = u.sdf_halfext_pad[i].xyz;
+        // Skip self-box so curved igloos & boxes NEVER flash on/off from self-intersection!
+        if (all(abs(ro - c) <= h + float3(0.35, 0.35, 0.35))) continue;
+        float t = ray_aabb_hit(ro, inv_rd, c, h);
         if (t > 0.0 && t < best_t) {
             best_t = t;
             hit_mat = uint(u.sdf_center_mat[i].w + 0.5);
         }
     }
+    float3 sky = eval_sky(rd, is_6dof, sim_time, true);
     if (hit_mat == 255u) {
-        return eval_sky(rd, is_6dof, sim_time, true);
+        return sky;
     }
 
     float3 hp = ro + rd * best_t;
@@ -227,8 +237,9 @@ float3 trace_reflection_fast(float3 ro, float3 rd, bool is_6dof, float sim_time)
     else if (hit_mat == 6u) mat_col = float3(0.10, 0.52, 0.24);
     else if (hit_mat == 7u) mat_col = float3(0.90, 0.14, 0.22);
 
-    float3 env = is_6dof ? float3(0.42, 0.60, 0.88) : float3(0.36, 0.52, 0.68);
-    return mat_col * env;
+    float3 env = is_6dof ? float3(0.48, 0.66, 0.92) : float3(0.42, 0.58, 0.74);
+    float dist_fade = smoothstep(48.0, 14.0, best_t);
+    return lerp(sky, mat_col * env, dist_fade * 0.75);
 }
 
 // ==================== PBR BRDF HELPERS ====================
@@ -319,29 +330,28 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float sim_time = u.cam_pos_time.w;
 
     float3 P = i.world_pos;
-    float3 N = normalize(i.normal);
+    float3 N_geom = normalize(i.normal);
+    float3 N = N_geom;
     float3 V = normalize(cam_pos - P);
     float dist = length(cam_pos - P);
     uint mat = min(uint(i.mat_id + 0.5), 7u);
     float micro_fade = saturate(1.0 - dist / 40.0);
 
-    // 1. Dominant-Axis Planar UV + Tangent Basis -> 2 Hardware Atlas Texture Lookups (ZERO per-pixel noise ALU!)
-    float3 an = abs(N);
+    // 1. Distortion-Free Face-Aligned Tangent UV (ZERO stretching on rotated gift boxes & houses at any angle!)
     float2 world_uv;
     float3 T;
     float3 B;
-    if (an.y >= an.x && an.y >= an.z) {
+    if (abs(N_geom.y) > 0.72) {
         world_uv = P.xz;
         T = float3(1.0, 0.0, 0.0);
-        B = float3(0.0, 0.0, (N.y >= 0.0) ? 1.0 : -1.0);
-    } else if (an.x >= an.z) {
-        world_uv = P.zy;
-        T = float3(0.0, 0.0, (N.x >= 0.0) ? 1.0 : -1.0);
-        B = float3(0.0, 1.0, 0.0);
+        B = float3(0.0, 0.0, (N_geom.y >= 0.0) ? 1.0 : -1.0);
     } else {
-        world_uv = P.xy;
-        T = float3((N.z >= 0.0) ? 1.0 : -1.0, 0.0, 0.0);
-        B = float3(0.0, 1.0, 0.0);
+        // Exact horizontal tangent along ANY rotated vertical face (0..360 deg!)
+        float2 horiz = float2(-N_geom.z, N_geom.x);
+        float hlen = max(length(horiz), 1e-4);
+        T = float3(horiz.x / hlen, 0.0, horiz.y / hlen);
+        B = normalize(cross(N_geom, T));
+        world_uv = float2(dot(P, T), dot(P, B));
     }
 
     // Per-material crisp tile density in world meters
@@ -353,17 +363,19 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     else if (mat == 4u) uv_scale = 0.34;  // Carved igloo ice blocks + Voronoi cracks
     else if (mat == 5u) uv_scale = 0.72;  // Brushed brass + etched snowflakes
     else if (mat == 6u) uv_scale = 0.80;  // Holiday crimson tartan velvet
-    else                uv_scale = 0.65;  // Snowflake & polka-dot gift wrap
+    else                uv_scale = 0.60;  // Clean festive satin gift wrap
 
-    float2 tile_uv = clamp(frac(world_uv * uv_scale), 0.005, 0.995);
+    float2 tile_uv = clamp(frac(world_uv * uv_scale), 0.008, 0.992);
     float2 atlas_uv = (float2(float(mat & 3u), float((mat >> 2u) & 1u)) + tile_uv) * float2(0.25, 0.5);
 
-    float4 alb_sp = proc_albedo.Sample(linear_samp, atlas_uv);
-    float4 nrm_rc = proc_nrm_rgh.Sample(linear_samp, atlas_uv);
+    // SampleLevel(..., 0.0) eliminates 1-px derivative seams at tile wrap boundaries!
+    float4 alb_sp = proc_albedo.SampleLevel(linear_samp, atlas_uv, 0.0);
+    float4 nrm_rc = proc_nrm_rgh.SampleLevel(linear_samp, atlas_uv, 0.0);
 
     // Apply baked toroidal Sobel tangent normal map for rich 3D surface relief!
-    float2 tn = (nrm_rc.xy * 2.0 - 1.0) * (0.78 * micro_fade);
-    N = normalize(N + T * tn.x + B * tn.y);
+    float bump_scale = (mat == 7u) ? 0.25 : 0.72;
+    float2 tn = (nrm_rc.xy * 2.0 - 1.0) * (bump_scale * micro_fade);
+    N = normalize(N_geom + T * tn.x + B * tn.y);
 
     // 2. Material Decode from Baked Procedural Atlas
     float3 albedo    = i.color * alb_sp.rgb;
@@ -403,11 +415,14 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         // Festive Velvet + woven gold tartan highlight threads!
         albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.84, 0.30), alb_sp.a * 0.42);
     } else {
-        // Toy Enamel / Glossy Snowflake Gift Wrap (keep explicit dark eyes/boots solid when rough_h > 0!)
+        // Toy Enamel / Crisp Satin Christmas Gift Wrap (clean golden stars + satin finish, zero flashing!)
         if (i.rough_h > 0.001) {
             albedo = i.color;
+            clearcoat = 0.35;
         } else {
-            albedo = lerp(i.color * alb_sp.rgb, i.color * 0.45 + float3(0.85, 0.82, 0.68), alb_sp.a * 0.55);
+            albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.90, 0.42), alb_sp.a * 0.78);
+            roughness = 0.24;
+            clearcoat = 0.30;
         }
     }
 
@@ -422,7 +437,7 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
 
     float shadow = 1.0;
     if (rt_on && i.emissive < 0.5 && dist < 50.0) {
-        shadow = trace_shadow_fast(P + N * 0.08, sun_dir);
+        shadow = trace_shadow_fast(P + N_geom * 0.14, sun_dir);
     }
 
     float ndl = max(dot(N, sun_dir), 0.0);
@@ -490,16 +505,24 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         vol_halo = min(vol_halo, float3(0.45, 0.45, 0.45) * halo_scale);
     }
 
-    // 7. 1-Pass Analytic Raytraced Mirror Reflections on Glossy Ice, Ornaments & Candy Canes (High & Ultra!)
+    // 7. Smooth Flicker-Free Physical Fresnel + Analytic RT Mirror Reflections (Ice, Brass & Candy Canes!)
+    float3 R_smooth = reflect(-V, N_geom);
     float3 R = reflect(-V, N);
-    float3 env_refl = eval_sky(R, is_6dof, sim_time, true);
-    if (rt_on && quality >= 2u && (clearcoat > 0.65 || metallic > 0.55) && dist < 42.0) {
-        env_refl = trace_reflection_fast(P + N * 0.08, R, is_6dof, sim_time);
+    float3 sky_refl = eval_sky(R, is_6dof, sim_time, true);
+    float3 env_refl = sky_refl;
+    bool is_mirror_mat = (mat == 4u || mat == 5u || mat == 2u);
+    if (rt_on && quality >= 2u && is_mirror_mat && dist < 44.0) {
+        float3 rt_refl = trace_reflection_fast(P + N_geom * 0.16, R_smooth, is_6dof, sim_time);
+        float rt_fade = smoothstep(44.0, 26.0, dist);
+        env_refl = lerp(sky_refl, rt_refl, rt_fade);
     }
 
+    // True Physical Schlick Fresnel (smooth & subtle head-on, gleaming at grazing angles — NEVER flashes!)
     float3 F_env = F_Schlick(ndv, F0);
-    float refl_strength = saturate(max(metallic, clearcoat * 0.80) * (1.0 - roughness * 0.75));
-    float3 refl_col = env_refl * lerp(F_env, float3(0.58, 0.58, 0.58), clearcoat * 0.42) * refl_strength;
+    float fresnel_coat = (0.04 + 0.96 * pow(saturate(1.0 - ndv), 5.0)) * clearcoat * 0.42;
+    float3 refl_weight = (metallic > 0.5) ? (F_env * (1.0 - roughness * 0.65))
+                                          : (float3(fresnel_coat, fresnel_coat, fresnel_coat) * (1.0 - roughness * 0.55));
+    float3 refl_col = env_refl * refl_weight;
 
     // Plush Velvet Grazing Sheen Rim!
     if (sheen > 0.05) {

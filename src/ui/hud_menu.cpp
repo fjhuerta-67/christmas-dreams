@@ -43,6 +43,7 @@ static const Glyph5 kFont[] = {
     {'%', {0x23, 0x13, 0x08, 0x64, 0x62}}, {'<', {0x08, 0x14, 0x22, 0x41, 0x00}},
     {'>', {0x00, 0x41, 0x22, 0x14, 0x08}}, {'^', {0x04, 0x02, 0x01, 0x02, 0x04}},
     {'*', {0x14, 0x08, 0x3E, 0x08, 0x14}}, {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
+    {',', {0x00, 0x50, 0x30, 0x00, 0x00}}, {'&', {0x36, 0x49, 0x55, 0x22, 0x50}},
 };
 
 const u8* find_glyph(char ch) {
@@ -107,6 +108,63 @@ struct UiBuilder {
     void text_centered(f32 cx, f32 y, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f) {
         f32 tw = text_width(s, char_h);
         text(cx - tw * 0.5f, y, char_h, s, r, g, b, a, true);
+    }
+
+    // Festive Holiday Calligraphic / Cursive Script renderer (~0.8 KB, 0 FPS impact!)
+    // Adds graceful forward cursive slant, calligraphic broad-nib stroke weight, golden drop-shadow & ribbon flourish!
+    void text_script(f32 x, f32 y, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool flourish = true) {
+        if (!s || !s[0]) return;
+        f32 py = char_h / 7.0f;
+        f32 px = py / max_val(aspect, 0.5f);
+        f32 cx = x;
+        bool word_start = true;
+        for (const char* p = s; *p; ++p) {
+            if (*p == ' ') {
+                cx += 4.5f * px;
+                word_start = true;
+                continue;
+            }
+            const u8* col = find_glyph(*p);
+            // Capitalize word initials slightly taller like real holiday calligraphy!
+            f32 scale_y = word_start ? 1.14f : 0.94f;
+            f32 y_off   = word_start ? (-0.7f * py) : (0.4f * py);
+            if (col) {
+                for (int c = 0; c < 5; ++c) {
+                    u8 bits = col[c];
+                    for (int row = 0; row < 7; ++row) {
+                        if (bits & (1u << row)) {
+                            // Forward 22-degree cursive italic shear!
+                            f32 shear = (6.0f - static_cast<f32>(row)) * 0.42f * px;
+                            f32 qx = cx + c * px * 0.94f + shear;
+                            f32 qy = y + y_off + row * py * scale_y;
+                            // Broad-nib calligraphic horizontal thickening + crisp dark drop shadow
+                            quad(qx + 0.55f * px, qy + 0.55f * py, px * 1.28f, py * scale_y * 1.08f, 0.04f, 0.02f, 0.03f, a * 0.78f);
+                            quad(qx, qy, px * 1.28f, py * scale_y * 1.08f, r, g, b, a);
+                        }
+                    }
+                }
+                // Delicate cursive baseline connector stroke between letters inside a word!
+                if (*(p + 1) != '\0' && *(p + 1) != ' ') {
+                    quad(cx + 4.3f * px, y + y_off + 6.1f * py * scale_y, px * 1.4f, py * 0.55f, r, g, b, a * 0.85f);
+                }
+            }
+            cx += 5.45f * px;
+            word_start = false;
+        }
+        // Subtle sweeping calligraphic gold underline swash beneath major titles/banners!
+        if (flourish) {
+            f32 sw = cx - x;
+            quad(x + sw * 0.06f, y + char_h * 1.12f, sw * 0.88f, py * 0.55f, 1.0f, 0.82f, 0.24f, a * 0.75f);
+            quad(x + sw * 0.22f, y + char_h * 1.24f, sw * 0.56f, py * 0.35f, 1.0f, 0.82f, 0.24f, a * 0.45f);
+        }
+    }
+
+    void text_script_centered(f32 cx, f32 y, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool flourish = true) {
+        if (!s || !s[0]) return;
+        f32 py = char_h / 7.0f;
+        f32 px = py / max_val(aspect, 0.5f);
+        f32 tw = static_cast<f32>(std::strlen(s)) * (5.35f * px);
+        text_script(cx - tw * 0.5f, y, char_h, s, r, g, b, a, flourish);
     }
 
     // Draws a crisp small circle/octagonal badge for Gingerbread cookie icons & portrait features!
@@ -434,9 +492,9 @@ void build_hud_and_menu_ui(
     ui.quad(0.0f, 0.052f, 1.0f, 0.003f, 0.96f, 0.76f, 0.22f, 0.85f);
 
     if (is_6dof) {
-        ui.text(0.014f, 0.016f, 0.022f, "PURE 6DOF FLIGHT", 0.32f, 0.94f, 1.00f);
+        ui.text_script(0.014f, 0.014f, 0.023f, "Moonlit 6DoF Flight", 0.38f, 0.96f, 1.00f, 1.0f, false);
     } else {
-        ui.text(0.014f, 0.016f, 0.022f, "ON-FOOT FPS", 1.00f, 0.84f, 0.28f);
+        ui.text_script(0.014f, 0.014f, 0.023f, "ChristmasLand FPS", 1.00f, 0.86f, 0.32f, 1.0f, false);
     }
 
     // Center Objective (Allies in FPS, Map Piece Compass & Distance in 6DoF!)
@@ -464,10 +522,10 @@ void build_hud_and_menu_ui(
     // ==================== 2. FLOATING EVENT BANNER & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
         f32 alpha = clamp_val(world.pickup_banner_timer, 0.0f, 1.0f);
-        f32 bw = max_val(0.32f, ui.text_width(world.pickup_banner, 0.026f) + 0.06f);
-        ui.box_framed(0.5f - bw * 0.5f, 0.085f, bw, 0.052f, 0.003f,
-                      1.0f, 0.82f, 0.22f, alpha, 0.48f, 0.05f, 0.12f, alpha * 0.88f);
-        ui.text_centered(0.5f, 0.098f, 0.025f, world.pickup_banner, 1.0f, 0.97f, 0.84f, alpha);
+        f32 bw = max_val(0.36f, ui.text_width(world.pickup_banner, 0.027f) + 0.06f);
+        ui.box_framed(0.5f - bw * 0.5f, 0.082f, bw, 0.058f, 0.003f,
+                      1.0f, 0.82f, 0.22f, alpha, 0.48f, 0.05f, 0.12f, alpha * 0.90f);
+        ui.text_script_centered(0.5f, 0.095f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, true);
     }
 
     // Active Ultimate Christmas Treat Jar Invincibility Bar!
@@ -584,10 +642,10 @@ void build_hud_and_menu_ui(
     ui.quad(0.16f, 0.10f, 0.68f, 0.075f, 0.56f, 0.06f, 0.12f, 0.96f);
     ui.quad(0.16f, 0.175f, 0.68f, 0.004f, 0.96f, 0.76f, 0.22f, 1.0f);
 
-    const char* title = (ui_state.page == MenuPage::Main)     ? "CHRISTMAS DREAMS - CONFIG MENU"
-                      : (ui_state.page == MenuPage::Controls) ? "2. CONTROLS (KEYBOARD / CONTROLLER / TOUCH)"
-                                                              : "3. ADVANCED OPTIONS (SOUND / VIDEO / QUALITY)";
-    ui.text_centered(0.50f, 0.124f, 0.028f, title, 1.0f, 0.94f, 0.72f);
+    const char* title = (ui_state.page == MenuPage::Main)     ? "Christmas Dreams - Config"
+                      : (ui_state.page == MenuPage::Controls) ? "Controls - Keys, Gamepad & Touch"
+                                                              : "Advanced - Sound, Video & Quality";
+    ui.text_script_centered(0.50f, 0.120f, 0.030f, title, 1.0f, 0.94f, 0.72f, 1.0f, true);
 
     char rows[18][96];
     i32 count = page_item_count(ui_state.page);

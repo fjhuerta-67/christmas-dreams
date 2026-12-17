@@ -613,18 +613,40 @@ void prop_add_wrapped_present(
                           {h.x + 0.07f, 0.17f, h.z + 0.07f}, paper_col * 1.08f, MAT_TOY_ENAMEL);
 
     // Bold crossed Velvet/Tartan Christmas Ribbons wrapping all 4 sides & top!
-    f32 rw = min_val(size.x, size.z) * 0.15f;
-    mesh_add_oriented_box(verts, indices, c + u * 0.03f, r, u, b, {rw, h.y + 0.06f, h.z + 0.10f}, ribbon_col, MAT_VELVET_WOOL, 0.18f);
-    mesh_add_oriented_box(verts, indices, c + u * 0.03f, r, u, b, {h.x + 0.10f, h.y + 0.06f, rw}, ribbon_col, MAT_VELVET_WOOL, 0.18f);
+    f32 min_xz = min_val(size.x, size.z);
+    f32 rw = min_xz * 0.14f;
+    mesh_add_oriented_box(verts, indices, c + u * 0.03f, r, u, b, {rw, h.y + 0.06f, h.z + 0.10f}, ribbon_col, MAT_VELVET_WOOL, 0.22f);
+    mesh_add_oriented_box(verts, indices, c + u * 0.03f, r, u, b, {h.x + 0.10f, h.y + 0.06f, rw}, ribbon_col, MAT_VELVET_WOOL, 0.22f);
 
-    // Sculptural 4-loop Toy-Story Ribbon Bow + brass knot on top!
-    Vec3 top = base_center + u * (size.y + 0.14f);
-    f32 br = rw * 1.95f;
-    mesh_add_sphere(verts, indices, top + r * br + u * (br * 0.42f), {br, br * 0.62f, br * 0.55f}, 7, 5, ribbon_col, MAT_VELVET_WOOL, 0.28f);
-    mesh_add_sphere(verts, indices, top - r * br + u * (br * 0.42f), {br, br * 0.62f, br * 0.55f}, 7, 5, ribbon_col, MAT_VELVET_WOOL, 0.28f);
-    mesh_add_sphere(verts, indices, top + f * br + u * (br * 0.42f), {br * 0.55f, br * 0.62f, br}, 7, 5, ribbon_col, MAT_VELVET_WOOL, 0.28f);
-    mesh_add_sphere(verts, indices, top - f * br + u * (br * 0.42f), {br * 0.55f, br * 0.62f, br}, 7, 5, ribbon_col, MAT_VELVET_WOOL, 0.28f);
-    mesh_add_sphere(verts, indices, top + u * (br * 0.34f), {br * 0.46f, br * 0.46f, br * 0.46f}, 7, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.0f);
+    // BIG, LUSH, UNMISTAKABLE 3D ARCHED RIBBON BOW ON TOP OF EVERY GIFT BOX!
+    // 4 proud upright hollow torus-ring ribbon loops (+2 diagonal inner loops) + ribbon streamers + golden knot!
+    Vec3 top = base_center + u * (size.y + 0.09f);
+    f32 loop_r = min_xz * 0.24f;
+    f32 tube_r = loop_r * 0.26f;
+
+    // 4 primary tall arched loops extending cleanly outward & upward so you see right through every loop!
+    Vec3 dirs[4] = { r, -r, f, -f };
+    for (int k = 0; k < 4; ++k) {
+        Vec3 d = dirs[k];
+        Vec3 loop_center = top + d * (loop_r * 0.88f) + u * (loop_r * 0.82f);
+        Vec3 loop_u = normalize_or(u * 0.86f + d * 0.50f);
+        mesh_add_torus_ring(verts, indices, loop_center, d, loop_u, loop_r * 0.85f, tube_r, 14, 6, ribbon_col, MAT_VELVET_WOOL, 0.30f);
+    }
+    // 2 diagonal upper fluff loops for lush Toy-Story fullness!
+    Vec3 diag1 = normalize_or(r + f);
+    Vec3 diag2 = normalize_or(r - f);
+    mesh_add_torus_ring(verts, indices, top + diag1 * (loop_r * 0.55f) + u * (loop_r * 1.05f), diag1, u, loop_r * 0.62f, tube_r * 0.88f, 12, 5, ribbon_col * 1.08f, MAT_VELVET_WOOL, 0.32f);
+    mesh_add_torus_ring(verts, indices, top - diag1 * (loop_r * 0.55f) + u * (loop_r * 1.05f), diag1, u, loop_r * 0.62f, tube_r * 0.88f, 12, 5, ribbon_col * 1.08f, MAT_VELVET_WOOL, 0.32f);
+
+    // Two playful angled ribbon tail streamers curving cleanly across the lid!
+    mesh_add_oriented_box(verts, indices, top + diag2 * (loop_r * 1.15f) + u * (tube_r * 0.55f),
+                          diag2, u, diag1, {loop_r * 0.95f, tube_r * 0.42f, rw * 0.65f}, ribbon_col, MAT_VELVET_WOOL, 0.25f);
+    mesh_add_oriented_box(verts, indices, top - diag2 * (loop_r * 1.15f) + u * (tube_r * 0.55f),
+                          diag2, u, diag1, {loop_r * 0.95f, tube_r * 0.42f, rw * 0.65f}, ribbon_col, MAT_VELVET_WOOL, 0.25f);
+
+    // Gleaming central bow knot tying all loops together!
+    mesh_add_sphere(verts, indices, top + u * (loop_r * 0.42f), {loop_r * 0.44f, loop_r * 0.38f, loop_r * 0.44f}, 9, 6, ribbon_col * 1.12f, MAT_VELVET_WOOL, 0.35f);
+    mesh_add_sphere(verts, indices, top + u * (loop_r * 0.46f), {loop_r * 0.24f, loop_r * 0.24f, loop_r * 0.24f}, 8, 5, {1.0f, 0.84f, 0.24f}, MAT_ORNAMENT_BRASS, 1.3f);
 }
 
 void prop_add_christmas_tree(
