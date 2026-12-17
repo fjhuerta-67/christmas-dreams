@@ -29,6 +29,8 @@ jobs:
   windows-m0-build:
     name: Windows x64 M0 Build (Dynamic Vulkan + Slang + <=150 KB Gate)
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,11 +73,33 @@ jobs:
         shell: pwsh
         run: python tools/check_size.py build/Release/ChristmasDreams.exe 153600
 
-      - name: Upload ChristmasDreams-win64-M0 playable artifact
+      - name: Stage flat distribution (ChristmasDreams.exe at root)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build/Release/ChristmasDreams.exe dist/ChristmasDreams.exe
+          Copy-Item README.md dist/README.md
+          Copy-Item -Recurse docs dist/docs
+
+      - name: Upload ChristmasDreams-win64-M0 playable artifact (exe at root)
         uses: actions/upload-artifact@v4
         with:
           name: ChristmasDreams-win64-M0
-          path: |
-            build/Release/ChristmasDreams.exe
-            README.md
-            docs/
+          path: dist/
+
+      - name: Publish latest ChristmasDreams.exe to GitHub Releases front page
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $size = (Get-Item dist/ChristmasDreams.exe).Length
+          $kb = [math]::Round($size / 1024.0, 1)
+          $notes = "Latest automated Windows x64 Vulkan/HDR10 build ($size bytes / $kb KB uncompressed, commit $($env:GITHUB_SHA.Substring(0,7))). Download ``ChristmasDreams.exe`` directly and run!"
+          $exists = (gh release list --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
+          if ($exists -eq "1") {
+            gh release upload latest dist/ChristmasDreams.exe --clobber
+            gh release edit latest --title "Christmas Dreams — Latest Build ($kb KB)" --notes "$notes" --latest
+          } else {
+            gh release create latest dist/ChristmasDreams.exe --title "Christmas Dreams — Latest Build ($kb KB)" --notes "$notes" --latest
+          }
