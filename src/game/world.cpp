@@ -32,6 +32,7 @@ void GameWorld::load_level(LevelMode mode, u64 seed) {
     map_piece_collected = false;
     sim_time            = 0.0f;
     fire_cooldown       = 0.0f;
+    weapon_recoil       = 0.0f;
     tick_count          = 0;
 
     if (level.mode == LevelMode::OnFootFPS) {
@@ -51,7 +52,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     sim_time += kSimDt;
     ++tick_count;
-    fire_cooldown = max_val(0.0f, fire_cooldown - kSimDt);
+    fire_cooldown  = max_val(0.0f, fire_cooldown - kSimDt);
+    weapon_recoil  = max_val(0.0f, weapon_recoil - kSimDt * 6.5f);
     last_pulse.ttl = max_val(0.0f, last_pulse.ttl - kSimDt);
 
     if (level.mode == LevelMode::OnFootFPS) {
@@ -131,9 +133,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
 
-        last_pulse.start = origin + curr_cam_rot.right() * 0.25f - curr_cam_rot.up() * 0.18f;
-        last_pulse.end   = origin + dir * best_t;
-        last_pulse.ttl   = 0.12f;
+        Vec3 muzzle = origin + curr_cam_rot.right() * 0.30f - curr_cam_rot.up() * 0.20f + dir * 0.85f;
+        last_pulse.start      = muzzle;
+        last_pulse.end        = origin + dir * best_t;
+        last_pulse.ttl        = 0.24f;
+        last_pulse.hit_target = (hit_idx >= 0);
+        weapon_recoil         = 1.0f;
     }
 }
 
@@ -167,7 +172,56 @@ f32 GameWorld::current_speed() const {
     return level.mode == LevelMode::OnFootFPS ? length(fps.vel) : length(dof6.vel);
 }
 
-void GameWorld::build_dynamic_mesh(std::vector<GreyboxVertex>& verts, std::vector<u32>& indices) const {
+namespace {
+
+// Appends an oriented 3D box (in arbitrary right/up/forward basis) for viewmodel, crosshair, and bolts.
+void append_oriented_box(
+    std::vector<GreyboxVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& axis_r,
+    const Vec3& axis_u,
+    const Vec3& axis_f,
+    const Vec3& half_ext,
+    const Vec3& color,
+    f32 emissive) {
+    Vec3 rx = axis_r * half_ext.x;
+    Vec3 uy = axis_u * half_ext.y;
+    Vec3 fz = axis_f * half_ext.z;
+
+    auto pt = [&](f32 sx, f32 sy, f32 sz) {
+        return center + rx * sx + uy * sy + fz * sz;
+    };
+
+    struct Face {
+        Vec3 n;
+        Vec3 v[4];
+    };
+    const Face faces[6] = {
+        { axis_f, {pt(-1,-1, 1), pt( 1,-1, 1), pt( 1, 1, 1), pt(-1, 1, 1)}},
+        {-axis_f, {pt( 1,-1,-1), pt(-1,-1,-1), pt(-1, 1,-1), pt( 1, 1,-1)}},
+        { axis_r, {pt( 1,-1, 1), pt( 1,-1,-1), pt( 1, 1,-1), pt( 1, 1, 1)}},
+        {-axis_r, {pt(-1,-1,-1), pt(-1,-1, 1), pt(-1, 1, 1), pt(-1, 1,-1)}},
+        { axis_u, {pt(-1, 1, 1), pt( 1, 1, 1), pt( 1, 1,-1), pt(-1, 1,-1)}},
+        {-axis_u, {pt(-1,-1,-1), pt( 1,-1,-1), pt( 1,-1, 1), pt(-1,-1, 1)}},
+    };
+    for (const auto& f : faces) {
+        u32 base = static_cast<u32>(verts.size());
+        for (int i = 0; i < 4; ++i) {
+            verts.push_back({f.v[i].x, f.v[i].y, f.v[i].z, f.n.x, f.n.y, f.n.z, color.x, color.y, color.z, emissive});
+        }
+        indices.push_back(base + 0); indices.push_back(base + 1); indices.push_back(base + 2);
+        indices.push_back(base + 0); indices.push_back(base + 2); indices.push_back(base + 3);
+    }
+}
+
+}  // namespace
+
+void GameWorld::build_dynamic_mesh(
+    const Vec3& cam_pos,
+    const Quat& cam_rot,
+    std::vector<GreyboxVertex>& verts,
+    std::vector<u32>& indices) const {
     verts.clear();
     indices.clear();
 
@@ -176,25 +230,81 @@ void GameWorld::build_dynamic_mesh(std::vector<GreyboxVertex>& verts, std::vecto
         Vec3 mn = t.pos - Vec3{r, r, r};
         Vec3 mx = t.pos + Vec3{r, r, r};
         if (t.is_ally) {
-            // Cheering golden Ally glow!
-            append_box_mesh(verts, indices, mn, mx, {1.0f, 0.85f, 0.25f}, 4.5f);
+            append_box_mesh(verts, indices, mn, mx, {1.0f, 0.78f, 0.12f}, 2.4f);
         } else {
-            // Hungry crimson-candy target shifting warmer as Joy Meter rises.
             f32 jf = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
-            Vec3 col{lerp_val(0.92f, 1.00f, jf), lerp_val(0.18f, 0.70f, jf), lerp_val(0.24f, 0.28f, jf)};
-            append_box_mesh(verts, indices, mn, mx, col, 0.4f + jf * 2.0f);
+            Vec3 col{lerp_val(0.92f, 1.00f, jf), lerp_val(0.14f, 0.65f, jf), lerp_val(0.20f, 0.18f, jf)};
+            append_box_mesh(verts, indices, mn, mx, col, 0.3f + jf * 1.4f);
         }
     }
 
-    // Glowing Friendship Pulse tracer beam (thin oriented box via midpoint marker boxes).
+    // Vivid Peppermint-Crimson & Rich-Gold Friendship Pulse bolt + impact starburst (pops clearly on white snow!).
     if (last_pulse.ttl > 0.0f) {
+        f32 fade = clamp_val(last_pulse.ttl / 0.24f, 0.0f, 1.0f);
         Vec3 d = last_pulse.end - last_pulse.start;
-        for (int s = 1; s <= 12; ++s) {
-            f32 u = static_cast<f32>(s) / 12.0f;
-            Vec3 p = last_pulse.start + d * u;
-            f32 sz = 0.08f;
-            append_box_mesh(verts, indices, p - Vec3{sz, sz, sz}, p + Vec3{sz, sz, sz}, {0.45f, 0.96f, 1.0f}, 9.0f);
+        f32 beam_len = length(d);
+        if (beam_len > 0.05f) {
+            Vec3 dir = d * (1.0f / beam_len);
+            Vec3 up_ref = (std::fabs(dir.y) < 0.9f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+            Vec3 b_r = normalize_or(cross(dir, up_ref));
+            Vec3 b_u = cross(b_r, dir);
+
+            // Continuous glowing core beam (deep saturated magenta-crimson, never washes out to white!).
+            f32 core_w = 0.055f * (0.4f + 0.6f * fade);
+            Vec3 mid = (last_pulse.start + last_pulse.end) * 0.5f;
+            append_oriented_box(verts, indices, mid, b_r, b_u, -dir,
+                                {core_w, core_w, beam_len * 0.5f},
+                                {0.98f, 0.04f, 0.28f}, 1.9f * fade);
+
+            // Candy-striped golden & crimson pulse rings streaking along the beam.
+            constexpr int kRings = 10;
+            for (int s = 1; s <= kRings; ++s) {
+                f32 u = static_cast<f32>(s) / static_cast<f32>(kRings + 1);
+                Vec3 p = last_pulse.start + d * u;
+                f32 rsz = 0.11f * (0.5f + 0.5f * fade);
+                bool gold = (s % 2 == 0);
+                Vec3 col = gold ? Vec3{1.0f, 0.52f, 0.02f} : Vec3{0.92f, 0.02f, 0.34f};
+                append_oriented_box(verts, indices, p, b_r, b_u, -dir, {rsz, rsz, rsz * 1.4f}, col, 1.6f * fade);
+            }
+
+            // Juicy impact starburst at the hit point (extra festive gold burst when hitting a target!).
+            f32 burst = (last_pulse.hit_target ? 0.52f : 0.28f) * (1.25f - 0.55f * fade);
+            Vec3 imp_col = last_pulse.hit_target ? Vec3{1.0f, 0.65f, 0.04f} : Vec3{0.98f, 0.06f, 0.30f};
+            append_oriented_box(verts, indices, last_pulse.end, b_r, b_u, -dir, {burst, burst * 0.28f, burst * 0.28f}, imp_col, 2.2f * fade);
+            append_oriented_box(verts, indices, last_pulse.end, b_r, b_u, -dir, {burst * 0.28f, burst, burst * 0.28f}, imp_col, 2.2f * fade);
+            append_oriented_box(verts, indices, last_pulse.end, b_r, b_u, -dir, {burst * 0.28f, burst * 0.28f, burst}, imp_col, 2.2f * fade);
         }
+    }
+
+    // Camera basis for viewmodel + high-contrast crosshair (note: +Z points back toward viewer in RH basis).
+    Vec3 cam_r = cam_rot.right();
+    Vec3 cam_u = cam_rot.up();
+    Vec3 cam_f = cam_rot.forward();
+    Vec3 cam_b = -cam_f;
+
+    // High-contrast peppermint-crimson crosshair with dark outline (crystal clear over white snow & bright sky!).
+    Vec3 ret = cam_pos + cam_f * 1.35f;
+    // Dark outline behind crosshair bars
+    append_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.030f, 0.0065f, 0.002f}, {0.08f, 0.02f, 0.04f}, 0.0f);
+    append_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.0065f, 0.030f, 0.002f}, {0.08f, 0.02f, 0.04f}, 0.0f);
+    // Vivid peppermint-crimson crosshair foreground
+    append_oriented_box(verts, indices, ret, cam_r, cam_u, cam_b, {0.026f, 0.0038f, 0.002f}, {1.0f, 0.04f, 0.22f}, 1.35f);
+    append_oriented_box(verts, indices, ret, cam_r, cam_u, cam_b, {0.0038f, 0.026f, 0.002f}, {1.0f, 0.04f, 0.22f}, 1.35f);
+
+    // Simple M0 candy-striped test shooter barrel (bottom-right) with snappy firing recoil kick!
+    f32 kick_back = weapon_recoil * 0.10f;
+    f32 kick_up   = weapon_recoil * 0.025f;
+    f32 sway      = std::sin(sim_time * 3.0f) * 0.006f;
+    Vec3 gun_base = cam_pos + cam_r * (0.31f + sway) + cam_u * (-0.23f + kick_up) + cam_f * (0.58f - kick_back);
+
+    // Main candy-crimson barrel body + golden brass collar + glowing muzzle tip
+    append_oriented_box(verts, indices, gun_base, cam_r, cam_u, cam_b, {0.048f, 0.048f, 0.24f}, {0.86f, 0.08f, 0.18f}, 0.12f);
+    append_oriented_box(verts, indices, gun_base + cam_f * 0.07f, cam_r, cam_u, cam_b, {0.056f, 0.056f, 0.045f}, {0.98f, 0.74f, 0.14f}, 0.25f);
+    append_oriented_box(verts, indices, gun_base + cam_f * 0.19f, cam_r, cam_u, cam_b, {0.054f, 0.054f, 0.032f}, {0.98f, 0.74f, 0.14f}, 0.25f);
+    if (weapon_recoil > 0.35f) {
+        // Muzzle flash pop on firing!
+        f32 mf = 0.065f * weapon_recoil;
+        append_oriented_box(verts, indices, gun_base + cam_f * 0.28f, cam_r, cam_u, cam_b, {mf, mf, mf}, {1.0f, 0.58f, 0.04f}, 2.5f);
     }
 }
 

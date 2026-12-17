@@ -133,7 +133,7 @@ int main() {
             Vec3 cam_pos = world.interpolated_cam_pos(alpha);
             Quat cam_rot = world.interpolated_cam_rot(alpha);
 
-            world.build_dynamic_mesh(dyn_verts, dyn_indices);
+            world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices);
             renderer.draw_frame(win, cfg, world.level.mode, cam_pos, cam_rot, world.sim_time, dyn_verts, dyn_indices);
             win.resized = false;
 

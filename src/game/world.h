@@ -38,7 +38,8 @@ struct TargetEntity {
 struct PulseTracer {
     Vec3 start;
     Vec3 end;
-    f32  ttl = 0.0f;
+    f32  ttl        = 0.0f;
+    bool hit_target = false;
 };
 
 struct GameWorld {
@@ -66,6 +67,7 @@ struct GameWorld {
 
     f32  sim_time      = 0.0f;
     f32  fire_cooldown = 0.0f;
+    f32  weapon_recoil = 0.0f;
     u64  tick_count    = 0;
 
     // Strictly resets world into EITHER On-Foot FPS or Pure 6DoF Flight (never mixed).
@@ -82,8 +84,12 @@ struct GameWorld {
     Quat interpolated_cam_rot(f32 alpha) const { return Quat::slerp(prev_cam_rot, curr_cam_rot, alpha); }
     f32  current_speed() const;
 
-    // Appends dynamic entities (targets + friendship pulse tracer) for rendering.
-    void build_dynamic_mesh(std::vector<GreyboxVertex>& verts, std::vector<u32>& indices) const;
+    // Appends dynamic entities, vivid Friendship Pulse bolt, crosshair, and test barrel viewmodel.
+    void build_dynamic_mesh(
+        const Vec3& cam_pos,
+        const Quat& cam_rot,
+        std::vector<GreyboxVertex>& verts,
+        std::vector<u32>& indices) const;
 };
 
 }  // namespace cd

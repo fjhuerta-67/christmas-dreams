@@ -220,16 +220,10 @@ bool RendererMetal::draw_frame(
         u32 fi = m->frame_idx;
         u32 dyn_icount = 0;
         {
-            std::vector<GreyboxVertex> dverts = dyn_verts;
-            std::vector<u32> didxs = dyn_indices;
-            Vec3 ret = cam_pos + cam_rot.forward() * 1.4f;
-            f32 rsz = 0.011f;
-            append_box_mesh(dverts, didxs, ret - Vec3{rsz, rsz, rsz}, ret + Vec3{rsz, rsz, rsz}, {0.95f, 1.0f, 1.0f}, 12.0f);
-
-            std::size_t vsz = min_val(dverts.size() * sizeof(GreyboxVertex), static_cast<std::size_t>(m->dyn_vb[fi].length));
-            std::size_t isz = min_val(didxs.size() * sizeof(u32), static_cast<std::size_t>(m->dyn_ib[fi].length));
-            if (vsz > 0) std::memcpy(m->dyn_vb[fi].contents, dverts.data(), vsz);
-            if (isz > 0) std::memcpy(m->dyn_ib[fi].contents, didxs.data(), isz);
+            std::size_t vsz = min_val(dyn_verts.size() * sizeof(GreyboxVertex), static_cast<std::size_t>(m->dyn_vb[fi].length));
+            std::size_t isz = min_val(dyn_indices.size() * sizeof(u32), static_cast<std::size_t>(m->dyn_ib[fi].length));
+            if (vsz > 0) std::memcpy(m->dyn_vb[fi].contents, dyn_verts.data(), vsz);
+            if (isz > 0) std::memcpy(m->dyn_ib[fi].contents, dyn_indices.data(), isz);
             dyn_icount = static_cast<u32>(isz / sizeof(u32));
         }
 

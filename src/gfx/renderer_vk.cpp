@@ -632,19 +632,13 @@ bool RendererVk::draw_frame(
 
     vk.ResetFences(device, 1, &in_flight[frame_idx]);
 
-    // Upload dynamic targets + pulse tracer + floating center aiming reticle.
+    // Upload dynamic targets, vivid Friendship Pulse bolt, crosshair, and test barrel.
     u32 dyn_icount = 0;
     {
-        std::vector<GreyboxVertex> dverts = dyn_verts;
-        std::vector<u32> didxs = dyn_indices;
-        Vec3 ret = cam_pos + cam_rot.forward() * 1.4f;
-        f32 rsz = 0.011f;
-        append_box_mesh(dverts, didxs, ret - Vec3{rsz, rsz, rsz}, ret + Vec3{rsz, rsz, rsz}, {0.95f, 1.0f, 1.0f}, 12.0f);
-
-        VkDeviceSize vsz = min_val(static_cast<VkDeviceSize>(dverts.size() * sizeof(GreyboxVertex)), dyn_vb[frame_idx].size);
-        VkDeviceSize isz = min_val(static_cast<VkDeviceSize>(didxs.size() * sizeof(u32)), dyn_ib[frame_idx].size);
-        if (vsz > 0) std::memcpy(dyn_vb[frame_idx].map, dverts.data(), static_cast<std::size_t>(vsz));
-        if (isz > 0) std::memcpy(dyn_ib[frame_idx].map, didxs.data(), static_cast<std::size_t>(isz));
+        VkDeviceSize vsz = min_val(static_cast<VkDeviceSize>(dyn_verts.size() * sizeof(GreyboxVertex)), dyn_vb[frame_idx].size);
+        VkDeviceSize isz = min_val(static_cast<VkDeviceSize>(dyn_indices.size() * sizeof(u32)), dyn_ib[frame_idx].size);
+        if (vsz > 0) std::memcpy(dyn_vb[frame_idx].map, dyn_verts.data(), static_cast<std::size_t>(vsz));
+        if (isz > 0) std::memcpy(dyn_ib[frame_idx].map, dyn_indices.data(), static_cast<std::size_t>(isz));
         dyn_icount = static_cast<u32>(isz / sizeof(u32));
     }
 
