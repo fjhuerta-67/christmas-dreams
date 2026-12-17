@@ -352,8 +352,16 @@ void add_target(LevelData& out, CastKind kind, const Vec3& pos, const Vec3& axis
     t.patrol_axis  = normalize_or(axis, {1.0f, 0.0f, 0.0f});
     t.patrol_amp   = amp;
     t.patrol_speed = speed;
-    t.radius       = (kind == CastKind::PolarBear) ? 1.25f : (kind == CastKind::NastyBird ? 1.25f : 0.90f);
-    t.max_joy      = (kind == CastKind::PolarBear) ? 140.0f : (kind == CastKind::Penguin ? 75.0f : 55.0f);
+    switch (kind) {
+        case CastKind::CandyCane:   t.radius = 0.85f; t.max_joy =  55.0f; break;
+        case CastKind::GigglyElf:   t.radius = 0.85f; t.max_joy =  60.0f; break;
+        case CastKind::Penguin:     t.radius = 0.90f; t.max_joy =  75.0f; break;
+        case CastKind::Reindeer:    t.radius = 1.15f; t.max_joy =  95.0f; break;
+        case CastKind::PolarBear:   t.radius = 1.30f; t.max_joy = 150.0f; break;
+        case CastKind::NastyBird:   t.radius = 1.25f; t.max_joy =  70.0f; break;
+        case CastKind::Pterodactyl: t.radius = 2.60f; t.max_joy = 420.0f; break;
+        case CastKind::SantaBoss:   t.radius = 1.85f; t.max_joy = 750.0f; break;
+    }
     out.targets.push_back(t);
 }
 
@@ -595,25 +603,25 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     // Solid collider for the L1 Elf DJ Booth desk (so you never walk through the turntables!)
     out.colliders.push_back({{12.5f - 1.9f, 0.0f, 4.0f - 0.8f}, {12.5f + 1.9f, 1.75f, 4.0f + 0.8f}});
 
-    // 32 Hungry Christmas Creatures spread across all 6 districts for a real 5-10 min adventure!
-    const CastKind cycle[4] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::PolarBear};
+    // 32 Hungry Christmas Creatures (Candy Canes, Elves, Penguins, Reindeer & Polar Bears!) across all 6 districts!
+    const CastKind cycle[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
     for (int i = 0; i < 8; ++i) {
         f32 a = static_cast<f32>(i) * (kTwoPi / 8.0f);
-        add_target(out, cycle[i % 4], {std::cos(a) * 14.0f, 1.0f, std::sin(a) * 14.0f}, {-std::sin(a), 0, std::cos(a)}, 2.5f, 1.4f);
+        add_target(out, cycle[i % 5], {std::cos(a) * 14.0f, 1.0f, std::sin(a) * 14.0f}, {-std::sin(a), 0, std::cos(a)}, 2.5f, 1.4f);
     }
     for (int i = 0; i < 6; ++i) {
-        add_target(out, cycle[i % 3], {(i % 2 ? 6.0f : -6.0f), 1.0f, -42.0f - i * 8.0f}, {1, 0, 0}, 3.5f, 1.6f);
-    }
-    for (int i = 0; i < 6; ++i) {
-        f32 a = static_cast<f32>(i) * (kTwoPi / 6.0f);
-        add_target(out, CastKind::Penguin, {-68.0f + std::cos(a) * 14.0f, 1.0f, -116.0f + std::sin(a) * 14.0f}, {std::sin(a), 0, -std::cos(a)}, 4.0f, 1.9f);
+        add_target(out, cycle[i % 4], {(i % 2 ? 6.0f : -6.0f), 1.0f, -42.0f - i * 8.0f}, {1, 0, 0}, 3.5f, 1.6f);
     }
     for (int i = 0; i < 6; ++i) {
         f32 a = static_cast<f32>(i) * (kTwoPi / 6.0f);
-        add_target(out, (i % 2 ? CastKind::CandyCane : CastKind::PolarBear), {68.0f + std::cos(a) * 16.0f, 1.1f, -116.0f + std::sin(a) * 16.0f}, {1, 0, 0}, 4.0f, 1.5f);
+        add_target(out, (i % 3 == 0 ? CastKind::Reindeer : CastKind::Penguin), {-68.0f + std::cos(a) * 14.0f, 1.0f, -116.0f + std::sin(a) * 14.0f}, {std::sin(a), 0, -std::cos(a)}, 4.0f, 1.9f);
     }
     for (int i = 0; i < 6; ++i) {
-        add_target(out, cycle[i % 4], {-18.0f + i * 7.2f, 1.1f, -168.0f - (i % 2) * 12.0f}, {0, 0, 1}, 4.0f, 1.7f);
+        f32 a = static_cast<f32>(i) * (kTwoPi / 6.0f);
+        add_target(out, (i % 2 ? CastKind::Reindeer : CastKind::PolarBear), {68.0f + std::cos(a) * 16.0f, 1.1f, -116.0f + std::sin(a) * 16.0f}, {1, 0, 0}, 4.0f, 1.5f);
+    }
+    for (int i = 0; i < 6; ++i) {
+        add_target(out, cycle[i % 5], {-18.0f + i * 7.2f, 1.1f, -168.0f - (i % 2) * 12.0f}, {0, 0, 1}, 4.0f, 1.7f);
     }
 
     // Bonus Pickups & 3 Hidden Secret Areas!
@@ -898,8 +906,8 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
 
     add_exit_candy_gate(out, {0.0f, 0.0f, -101.0f}, accent_c);
 
-    // 32 Hungry Cast across all 5 wings (including Sunken Cellar -3.6m & Upper Catwalks!)
-    const CastKind cycle[4] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::PolarBear};
+    // 32 Hungry Cast (Candy Canes, Elves, Penguins, Reindeer & Polar Bears!) across all 5 wings + Boss Encounters!
+    const CastKind cycle[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
     for (int i = 0; i < 32; ++i) {
         f32 px = 0, py = 1.05f, pz = 0;
         if (i < 6)       { px = -14.0f + i * 5.6f; pz = 62.0f; }
@@ -907,7 +915,14 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         else if (i < 20) { px = -76.0f + rng.range_f32(-9.0f, 9.0f); pz = rng.range_f32(-12.0f, 12.0f); py = -2.55f; }
         else if (i < 26) { px =  72.0f + rng.range_f32(-14.0f, 14.0f); pz = rng.range_f32(-22.0f, 22.0f); }
         else             { px = rng.range_f32(-26.0f, 26.0f); pz = rng.range_f32(-94.0f, -56.0f); }
-        add_target(out, cycle[(i + lvl) % 4], {px, py, pz}, {rng.range_f32(-1, 1), 0, rng.range_f32(-1, 1)}, 3.5f, 1.5f);
+        add_target(out, cycle[(i + lvl) % 5], {px, py, pz}, {rng.range_f32(-1, 1), 0, rng.range_f32(-1, 1)}, 3.5f, 1.5f);
+    }
+    if (lvl == 2u) {
+        // L2 ICONIC BOSS: Giant Pterodactyl soaring over the Central Crystal Roost!
+        add_target(out, CastKind::Pterodactyl, {0.0f, 11.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 12.0f, 0.9f);
+    } else if (lvl == 10u) {
+        // L10 FINAL BOSS: 3-Phase Santa Claus in Santa's Grand Workshop!
+        add_target(out, CastKind::SantaBoss, {0.0f, 1.35f, -12.0f}, {1.0f, 0.0f, 0.0f}, 8.0f, 1.0f);
     }
 
     // Standard Bonus Pickups + 3 Hidden Secret Areas (including elevated skybridge & deep wing corners!)

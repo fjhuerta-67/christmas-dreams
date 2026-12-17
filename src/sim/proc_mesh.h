@@ -71,11 +71,32 @@ void mesh_add_torus_ring(
 
 // Toy-Story sculpted ChristmasLand cast & first-person Friendship Arsenal!
 enum class CastKind : u8 {
-    CandyCane = 0,
-    GigglyElf = 1,
-    Penguin   = 2,
-    PolarBear = 3,
-    NastyBird = 4,
+    CandyCane   = 0,
+    GigglyElf   = 1,
+    Penguin     = 2,
+    PolarBear   = 3,
+    NastyBird   = 4,
+    Reindeer    = 5,  // Tall glowing-red-nose antler charger!
+    Pterodactyl = 6,  // L2 Boss: Giant soaring crystal-roost mount!
+    SantaBoss   = 7,  // L10 Final Boss: 3-Phase Workshop & Golden Sleigh Santa!
+};
+
+enum class EnemyAiState : u8 {
+    Patrol     = 0,
+    Chase      = 1,
+    Windup     = 2,
+    Charge     = 3,
+    Stunned    = 4,
+    AllyFollow = 5,
+};
+
+enum class ProjectileKind : u8 {
+    Snowball       = 0,  // Giggly Elf ranged orb
+    SnowBoulder    = 1,  // Polar Bear 3-way boulder spread
+    IceDart        = 2,  // 6DoF Nasty Bird / Pterodactyl dart
+    GiftBomb       = 3,  // Santa Phase 1 bouncing present
+    PeppermintWave = 4,  // Santa Phase 2 jumpable ring orb
+    AllySparkle    = 5,  // Befriended Ally golden cheer bolt!
 };
 
 enum class WeaponSlot : u8 {
@@ -158,7 +179,17 @@ void sculpt_character(
     f32 yaw_rad,
     f32 anim_phase,
     f32 joy_ratio,
-    bool is_ally);
+    bool is_ally,
+    EnemyAiState ai_state = EnemyAiState::Patrol,
+    f32 hit_flash = 0.0f,
+    u32 boss_phase = 1u);
+
+void sculpt_projectile(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    ProjectileKind kind,
+    const Vec3& pos,
+    f32 sim_time);
 
 void sculpt_weapon_viewmodel(
     std::vector<PbrVertex>& verts,

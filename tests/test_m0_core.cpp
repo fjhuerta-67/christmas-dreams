@@ -386,6 +386,51 @@ void test_dashboard_config_menu_and_treat_jar() {
     kw.automap_open = true;
     build_hud_and_menu_ui(kw, cfg, ui_closed, 16.0f / 9.0f, 120.0f, "HDR-EDR", am_verts);
     CHECK(am_verts.size() > hud_verts.size() + 100u);
+
+    // 7. Verify M1.12 Enemy Gameplay AI, Overhead 3D Life Meters, Reindeer, L2 Pterodactyl & L10 3-Phase Santa Boss!
+    GameWorld l2w{}, l10w{};
+    l2w.load_level_index(2u, 20261225ULL);
+    CHECK(l2w.active_boss() != nullptr && l2w.active_boss()->kind == CastKind::Pterodactyl);
+
+    l10w.load_level_index(10u, 20261225ULL);
+    CHECK(l10w.active_boss() != nullptr && l10w.active_boss()->kind == CastKind::SantaBoss);
+    // Find Santa & verify 3-Phase Boss progression + Top-Screen Boss Bar!
+    std::size_t santa_i = l10w.targets.size() - 1u;
+    CHECK(l10w.targets[santa_i].kind == CastKind::SantaBoss && l10w.targets[santa_i].boss_phase == 1u);
+    l10w.targets[santa_i].pos = l10w.fps.eye_position() + l10w.fps.camera_rotation().forward() * 8.0f;
+    l10w.targets[santa_i].patrol_amp = 0.0f;
+    UnifiedInput bfg{};
+    bfg.select_weapon = 3;  // Whipped Cream Launcher (BFG!)
+    bfg.fire_pulse    = true;
+    l10w.ammo_cream   = 12;
+    for (int i = 0; i < 240; ++i) l10w.step(bfg, cfg);
+    CHECK(l10w.targets[santa_i].boss_phase == 3u && l10w.targets[santa_i].is_ally);
+    CHECK(l10w.active_boss() == nullptr);  // Santa befriended -> Christmas is saved!
+
+    // Verify Reindeer & Overhead 3D Life Meter geometry!
+    std::vector<PbrVertex> rv;
+    std::vector<u32> ri;
+    sculpt_character(rv, ri, CastKind::Reindeer, {0, 1, 0}, 0.0f, 1.0f, 0.35f, false, EnemyAiState::Charge, 0.5f);
+    CHECK(rv.size() > 200u);
+    // Verify Giggly Elf fires dodgeable Snowball projectile when in sight!
+    GameWorld aiw{};
+    aiw.load_level_index(1u, 20261225ULL);
+    aiw.targets.clear();
+    TargetEntity elf{};
+    elf.kind = CastKind::GigglyElf;
+    elf.base_pos = {0.0f, 1.05f, 12.0f};
+    elf.pos = elf.base_pos;
+    elf.patrol_amp = 2.0f;
+    elf.attack_cooldown = 0.1f;
+    elf.max_joy = 60.0f;
+    aiw.targets.push_back(elf);
+    aiw.fps.reset({0.0f, 1.3f, 22.0f}, 0.0f);
+    bool saw_proj = false;
+    for (int i = 0; i < 160; ++i) {
+        aiw.step(idle, cfg);
+        if (!aiw.projectiles.empty()) saw_proj = true;
+    }
+    CHECK(saw_proj);
 }
 
 }  // namespace

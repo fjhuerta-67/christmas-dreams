@@ -6,6 +6,38 @@
 
 namespace cd {
 
+namespace {
+
+bool enemy_has_los(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) {
+    Vec3 d = b - a;
+    f32 dist = length(d);
+    if (dist < 0.25f) return true;
+    Vec3 dir = d * (1.0f / dist);
+    f32 t = 0.0f;
+    for (const auto& box : cols) {
+        if (box.max.y - box.min.y < 1.35f) continue;  // Low steps/hills never block sightlines
+        if (ray_vs_aabb(a, dir, dist - 0.4f, box, t)) return false;
+    }
+    return true;
+}
+
+bool move_enemy_solid(Vec3& pos, f32 radius, const Vec3& delta, const std::vector<Aabb>& cols, bool is_3d) {
+    f32 keep_y = pos.y;
+    pos += delta;
+    bool hit_wall = false;
+    for (const auto& box : cols) {
+        if (!is_3d && (box.max.y <= pos.y - 0.15f || box.min.y >= pos.y + 1.45f)) continue;
+        Vec3 n{};
+        if (push_sphere_out_of_aabb(pos, radius, box, n)) {
+            if (!is_3d) pos.y = keep_y;
+            if (is_3d || std::fabs(n.x) > 0.4f || std::fabs(n.z) > 0.4f) hit_wall = true;
+        }
+    }
+    return hit_wall;
+}
+
+}  // namespace
+
 void GameWorld::load_level(LevelMode mode, u64 seed) {
     load_level_index(mode == LevelMode::Flight6DoF ? 3u : 1u, seed, PickupRuleMode::All7Standard);
 }
@@ -26,10 +58,12 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         e.patrol_axis  = sp.patrol_axis;
         e.patrol_amp   = sp.patrol_amp;
         e.patrol_speed = sp.patrol_speed;
-        e.radius       = sp.radius;
-        e.max_joy      = sp.max_joy;
+        e.radius          = sp.radius;
+        e.max_joy         = sp.max_joy;
+        e.attack_cooldown = 1.1f + static_cast<f32>(targets.size() % 5) * 0.35f;
         targets.push_back(e);
     }
+    projectiles.clear();
 
     pickups.clear();
     pickups.reserve(level.pickups.size());
@@ -335,41 +369,350 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
+    // Helper applying Joy + Hit-Flash + Boss Phase Transitions + Celebratory Banners!
+    auto apply_joy = [&](TargetEntity& target, f32 amt, const Vec3& push_from) {
+        if (target.is_ally) return;
+        target.joy       = min_val(target.max_joy, target.joy + amt);
+        target.hit_flash = 1.0f;
+        if (target.patrol_amp > 0.01f && target.kind != CastKind::Pterodactyl && target.kind != CastKind::SantaBoss) {
+            Vec3 away = target.pos - push_from;
+            if (level.mode == LevelMode::OnFootFPS) away.y = 0.0f;
+            away = normalize_or(away, {0.0f, 0.0f, 1.0f});
+            move_enemy_solid(target.pos, target.radius, away * 0.35f, active_colliders, level.mode == LevelMode::Flight6DoF);
+        }
+        // Santa 3-Phase Boss Progression!
+        if (target.kind == CastKind::SantaBoss) {
+            f32 r = target.joy / max_val(target.max_joy, 1.0f);
+            if (r >= 0.66f && target.boss_phase < 3u) {
+                target.boss_phase   = 3u;
+                pickup_banner_timer = 3.5f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 3: GOLDEN SLEIGH FINALE!");
+            } else if (r >= 0.33f && target.boss_phase < 2u) {
+                target.boss_phase   = 2u;
+                pickup_banner_timer = 3.5f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 2: PEPPERMINT WHIRLWIND!");
+            }
+        }
+        if (target.joy >= target.max_joy) {
+            target.is_ally         = true;
+            target.ai_state        = EnemyAiState::AllyFollow;
+            target.base_pos        = target.pos;
+            target.attack_cooldown = 1.4f;
+            face_happy_timer       = 1.6f;
+            if (target.kind == CastKind::Pterodactyl) {
+                pickup_banner_timer = 4.0f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "PTERODACTYL BEFRIENDED! READY FOR 6DOF SKIES!");
+            } else if (target.kind == CastKind::SantaBoss) {
+                pickup_banner_timer = 4.5f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA LOVES YOU! CHRISTMAS IS SAVED!");
+            }
+        }
+    };
+
+    auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
+        if (invincible_timer > 0.0f || nibble_cooldown > 0.0f) return;
+        nibble_cooldown = 0.72f;
+        bool bleeped = record_nibble(attacker_id, base_loss * nibble_damage_scale(cfg.difficulty));
+        face_hurt_timer = 0.65f;
+        if (bleeped) {
+            face_bleep_timer = 1.6f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "F-(BLEEEP!)");
+            pickup_banner_timer = 1.8f;
+        }
+        if (crumb_meter <= 0.0f) {
+            if (lives > 1) --lives;
+            crumb_meter = 100.0f;
+            fps.reset(level.spawn_pos, 0.0f);
+            dof6.reset(level.spawn_pos, level.spawn_rot);
+        }
+    };
+
+    auto spawn_proj = [&](ProjectileKind pk, const Vec3& p, const Vec3& v, f32 rad, f32 pow, i32 owner, bool ally) {
+        if (projectiles.size() >= 64u) return;
+        projectiles.push_back({pk, p, v, rad, pow, 3.6f, owner, ally});
+    };
+
+    const bool is_6dof_lvl = (level.mode == LevelMode::Flight6DoF);
+    const f32 diff_aggro = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 0.72f
+                         : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 1.18f
+                         : (cfg.difficulty == DifficultyLevel::SantasOven) ? 1.38f : 1.0f;
+
+    // 1. DISTINCT PER-ENEMY GAMEPLAY AI + CHEERING ALLY COMPANIONS!
     for (std::size_t i = 0; i < targets.size(); ++i) {
         auto& t = targets[i];
+        t.hit_flash       = max_val(0.0f, t.hit_flash - kSimDt * 4.5f);
+        t.state_timer     = max_val(0.0f, t.state_timer - kSimDt);
+        t.attack_cooldown = max_val(0.0f, t.attack_cooldown - kSimDt);
+
         if (t.is_ally) {
             t.laugh_phase += kSimDt * 8.0f;
-            t.pos = t.base_pos;
-        } else {
-            f32 phase = sim_time * t.patrol_speed + static_cast<f32>(i) * 1.1f;
-            t.pos = t.base_pos + t.patrol_axis * (std::sin(phase) * t.patrol_amp);
-            // Friendly nibble collision check (blocked completely by Treat Jar Invincibility!)
-            if (length(player_pos - t.pos) < (t.radius + 0.85f) && nibble_cooldown <= 0.0f) {
-                nibble_cooldown = 0.85f;
-                if (invincible_timer > 0.0f) {
-                    // Sugar-Shield aura tickles hungry foes into laughing allies on contact!
-                    t.joy = min_val(t.max_joy, t.joy + 25.0f);
-                    if (t.joy >= t.max_joy) {
-                        t.is_ally = true;
-                        t.base_pos = t.pos;
-                        face_happy_timer = 1.4f;
+            // Befriended Ally Companion AI: follow player gently at 6-11m & toss Golden Joy Sparkles at hungry foes!
+            if (t.patrol_amp > 0.01f && t.kind != CastKind::Pterodactyl && t.kind != CastKind::SantaBoss) {
+                Vec3 to_p = player_pos - t.pos;
+                if (!is_6dof_lvl) to_p.y = 0.0f;
+                f32 dp = length(to_p);
+                if (dp > 8.5f && dp < 38.0f) {
+                    Vec3 step_v = (to_p * (1.0f / dp)) * (5.2f * kSimDt);
+                    move_enemy_solid(t.pos, t.radius, step_v, active_colliders, is_6dof_lvl);
+                }
+                if (t.attack_cooldown <= 0.0f) {
+                    i32 best_foe = -1;
+                    f32 best_d   = 24.0f;
+                    for (std::size_t j = 0; j < targets.size(); ++j) {
+                        if (targets[j].is_ally) continue;
+                        f32 d = length(targets[j].pos - t.pos);
+                        if (d < best_d) { best_d = d; best_foe = static_cast<i32>(j); }
                     }
-                } else {
-                    bool bleeped = record_nibble(static_cast<i32>(i), 14.0f * nibble_damage_scale(cfg.difficulty));
-                    face_hurt_timer = 0.65f;
-                    if (bleeped) {
-                        face_bleep_timer = 1.6f;
-                        std::snprintf(pickup_banner, sizeof(pickup_banner), "F-(BLEEEP!)");
-                        pickup_banner_timer = 1.8f;
-                    }
-                    if (crumb_meter <= 0.0f) {
-                        if (lives > 1) --lives;
-                        crumb_meter = 100.0f;
-                        fps.reset(level.spawn_pos, 0.0f);
-                        dof6.reset(level.spawn_pos, level.spawn_rot);
+                    if (best_foe >= 0) {
+                        Vec3 aim = normalize_or(targets[static_cast<std::size_t>(best_foe)].pos - t.pos, {0, 0, 1});
+                        spawn_proj(ProjectileKind::AllySparkle, t.pos + Vec3{0.0f, 0.45f, 0.0f}, aim * 20.0f, 0.30f, 12.0f, static_cast<i32>(i), true);
+                        t.attack_cooldown = 2.6f;
+                    } else {
+                        t.attack_cooldown = 0.8f;
                     }
                 }
+            } else if (t.kind == CastKind::Pterodactyl) {
+                f32 a = sim_time * 0.75f;
+                t.pos = {std::cos(a) * 18.0f, 12.5f + std::sin(sim_time * 2.0f) * 1.6f, std::sin(a) * 18.0f};
             }
+            continue;
+        }
+
+        // Keep stationary targets pinned for deterministic aiming tests (patrol_amp == 0.0f) or initial 0.7s spawn grace.
+        if (t.patrol_amp <= 0.01f) continue;
+
+        Vec3 to_p = player_pos - t.pos;
+        Vec3 flat_to_p{to_p.x, 0.0f, to_p.z};
+        f32 dist_p = length(to_p);
+        f32 flat_d = length(flat_to_p);
+        Vec3 dir_p = (dist_p > 0.05f) ? (to_p * (1.0f / dist_p)) : Vec3{0, 0, 1};
+        Vec3 fdir  = (flat_d > 0.05f) ? (flat_to_p * (1.0f / flat_d)) : Vec3{0, 0, 1};
+        Vec3 fside{-fdir.z, 0.0f, fdir.x};
+
+        // BOSS 1: L2 GIANT PTERODACTYL (Sweeping elliptical flight over the Central Crystal Roost!)
+        if (t.kind == CastKind::Pterodactyl) {
+            f32 a = sim_time * 0.65f;
+            Vec3 orbit{std::cos(a) * 20.0f, 10.5f + std::sin(sim_time * 1.4f) * 3.0f, std::sin(a) * 18.0f};
+            t.pos = lerp(t.pos, orbit, min_val(1.0f, kSimDt * 2.2f));
+            if (dist_p < 52.0f && sim_time > 1.2f) {
+                if (t.ai_state == EnemyAiState::Windup) {
+                    if (t.state_timer <= 0.0f) {
+                        for (int k = -2; k <= 2; ++k) {
+                            f32 ang = static_cast<f32>(k) * 0.16f;
+                            Vec3 v = normalize_or(dir_p + fside * std::sin(ang), dir_p) * (17.0f * diff_aggro);
+                            spawn_proj(ProjectileKind::IceDart, t.pos + dir_p * 2.2f, v, 0.42f, 10.0f, static_cast<i32>(i), false);
+                        }
+                        t.ai_state        = EnemyAiState::Patrol;
+                        t.attack_cooldown = 2.8f / diff_aggro;
+                    }
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_pos, active_colliders)) {
+                    t.ai_state    = EnemyAiState::Windup;
+                    t.state_timer = 0.55f;
+                }
+            }
+            continue;
+        }
+
+        // BOSS 2: L10 3-PHASE SANTA CLAUS FINAL BOSS!
+        if (t.kind == CastKind::SantaBoss) {
+            if (t.boss_phase >= 3u) {
+                // Phase 3: Soars along the Golden Sleigh Rafter Ring raining Candy-Cane Meteors!
+                f32 a = sim_time * 0.72f;
+                Vec3 sleigh_target{std::cos(a) * 22.0f, 8.8f + std::sin(sim_time * 2.2f) * 1.2f, std::sin(a) * 22.0f};
+                t.pos = lerp(t.pos, sleigh_target, min_val(1.0f, kSimDt * 2.4f));
+            } else if (dist_p < 56.0f && sim_time > 1.0f) {
+                f32 strafe_s = (t.boss_phase == 2u) ? 5.8f : 3.6f;
+                Vec3 move = fside * (std::sin(sim_time * 1.4f) * strafe_s);
+                if (flat_d > 18.0f) move += fdir * 3.8f;
+                else if (flat_d < 10.0f) move -= fdir * 2.5f;
+                move_enemy_solid(t.pos, t.radius, move * kSimDt, active_colliders, false);
+            }
+            if (dist_p < 56.0f && sim_time > 1.2f) {
+                if (t.ai_state == EnemyAiState::Windup) {
+                    if (t.state_timer <= 0.0f) {
+                        if (t.boss_phase == 1u) {
+                            // Phase 1: 3-spread Bouncing Gift Bombs!
+                            for (int k = -1; k <= 1; ++k) {
+                                Vec3 v = normalize_or(fdir + fside * (static_cast<f32>(k) * 0.24f), fdir) * (15.5f * diff_aggro);
+                                spawn_proj(ProjectileKind::GiftBomb, t.pos + Vec3{0.0f, 1.4f, 0.0f}, v, 0.46f, 13.0f, static_cast<i32>(i), false);
+                            }
+                            t.attack_cooldown = 2.4f / diff_aggro;
+                        } else if (t.boss_phase == 2u) {
+                            // Phase 2: 8-way 360-deg JUMPABLE Peppermint Shockwave Ring at ankle height!
+                            for (int k = 0; k < 8; ++k) {
+                                f32 ang = static_cast<f32>(k) * (kTwoPi / 8.0f) + sim_time;
+                                Vec3 v{std::cos(ang) * 14.0f * diff_aggro, 0.0f, std::sin(ang) * 14.0f * diff_aggro};
+                                spawn_proj(ProjectileKind::PeppermintWave, {t.pos.x, 0.45f, t.pos.z}, v, 0.48f, 12.0f, static_cast<i32>(i), false);
+                            }
+                            t.attack_cooldown = 2.1f / diff_aggro;
+                        } else {
+                            // Phase 3: Golden Sleigh aimed Candy-Cane Meteor burst!
+                            for (int k = -1; k <= 1; ++k) {
+                                Vec3 v = normalize_or(dir_p + fside * (static_cast<f32>(k) * 0.14f), dir_p) * (20.0f * diff_aggro);
+                                spawn_proj(ProjectileKind::GiftBomb, t.pos - Vec3{0.0f, 0.6f, 0.0f}, v, 0.46f, 14.0f, static_cast<i32>(i), false);
+                            }
+                            t.attack_cooldown = 1.9f / diff_aggro;
+                        }
+                        t.ai_state = EnemyAiState::Chase;
+                    }
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos + Vec3{0, 1.5f, 0}, player_pos, active_colliders)) {
+                    t.ai_state    = EnemyAiState::Windup;
+                    t.state_timer = 0.50f;
+                }
+            }
+            continue;
+        }
+
+        // REGULAR CAST AI (Active after 0.7s spawn grace when within aggro radius & clear line-of-sight!)
+        f32 aggro_r = (t.kind == CastKind::NastyBird) ? 42.0f : (t.kind == CastKind::Reindeer ? 34.0f : 28.0f);
+        bool sees_player = (sim_time > 0.75f) && (dist_p < aggro_r) &&
+                           (std::fabs(to_p.y) < (is_6dof_lvl ? 40.0f : 6.0f)) &&
+                           enemy_has_los(t.pos + Vec3{0, 0.5f, 0}, player_pos, active_colliders);
+
+        if (t.ai_state == EnemyAiState::Stunned) {
+            if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;
+        } else if (t.ai_state == EnemyAiState::Windup) {
+            if (t.state_timer <= 0.0f) {
+                if (t.kind == CastKind::GigglyElf) {
+                    Vec3 aim = normalize_or(player_pos - (t.pos + Vec3{0, 0.6f, 0}), fdir);
+                    spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.6f, 0} + fdir * 0.5f, aim * (17.5f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
+                    t.ai_state        = EnemyAiState::Chase;
+                    t.attack_cooldown = 2.4f / diff_aggro;
+                } else if (t.kind == CastKind::PolarBear) {
+                    for (int k = -1; k <= 1; ++k) {
+                        Vec3 v = normalize_or(fdir + fside * (static_cast<f32>(k) * 0.25f), fdir) * (13.5f * diff_aggro);
+                        spawn_proj(ProjectileKind::SnowBoulder, t.pos + Vec3{0, 0.85f, 0} + fdir * 0.9f, v, 0.55f, 14.0f, static_cast<i32>(i), false);
+                    }
+                    t.ai_state        = EnemyAiState::Chase;
+                    t.attack_cooldown = 2.9f / diff_aggro;
+                } else if (t.kind == CastKind::Penguin || t.kind == CastKind::Reindeer) {
+                    t.charge_dir  = fdir;
+                    t.ai_state    = EnemyAiState::Charge;
+                    t.state_timer = (t.kind == CastKind::Reindeer) ? 1.25f : 1.10f;
+                } else if (t.kind == CastKind::NastyBird) {
+                    spawn_proj(ProjectileKind::IceDart, t.pos + dir_p * 1.1f, dir_p * (23.0f * diff_aggro), 0.35f, 10.0f, static_cast<i32>(i), false);
+                    t.charge_dir  = dir_p;
+                    t.ai_state    = EnemyAiState::Charge;
+                    t.state_timer = 0.95f;
+                } else {
+                    t.ai_state = EnemyAiState::Chase;
+                }
+            }
+        } else if (t.ai_state == EnemyAiState::Charge) {
+            f32 spd = (t.kind == CastKind::Reindeer) ? 16.5f : (t.kind == CastKind::NastyBird ? 18.5f : 13.8f);
+            bool bonk = move_enemy_solid(t.pos, t.radius, t.charge_dir * (spd * diff_aggro * kSimDt), active_colliders, is_6dof_lvl);
+            if (bonk) {
+                t.ai_state        = EnemyAiState::Stunned;
+                t.state_timer     = 1.2f;
+                t.attack_cooldown = 2.2f;
+            } else if (t.state_timer <= 0.0f) {
+                t.ai_state        = EnemyAiState::Chase;
+                t.attack_cooldown = 2.0f / diff_aggro;
+            }
+        } else if (sees_player) {
+            t.ai_state = EnemyAiState::Chase;
+            if (t.kind == CastKind::CandyCane) {
+                // Fast bouncy zigzag hopper chasing you around maze corners!
+                Vec3 zig = normalize_or(fdir + fside * (std::sin(sim_time * 4.8f + static_cast<f32>(i)) * 0.65f), fdir);
+                move_enemy_solid(t.pos, t.radius, zig * (6.2f * diff_aggro * kSimDt), active_colliders, false);
+            } else if (t.kind == CastKind::GigglyElf) {
+                // Nimble flanking strafer who pauses to toss Snowballs!
+                f32 side_sign = (i % 2 == 0) ? 1.0f : -1.0f;
+                Vec3 move = fside * (side_sign * 4.6f * std::cos(sim_time * 1.3f + static_cast<f32>(i)));
+                if (flat_d > 16.0f) move += fdir * 4.5f;
+                else if (flat_d < 8.5f) move -= fdir * 3.5f;
+                move_enemy_solid(t.pos, t.radius, move * kSimDt, active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 26.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.40f;
+                }
+            } else if (t.kind == CastKind::Penguin) {
+                move_enemy_solid(t.pos, t.radius, fdir * (4.2f * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 22.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.45f;
+                }
+            } else if (t.kind == CastKind::Reindeer) {
+                move_enemy_solid(t.pos, t.radius, fdir * (5.2f * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 28.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.55f;
+                }
+            } else if (t.kind == CastKind::PolarBear) {
+                if (flat_d > 7.0f) move_enemy_solid(t.pos, t.radius, fdir * (3.8f * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 26.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.55f;
+                }
+            } else if (t.kind == CastKind::NastyBird) {
+                Vec3 orbit = normalize_or(cross(dir_p, {0, 1, 0}), {1, 0, 0}) * 7.5f + dir_p * (dist_p > 18.0f ? 6.0f : -3.0f);
+                move_enemy_solid(t.pos, t.radius, orbit * kSimDt, active_colliders, true);
+                if (t.attack_cooldown <= 0.0f && dist_p < 36.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.48f;
+                }
+            }
+        } else {
+            // Calm wall-safe patrol when player is out of sight!
+            t.ai_state = EnemyAiState::Patrol;
+            f32 phase = sim_time * t.patrol_speed + static_cast<f32>(i) * 1.1f;
+            Vec3 desired = t.base_pos + t.patrol_axis * (std::sin(phase) * t.patrol_amp);
+            Vec3 step_v = desired - t.pos;
+            f32 slen = length(step_v);
+            if (slen > 0.02f) {
+                f32 cap = min_val(slen, 4.5f * kSimDt);
+                move_enemy_solid(t.pos, t.radius, step_v * (cap / slen), active_colliders, is_6dof_lvl);
+            }
+        }
+
+        // Direct contact nibble (blocked completely by Treat Jar Invincibility -> tickles foes into allies!)
+        if (length(player_pos - t.pos) < (t.radius + 0.85f)) {
+            if (invincible_timer > 0.0f && nibble_cooldown <= 0.0f) {
+                nibble_cooldown = 0.55f;
+                apply_joy(t, 30.0f, player_pos);
+            } else {
+                f32 dmg = (t.ai_state == EnemyAiState::Charge) ? 18.0f : 12.0f;
+                hurt_player(static_cast<i32>(i), dmg);
+            }
+        }
+    }
+
+    // 2. STEP DODGEABLE 3D PROJECTILES (Snowballs, Snow-Boulders, Ice Darts, Gift Bombs, Peppermint Waves & Ally Sparkles!)
+    for (std::size_t pi = 0; pi < projectiles.size(); ) {
+        auto& pr = projectiles[pi];
+        pr.ttl -= kSimDt;
+        pr.pos += pr.vel * kSimDt;
+        bool remove = (pr.ttl <= 0.0f);
+
+        if (!remove) {
+            for (const auto& box : active_colliders) {
+                Vec3 n{};
+                if (push_sphere_out_of_aabb(pr.pos, pr.radius, box, n)) {
+                    if (pr.kind == ProjectileKind::GiftBomb && pr.ttl > 1.2f) {
+                        pr.vel = pr.vel - n * (2.0f * dot(pr.vel, n));
+                    } else {
+                        remove = true;
+                    }
+                    break;
+                }
+            }
+        }
+        if (!remove && pr.from_ally) {
+            for (auto& t : targets) {
+                if (t.is_ally) continue;
+                if (length(pr.pos - t.pos) <= (t.radius + pr.radius + 0.35f)) {
+                    apply_joy(t, pr.power, pr.pos);
+                    remove = true;
+                    break;
+                }
+            }
+        } else if (!remove) {
+            // Check player hit (note: PeppermintWave travels at ankle height y=0.45 so JUMPING clears it cleanly!)
+            if (length(pr.pos - player_pos) <= (pr.radius + 0.72f)) {
+                hurt_player(pr.owner_id, pr.power);
+                remove = true;
+            }
+        }
+        if (remove) {
+            projectiles[pi] = projectiles.back();
+            projectiles.pop_back();
+        } else {
+            ++pi;
         }
     }
 
@@ -412,19 +755,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
 
         Vec3 impact = origin + dir * best_t;
-        auto apply_joy = [&](TargetEntity& target, f32 amt) {
-            if (target.is_ally) return;
-            target.joy = min_val(target.max_joy, target.joy + amt);
-            if (target.joy >= target.max_joy) {
-                target.is_ally   = true;
-                target.base_pos  = target.pos;
-                face_happy_timer = 1.4f;
-            }
-        };
-
         bool any_hit = false;
         if (hit_idx >= 0) {
-            apply_joy(targets[static_cast<std::size_t>(hit_idx)], joy_dmg);
+            apply_joy(targets[static_cast<std::size_t>(hit_idx)], joy_dmg, origin);
             any_hit = true;
         }
         if (splash_r > 0.0f) {
@@ -432,7 +765,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 if (static_cast<i32>(i) == hit_idx || targets[i].is_ally) continue;
                 f32 dist = length(targets[i].pos - impact);
                 if (dist <= splash_r) {
-                    apply_joy(targets[i], joy_dmg * (1.0f - dist / (splash_r * 1.25f)));
+                    apply_joy(targets[i], joy_dmg * (1.0f - dist / (splash_r * 1.25f)), impact);
                     any_hit = true;
                 }
             }
@@ -484,6 +817,15 @@ void GameWorld::rebuild_active_colliders() {
             active_colliders.push_back(level.locked_doors[d].closed_box);
         }
     }
+}
+
+const TargetEntity* GameWorld::active_boss() const {
+    for (const auto& t : targets) {
+        if ((t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss) && !t.is_ally) {
+            return &t;
+        }
+    }
+    return nullptr;
 }
 
 void GameWorld::toggle_special_fx(u32 slot_1_to_4) {
@@ -563,18 +905,25 @@ void GameWorld::build_dynamic_mesh(
     verts.clear();
     indices.clear();
 
-    // 1. Toy-Story Sculpted Cast (always facing the Gingerbread Man playfully — and dancing at 124 BPM under the Disco Ball!).
+    // 1. Toy-Story Sculpted Cast (always facing the player playfully, with Overhead 3D Life Meters, Telegraphs & 124 BPM Disco Dance!)
     for (std::size_t i = 0; i < targets.size(); ++i) {
         const auto& t = targets[i];
         Vec3 to_cam = cam_pos - t.pos;
-        f32 yaw = std::atan2(to_cam.x, to_cam.z);
+        f32 yaw = (t.ai_state == EnemyAiState::Charge && !t.is_ally && t.kind != CastKind::NastyBird)
+                      ? std::atan2(t.charge_dir.x, t.charge_dir.z)
+                      : std::atan2(to_cam.x, to_cam.z);
         f32 anim = t.is_ally ? t.laugh_phase : (sim_time * 3.2f + static_cast<f32>(i));
         f32 joy_ratio = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
         Vec3 draw_pos = t.pos;
         if (disco_drop_t > 0.05f) {
             draw_pos.y += std::fabs(std::sin(sim_time * 6.49f + static_cast<f32>(i) * 0.8f)) * 0.48f * disco_drop_t;
         }
-        sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally);
+        sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally, t.ai_state, t.hit_flash, t.boss_phase);
+    }
+
+    // 1A-2. Live Dodgeable 3D Enemy Projectiles & Cheering Ally Sparkles!
+    for (const auto& pr : projectiles) {
+        sculpt_projectile(verts, indices, pr.kind, pr.pos, sim_time);
     }
 
     // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa & Treat Jar!).

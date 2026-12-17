@@ -26,17 +26,35 @@ struct UnifiedInput {
 };
 
 struct TargetEntity {
-    CastKind kind         = CastKind::CandyCane;
-    Vec3     base_pos;
-    Vec3     pos;
-    Vec3     patrol_axis;
-    f32      patrol_amp   = 3.0f;
-    f32      patrol_speed = 1.2f;
-    f32      radius       = 0.9f;
-    f32      joy          = 0.0f;
-    f32      max_joy      = 100.0f;
-    f32      laugh_phase  = 0.0f;
-    bool     is_ally      = false;
+    CastKind     kind            = CastKind::CandyCane;
+    EnemyAiState ai_state        = EnemyAiState::Patrol;
+    Vec3         base_pos;
+    Vec3         pos;
+    Vec3         vel{};
+    Vec3         charge_dir{};
+    Vec3         patrol_axis;
+    f32          patrol_amp      = 3.0f;
+    f32          patrol_speed    = 1.2f;
+    f32          radius          = 0.9f;
+    f32          joy             = 0.0f;
+    f32          max_joy         = 100.0f;
+    f32          laugh_phase     = 0.0f;
+    f32          state_timer     = 0.0f;
+    f32          attack_cooldown = 1.6f;
+    f32          hit_flash       = 0.0f;
+    u32          boss_phase      = 1u;
+    bool         is_ally         = false;
+};
+
+struct ProjectileEntity {
+    ProjectileKind kind       = ProjectileKind::Snowball;
+    Vec3           pos;
+    Vec3           vel;
+    f32            radius     = 0.32f;
+    f32            power      = 10.0f;  // Crumb nibble if enemy, Joy boost if Ally!
+    f32            ttl        = 3.5f;
+    i32            owner_id   = -1;
+    bool           from_ally  = false;
 };
 
 struct PickupEntity {
@@ -59,9 +77,10 @@ struct GameWorld {
     LevelData                 level;
     FpsController             fps;
     Dof6Controller            dof6;
-    std::vector<TargetEntity> targets;
-    std::vector<PickupEntity> pickups;
-    std::vector<bool>         secret_found;
+    std::vector<TargetEntity>     targets;
+    std::vector<PickupEntity>     pickups;
+    std::vector<ProjectileEntity> projectiles;
+    std::vector<bool>             secret_found;
     PulseTracer               last_pulse{};
     WeaponSlot                active_weapon = WeaponSlot::CandyThrower;
 
@@ -128,6 +147,7 @@ struct GameWorld {
     f32  current_crt_intensity() const;
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
+    const TargetEntity* active_boss() const;
 
     u32         allies_count() const;
     u32         secrets_found_count() const;

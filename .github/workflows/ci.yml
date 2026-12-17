@@ -187,21 +187,24 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.11 (Solid World Colliders, Toy-Story Gouraud Cast & Multi-Level Key-Door Mazes)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.12 (Full Enemy Gameplay AI, Overhead Life Meters, Reindeer, Pterodactyl & 3-Phase Santa Boss)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.11 (Houston Fixes — Solid World, Silky Gouraud Cast & True Multi-Level Key Mazes!):**
-          * **100% Solid Object Colliders Everywhere:** Every gingerbread house, snow igloo, Christmas tree, wrapped present, giant candy cane, lollipop, snowman, nutcracker, toy stack, lamppost, and Elf DJ Booth now has an exact physical collider across all 10 levels!
-          * **Silky Toy-Story Gouraud Shading for Characters:** Elves, Penguins, Polar Bears, Candy Canes, Birds, Snowmen & Nutcrackers now render with smooth Pixar Gouraud shading, glossy eye catchlights & rosy cheeks (ZERO wrapping-paper stars or swimming textures on faces — crisp procedural PBR textures are saved strictly for world architecture & objects!).
-          * **Multi-Level Key-Door Mazes + Rolling Snow-Hills + Doom Automap (\`M\`):**
-            * **L1:** Winding gingerbread alleyways, stepped South Park 64 snow-hills, procedural 4×4 Candy-Cane Maze & elevated 2nd-story rooftop catwalk!
-            * **L2–L10 (FPS):** **3 Vertical Tiers** (sunken \`-3.6m\` crystal cellar, \`0m\` procedural 4×4 mazes & stepped snow-hills, \`+4.4m\` skybridges) + **2–3 Locked Holiday Key Doors** (\`Peppermint Red\`, \`Glacier Blue\`, \`Golden Star\`) with spinning 3D keys, physically sliding glowing doors & classic **Doom Key HUD slots**!
-            * **L3, L5, L8 (Pure 6DoF):** 2-story Descent cavern split pierced by **3 Vertical Elevator Flight Shafts** + **2–3 Locked Sky-Barrier Gates** & Floating Sky Keys!
-            * **Classic Doom Automap (\`M\`):** Toggle a live top-right map showing maze walls, locked doors, keys, exit & your heading!
-          * **Plus all 4 Interactive World Situations** (\`F5\` 8-Bit C64 Mode • \`F6\` / \`≤25%\` Crumbs Old CRT TV • \`F7\` Hallucination Mode • \`F8\` Lowering 3D Mirror Disco Ball)!
+          **What's New in M1.12 (The Enemies + Overhead Life Meters + Solid Key-Mazes!):**
+          * **3D Overhead Life/Joy Meter on EVERY Enemy:** Billboarded crimson → amber → pulsing lime-gold bar floating directly over every creature's head so you always know how close you are to befriending them — popping into a spinning **Golden Ally Halo** at 0%!
+          * **Full Distinct Enemy AI & Dodgeable 3D Projectiles:**
+            * **Candy Canes:** Fast bouncy zigzag hoppers around maze corners.
+            * **Giggly Elves:** Flanking skirmishers raising glowing **Snowballs** overhead before tossing dodgeable orbs.
+            * **Tuxedo Penguins:** Flop into **horizontal turbo belly-slides** — dodge them into a wall for dizzy orbiting stars!
+            * **NEW Reindeer:** Sculpted antlers & **blazing red Rudolf nose** telegraph before high-speed corridor charges!
+            * **Polar Bears:** Heavy guardians lobbing **3-way giant Snow-Boulder spreads**!
+            * **Nasty Birds (6DoF):** 3D orbiters firing **Ice-Feather Darts** & swooping in dive-bomb arcs!
+            * **Befriended Ally Companions:** Cheering friends follow you through the maze and fire **Golden Joy Sparkles** at nearby foes!
+          * **Boss Encounters + Top-Screen Boss Bar:** **L2 Giant Pterodactyl** (6.2m wingspan!) & **L10 3-Phase Santa Final Boss** (Bouncing Gift Bombs → Jumpable 360° Peppermint Shockwave Rings → Soaring **Golden Hover-Sleigh** Finale!).
+          * **Plus M1.11 Fixes:** 100% Solid Object Colliders everywhere • Silky Toy-Story Gouraud Cast • Multi-Level Key-Door Mazes (\`Red/Blue/Gold\`) + Stepped Snow-Hills + Doom Automap (\`M\`) • 4 Interactive World Situations (\`F5–F8\`)!
 
           **Controls:** \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
           EOF
@@ -209,7 +212,7 @@ jobs:
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.11 Solid Key-Mazes & Gouraud Cast (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.12 Enemy AI, Life Meters & Bosses (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.11 Solid Key-Mazes & Gouraud Cast (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.12 Enemy AI, Life Meters & Bosses (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           fi

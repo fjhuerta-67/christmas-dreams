@@ -4,8 +4,6 @@
 
 namespace cd {
 
-namespace {
-
 bool push_sphere_out_of_aabb(Vec3& center, f32 radius, const Aabb& box, Vec3& out_normal) {
     // Fast broadphase AABB reject (makes 500+ colliders in 240m mega-maps cost < 0.01ms!).
     if (center.x + radius < box.min.x || center.x - radius > box.max.x ||
@@ -48,8 +46,6 @@ bool push_sphere_out_of_aabb(Vec3& center, f32 radius, const Aabb& box, Vec3& ou
     center += out_normal * (best + radius + 0.0005f);
     return true;
 }
-
-}  // namespace
 
 SphereSlideResult resolve_sphere_world(
     const Vec3& start_pos,

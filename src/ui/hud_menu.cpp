@@ -577,13 +577,30 @@ void build_hud_and_menu_ui(
     f32 rw = ui.text_width(buf, 0.018f);
     ui.text(0.986f - rw, 0.017f, 0.018f, buf, 0.90f, 0.96f, 1.00f);
 
-    // ==================== 2. FLOATING EVENT BANNER & ACTIVE BUFF BARS ====================
+    // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
         f32 alpha = clamp_val(world.pickup_banner_timer, 0.0f, 1.0f);
         f32 bw = max_val(0.36f, ui.text_width(world.pickup_banner, 0.027f) + 0.06f);
         ui.box_framed(0.5f - bw * 0.5f, 0.082f, bw, 0.058f, 0.003f,
                       1.0f, 0.82f, 0.22f, alpha, 0.48f, 0.05f, 0.12f, alpha * 0.90f);
         ui.text_script_centered(0.5f, 0.095f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, true);
+    }
+
+    // Dramatic Top-Screen Boss Life/Joy Meter for L2 Giant Pterodactyl & L10 3-Phase Santa Final Boss!
+    if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open) {
+        f32 rem = clamp_val(1.0f - (boss->joy / max_val(boss->max_joy, 1.0f)), 0.0f, 1.0f);
+        f32 by  = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        ui.box_framed(0.24f, by, 0.52f, 0.056f, 0.0035f, 1.0f, 0.82f, 0.22f, 0.96f, 0.07f, 0.03f, 0.08f, 0.88f);
+        f32 br = (rem > 0.50f) ? 0.98f : (rem > 0.25f ? 1.00f : 0.28f);
+        f32 bg = (rem > 0.50f) ? 0.12f : (rem > 0.25f ? 0.68f : 0.96f);
+        f32 bb = (rem > 0.50f) ? 0.18f : (rem > 0.25f ? 0.12f : 0.36f);
+        ui.quad(0.246f, by + 0.028f, 0.508f * rem, 0.022f, br, bg, bb, 0.95f);
+        if (boss->kind == CastKind::Pterodactyl) {
+            std::snprintf(buf, sizeof(buf), "GIANT PTERODACTYL (BOSS) - %.0f%% LEFT", rem * 100.0f);
+        } else {
+            std::snprintf(buf, sizeof(buf), "SANTA CLAUS [PHASE %u/3] - %.0f%% LEFT", boss->boss_phase, rem * 100.0f);
+        }
+        ui.text_centered(0.50f, by + 0.006f, 0.017f, buf, 1.0f, 0.94f, 0.72f);
     }
 
     // Active Ultimate Christmas Treat Jar Invincibility Bar!

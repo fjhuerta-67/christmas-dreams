@@ -259,6 +259,48 @@ void add_toy_eyes(
     mesh_add_sphere(verts, indices, face_center + right * (eye_sep * 1.42f) - Vec3{0.0f, eye_r * 0.92f, 0.0f}, {eye_r * 0.80f, eye_r * 0.52f, eye_r * 0.45f}, 6, 4, cheek_col, MAT_ICING_CREAM, cheek_em, -1.0f);
 }
 
+// Crisp billboarded 3D Floating Life/Hunger Meter directly over every enemy's head!
+// Drains smoothly from bright Crimson -> Amber -> Pulsing Lime-Gold as you cheer them up!
+void add_overhead_life_meter(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& bar_center,
+    const Vec3& fwd,
+    const Vec3& right,
+    f32 half_w,
+    f32 half_h,
+    f32 joy_ratio,
+    f32 anim_phase) {
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    Vec3 back = -fwd;
+    f32 rem = clamp_val(1.0f - joy_ratio, 0.0f, 1.0f);
+
+    // High-contrast golden-trimmed dark frame backing (always legible against snow OR dark aurora!)
+    mesh_add_oriented_box(verts, indices, bar_center - fwd * 0.03f, right, up, back,
+                          {half_w + 0.055f, half_h + 0.045f, 0.020f}, {0.98f, 0.80f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f, -2.0f);
+    mesh_add_oriented_box(verts, indices, bar_center - fwd * 0.01f, right, up, back,
+                          {half_w + 0.015f, half_h + 0.012f, 0.024f}, {0.06f, 0.05f, 0.10f}, MAT_TOY_ENAMEL, 0.05f, -2.0f);
+
+    // Draining Remaining-to-Befriend Bar (anchored on left side of meter!)
+    if (rem > 0.01f) {
+        Vec3 fill_col = (rem > 0.55f) ? Vec3{1.00f, 0.12f, 0.18f}
+                      : (rem > 0.25f) ? Vec3{1.00f, 0.68f, 0.10f}
+                                      : Vec3{0.28f, 1.00f, 0.36f};
+        f32 em = (rem < 0.25f) ? (3.6f + 1.6f * std::sin(anim_phase * 9.0f)) : 2.8f;
+        f32 fw = half_w * rem;
+        Vec3 fc = bar_center - right * (half_w - fw) + fwd * 0.025f;
+        mesh_add_oriented_box(verts, indices, fc, right, up, back,
+                              {fw, half_h, 0.022f}, fill_col, MAT_TOY_ENAMEL, em, -2.0f);
+    }
+    // Converted Joy portion glowing softly golden-mint on the right side!
+    if (joy_ratio > 0.02f) {
+        f32 jw = half_w * clamp_val(joy_ratio, 0.0f, 1.0f);
+        Vec3 jc = bar_center + right * (half_w - jw) + fwd * 0.018f;
+        mesh_add_oriented_box(verts, indices, jc, right, up, back,
+                              {jw, half_h * 0.72f, 0.018f}, {0.18f, 0.88f, 0.52f}, MAT_TOY_ENAMEL, 0.9f, -2.0f);
+    }
+}
+
 }  // namespace
 
 void sculpt_character(
@@ -269,93 +311,242 @@ void sculpt_character(
     f32 yaw_rad,
     f32 anim_phase,
     f32 joy_ratio,
-    bool is_ally) {
+    bool is_ally,
+    EnemyAiState ai_state,
+    f32 hit_flash,
+    u32 boss_phase) {
     Vec3 fwd{std::sin(yaw_rad), 0.0f, std::cos(yaw_rad)};
     Vec3 right{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
     f32 bounce = is_ally ? std::fabs(std::sin(anim_phase * 2.2f)) * 0.25f : std::sin(anim_phase) * 0.08f;
+    if (hit_flash > 0.01f) bounce += hit_flash * 0.24f;
     Vec3 p = pos + Vec3{0.0f, bounce, 0.0f};
+    f32 em_hit = hit_flash * 3.0f;
 
-    // Golden Ally celebration halo floating over every befriended friend!
+    // Height & width of overhead Life Meter OR Golden Ally Halo per character class!
+    f32 top_y = 1.60f;
+    f32 bar_hw = 0.62f;
+    if (kind == CastKind::PolarBear)        { top_y = 1.95f; bar_hw = 0.88f; }
+    else if (kind == CastKind::Reindeer)    { top_y = 2.45f; bar_hw = 0.80f; }
+    else if (kind == CastKind::NastyBird)   { top_y = 1.25f; bar_hw = 0.72f; }
+    else if (kind == CastKind::Pterodactyl) { top_y = 2.60f; bar_hw = 1.75f; }
+    else if (kind == CastKind::SantaBoss)   { top_y = 3.65f; bar_hw = 1.65f; }
+
     if (is_ally) {
-        mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, 1.55f, 0.0f}, {1, 0, 0}, {0, 0, 1}, 0.52f, 0.055f, 14, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.2f);
+        mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, {1, 0, 0}, {0, 0, 1}, bar_hw * 0.85f, 0.06f, 14, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.6f);
+    } else {
+        add_overhead_life_meter(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, fwd, right, bar_hw, (bar_hw > 1.2f) ? 0.14f : 0.095f, joy_ratio, anim_phase);
+    }
+
+    // Orbiting dizzy golden stars whenever a charging Penguin or Reindeer bonks into a wall!
+    if (ai_state == EnemyAiState::Stunned && !is_ally) {
+        for (int s = 0; s < 3; ++s) {
+            f32 sa = anim_phase * 5.0f + static_cast<f32>(s) * (kTwoPi / 3.0f);
+            Vec3 sp = p + Vec3{std::cos(sa) * 0.55f, top_y - 0.35f, std::sin(sa) * 0.55f};
+            mesh_add_sphere(verts, indices, sp, {0.10f, 0.10f, 0.10f}, 6, 4, {1.0f, 0.88f, 0.16f}, MAT_ORNAMENT_BRASS, 5.2f, -2.0f);
+        }
     }
 
     // ALL characters use silky Toy-Story Gouraud shading (-1.0 soft plush/skin, -2.0 glossy Pixar vinyl/enamel -> ZERO swimming textures!)
     switch (kind) {
         case CastKind::CandyCane: {
-            // Chunky glazed peppermint shaft sculpted in alternating crisp red/white glossy rings!
             const Vec3 red{0.94f, 0.08f, 0.16f}, wht{0.98f, 0.97f, 0.96f};
             for (int k = 0; k < 5; ++k) {
                 f32 y0 = -0.85f + static_cast<f32>(k) * 0.30f;
                 mesh_add_cylinder(verts, indices, p + Vec3{0.0f, y0, 0.0f}, p + Vec3{0.0f, y0 + 0.31f, 0.0f},
-                                  0.24f, 0.23f, 12, (k % 2 == 0) ? wht : red, MAT_TOY_ENAMEL, joy_ratio * 0.25f, -2.0f);
+                                  0.24f, 0.23f, 12, (k % 2 == 0) ? wht : red, MAT_TOY_ENAMEL, joy_ratio * 0.25f + em_hit, -2.0f);
             }
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.14f, {0.22f, 0.22f, 0.22f}, 9, 6, red, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.90f, 0.0f} + fwd * 0.36f, {0.21f, 0.21f, 0.21f}, 9, 6, wht, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.72f, 0.0f} + fwd * 0.50f, {0.20f, 0.20f, 0.20f}, 9, 6, red, MAT_TOY_ENAMEL, 0.0f, -2.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.14f, {0.22f, 0.22f, 0.22f}, 9, 6, red, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.90f, 0.0f} + fwd * 0.36f, {0.21f, 0.21f, 0.21f}, 9, 6, wht, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.72f, 0.0f} + fwd * 0.50f, {0.20f, 0.20f, 0.20f}, 9, 6, red, MAT_TOY_ENAMEL, em_hit, -2.0f);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.25f, 0.0f} + fwd * 0.22f, fwd, right, 0.10f, 0.07f, is_ally);
             break;
         }
         case CastKind::GigglyElf: {
-            // Silky Gouraud festive tunic, warm smooth Pixar face, button nose, pointy ears & red hat!
             Vec3 tunic = is_ally ? Vec3{0.18f, 0.85f, 0.38f} : Vec3{0.10f, 0.58f, 0.24f};
             Vec3 skin  = {0.98f, 0.79f, 0.64f};
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 0.06f, 0.0f}, 0.42f, 0.25f, 12, tunic, MAT_VELVET_WOOL, 0.0f, -1.0f);
-            // Golden belt & collar!
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.44f, 0.0f}, p - Vec3{0.0f, 0.30f, 0.0f}, 0.36f, 0.35f, 12, {0.10f, 0.08f, 0.08f}, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.35f, 0.0f}, {0.32f, 0.31f, 0.30f}, 12, 8, skin, MAT_ICING_CREAM, 0.0f, -1.0f);
-            // Cute button nose + pointy elf ears!
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.32f, 0.0f} + fwd * 0.30f, {0.065f, 0.055f, 0.065f}, 7, 5, {1.0f, 0.66f, 0.56f}, MAT_ICING_CREAM, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} - right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} + right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, 0.0f, -1.0f);
-            // Pointy Elf hat + snow-white brim + gold bell tip
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.50f, 0.0f}, p + Vec3{0.0f, 0.62f, 0.0f}, 0.34f, 0.33f, 12, {0.97f, 0.98f, 1.0f}, MAT_POWDER_SNOW, 0.0f, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.60f, 0.0f}, p + Vec3{0.0f, 1.28f, 0.0f} - fwd * 0.14f, 0.29f, 0.04f, 12, {0.90f, 0.10f, 0.18f}, MAT_VELVET_WOOL, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.30f, 0.0f} - fwd * 0.16f, {0.10f, 0.10f, 0.10f}, 8, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.6f, -2.0f);
+            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 0.06f, 0.0f}, 0.42f, 0.25f, 12, tunic, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.44f, 0.0f}, p - Vec3{0.0f, 0.30f, 0.0f}, 0.36f, 0.35f, 12, {0.10f, 0.08f, 0.08f}, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.35f, 0.0f}, {0.32f, 0.31f, 0.30f}, 12, 8, skin, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.32f, 0.0f} + fwd * 0.30f, {0.065f, 0.055f, 0.065f}, 7, 5, {1.0f, 0.66f, 0.56f}, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} - right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} + right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.50f, 0.0f}, p + Vec3{0.0f, 0.62f, 0.0f}, 0.34f, 0.33f, 12, {0.97f, 0.98f, 1.0f}, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.60f, 0.0f}, p + Vec3{0.0f, 1.28f, 0.0f} - fwd * 0.14f, 0.29f, 0.04f, 12, {0.90f, 0.10f, 0.18f}, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.30f, 0.0f} - fwd * 0.16f, {0.10f, 0.10f, 0.10f}, 8, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.6f + em_hit, -2.0f);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.39f, 0.0f} + fwd * 0.27f, fwd, right, 0.11f, 0.065f, is_ally);
+            // Clear ranged snowball throw windup telegraph!
+            if (ai_state == EnemyAiState::Windup && !is_ally) {
+                mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.95f, 0.0f} + right * 0.36f + fwd * 0.25f, {0.22f, 0.22f, 0.22f}, 8, 6, {0.55f, 0.95f, 1.0f}, MAT_ICING_CREAM, 5.5f, -2.0f);
+            }
             break;
         }
         case CastKind::Penguin: {
-            // Plump glossy Toy-Story tuxedo Penguin (pure smooth Gouraud enamel — ZERO wrapping-paper stars!)
             Vec3 tux{0.09f, 0.13f, 0.22f}, belly{0.97f, 0.98f, 1.0f}, beak{1.0f, 0.54f, 0.06f};
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.12f, 0.0f}, {0.46f, 0.64f, 0.42f}, 12, 9, tux, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.16f, 0.0f} + fwd * 0.15f, {0.34f, 0.50f, 0.34f}, 11, 8, belly, MAT_ICING_CREAM, 0.0f, -1.0f);
-            // Bright orange conical beak + cute webbed feet!
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.30f, 0.0f} + fwd * 0.34f, p + Vec3{0.0f, 0.26f, 0.0f} + fwd * 0.62f, 0.11f, 0.02f, 9, beak, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f - right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f + right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            // Flippers flapping happily
-            f32 flap = std::sin(anim_phase * 2.5f) * 0.20f;
-            mesh_add_sphere(verts, indices, p - right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p + right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f} + fwd * 0.33f, fwd, right, 0.13f, 0.068f, is_ally);
+            bool sliding = (ai_state == EnemyAiState::Charge && !is_ally);
+            if (sliding) {
+                // Sleek horizontal belly-slide rush pose!
+                Vec3 sp = p - Vec3{0.0f, 0.44f, 0.0f};
+                mesh_add_sphere(verts, indices, sp, {0.42f, 0.32f, 0.68f}, 11, 8, tux, MAT_TOY_ENAMEL, em_hit + 0.4f, -2.0f);
+                mesh_add_sphere(verts, indices, sp - Vec3{0.0f, 0.14f, 0.0f}, {0.34f, 0.22f, 0.54f}, 9, 6, belly, MAT_ICING_CREAM, em_hit, -1.0f);
+                mesh_add_cylinder(verts, indices, sp + fwd * 0.55f, sp + fwd * 0.88f, 0.11f, 0.02f, 8, beak, MAT_TOY_ENAMEL, 1.2f, -2.0f);
+                add_toy_eyes(verts, indices, sp + fwd * 0.50f + Vec3{0.0f, 0.16f, 0.0f}, fwd, right, 0.13f, 0.068f, is_ally);
+            } else {
+                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.12f, 0.0f}, {0.46f, 0.64f, 0.42f}, 12, 9, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.16f, 0.0f} + fwd * 0.15f, {0.34f, 0.50f, 0.34f}, 11, 8, belly, MAT_ICING_CREAM, em_hit, -1.0f);
+                mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.30f, 0.0f} + fwd * 0.34f, p + Vec3{0.0f, 0.26f, 0.0f} + fwd * 0.62f, 0.11f, 0.02f, 9, beak, MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 3.5f : 0.0f), -2.0f);
+                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f - right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f + right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                f32 flap = std::sin(anim_phase * (ai_state == EnemyAiState::Windup ? 9.0f : 2.5f)) * 0.22f;
+                mesh_add_sphere(verts, indices, p - right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                mesh_add_sphere(verts, indices, p + right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f} + fwd * 0.33f, fwd, right, 0.13f, 0.068f, is_ally);
+            }
             break;
         }
         case CastKind::PolarBear: {
-            // Chunky silky Toy-Story Polar Bear with creamy-white Gouraud coat, glossy nose & red scarf!
             Vec3 fur{0.95f, 0.97f, 1.0f};
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.10f, 0.0f}, {0.72f, 0.82f, 0.66f}, 12, 9, fur, MAT_POWDER_SNOW, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.18f, {0.46f, 0.42f, 0.44f}, 12, 8, fur, MAT_POWDER_SNOW, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.56f, {0.22f, 0.17f, 0.20f}, 9, 6, {0.99f, 0.99f, 1.0f}, MAT_ICING_CREAM, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.80f, 0.0f} + fwd * 0.72f, {0.09f, 0.07f, 0.07f}, 7, 5, {0.04f, 0.04f, 0.06f}, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f - right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, 0.0f, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f + right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, 0.0f, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f}, p + Vec3{0.0f, 0.54f, 0.0f}, 0.55f, 0.50f, 14, {0.92f, 0.10f, 0.16f}, MAT_VELVET_WOOL, 0.0f, -1.0f);
+            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.10f, 0.0f}, {0.72f, 0.82f, 0.66f}, 12, 9, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.18f, {0.46f, 0.42f, 0.44f}, 12, 8, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.56f, {0.22f, 0.17f, 0.20f}, 9, 6, {0.99f, 0.99f, 1.0f}, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.80f, 0.0f} + fwd * 0.72f, {0.09f, 0.07f, 0.07f}, 7, 5, {0.04f, 0.04f, 0.06f}, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f - right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f + right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f}, p + Vec3{0.0f, 0.54f, 0.0f}, 0.55f, 0.50f, 14, {0.92f, 0.10f, 0.16f}, MAT_VELVET_WOOL, em_hit, -1.0f);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.88f, 0.0f} + fwd * 0.56f, fwd, right, 0.18f, 0.075f, is_ally);
+            if (ai_state == EnemyAiState::Windup && !is_ally) {
+                mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.48f, 0.0f} + fwd * 0.35f, {0.42f, 0.42f, 0.42f}, 9, 6, {0.70f, 0.94f, 1.0f}, MAT_ICING_CREAM, 4.2f, -2.0f);
+            }
             break;
         }
         case CastKind::NastyBird: {
-            // 6DoF Aerial Bird (Snowy Dive-Owl / Frost-Jay) in smooth glossy Toy-Story Gouraud!
             Vec3 body_col = is_ally ? Vec3{1.0f, 0.82f, 0.24f} : Vec3{0.24f, 0.34f, 0.62f};
             Vec3 wing_col = is_ally ? Vec3{1.0f, 0.92f, 0.52f} : Vec3{0.72f, 0.86f, 1.0f};
-            mesh_add_sphere(verts, indices, p, {0.52f, 0.45f, 0.72f}, 11, 8, body_col, MAT_TOY_ENAMEL, is_ally ? 0.8f : 0.0f, -2.0f);
+            mesh_add_sphere(verts, indices, p, {0.52f, 0.45f, 0.72f}, 11, 8, body_col, MAT_TOY_ENAMEL, (is_ally ? 0.8f : 0.0f) + em_hit, -2.0f);
             f32 wy = std::sin(anim_phase * 4.5f) * 0.48f;
-            mesh_add_oriented_box(verts, indices, p - right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_oriented_box(verts, indices, p + right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-            mesh_add_cylinder(verts, indices, p + fwd * 0.62f, p + fwd * 1.05f, 0.15f, 0.02f, 9, {1.0f, 0.62f, 0.08f}, MAT_TOY_ENAMEL, 0.0f, -2.0f);
+            mesh_add_oriented_box(verts, indices, p - right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_oriented_box(verts, indices, p + right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            f32 beak_em = (ai_state == EnemyAiState::Windup || ai_state == EnemyAiState::Charge) ? 6.0f : 0.0f;
+            mesh_add_cylinder(verts, indices, p + fwd * 0.62f, p + fwd * 1.05f, 0.15f, 0.02f, 9, {1.0f, 0.62f, 0.08f}, MAT_TOY_ENAMEL, beak_em + em_hit, -2.0f);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.15f, 0.0f} + fwd * 0.55f, fwd, right, 0.20f, 0.10f, is_ally);
             break;
         }
+        case CastKind::Reindeer: {
+            // Tall Toy-Story Reindeer with sculpted branching antlers & BLAZING RED RUDOLF NOSE!
+            Vec3 coat{0.56f, 0.31f, 0.14f}, chest{0.92f, 0.82f, 0.68f}, antler{0.82f, 0.66f, 0.38f};
+            f32 trot = std::sin(anim_phase * (ai_state == EnemyAiState::Charge ? 12.0f : 4.5f)) * 0.18f;
+            // Body + creamy chest + 4 prancing legs!
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.08f, 0.0f}, {0.42f, 0.44f, 0.74f}, 11, 8, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.14f, 0.0f} + fwd * 0.52f, {0.32f, 0.36f, 0.30f}, 9, 6, chest, MAT_POWDER_SNOW, em_hit, -1.0f);
+            for (int l = 0; l < 4; ++l) {
+                f32 sx = (l % 2 == 0) ? -0.26f : 0.26f;
+                f32 sz = (l < 2) ? 0.44f : -0.44f;
+                f32 lift = ((l == 0 || l == 3) ? trot : -trot);
+                Vec3 hip = p + right * sx + fwd * sz - Vec3{0.0f, 0.18f, 0.0f};
+                mesh_add_cylinder(verts, indices, hip, hip - Vec3{0.0f, 0.72f - lift, 0.0f}, 0.09f, 0.07f, 7, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
+            }
+            // Neck, snout & glowing red Rudolf nose!
+            Vec3 head = p + Vec3{0.0f, 0.95f, 0.0f} + fwd * 0.62f;
+            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.25f, 0.0f} + fwd * 0.48f, head, 0.20f, 0.16f, 9, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, head, {0.26f, 0.26f, 0.34f}, 10, 7, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
+            f32 nose_em = (ai_state == EnemyAiState::Windup || ai_state == EnemyAiState::Charge) ? 11.5f : 3.2f;
+            mesh_add_sphere(verts, indices, head + fwd * 0.36f, {0.12f, 0.11f, 0.12f}, 8, 6, {1.0f, 0.06f, 0.12f}, MAT_ORNAMENT_BRASS, nose_em, -2.0f);
+            // Branching sculpted golden antlers!
+            for (f32 s : {-1.0f, 1.0f}) {
+                Vec3 ab = head + Vec3{0.0f, 0.22f, 0.0f} + right * (s * 0.16f);
+                Vec3 at = ab + Vec3{0.0f, 0.65f, 0.0f} + right * (s * 0.42f) - fwd * 0.12f;
+                mesh_add_cylinder(verts, indices, ab, at, 0.055f, 0.035f, 6, antler, MAT_ORNAMENT_BRASS, em_hit, -2.0f);
+                mesh_add_cylinder(verts, indices, lerp(ab, at, 0.55f), lerp(ab, at, 0.55f) + Vec3{0.0f, 0.32f, 0.0f} + fwd * 0.22f, 0.04f, 0.025f, 6, antler, MAT_ORNAMENT_BRASS, em_hit, -2.0f);
+            }
+            // Festive red collar bell!
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.40f, 0.0f} + fwd * 0.72f, {0.11f, 0.11f, 0.11f}, 7, 5, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 2.2f, -2.0f);
+            add_toy_eyes(verts, indices, head + fwd * 0.24f + Vec3{0.0f, 0.08f, 0.0f}, fwd, right, 0.14f, 0.068f, is_ally);
+            break;
+        }
+        case CastKind::Pterodactyl: {
+            // L2 BOSS: Giant Majestic Friendly Toy-Story Pterodactyl (6.2m wingspan!)
+            Vec3 body_c = is_ally ? Vec3{1.0f, 0.82f, 0.22f} : Vec3{0.12f, 0.68f, 0.78f};
+            Vec3 wing_c = is_ally ? Vec3{1.0f, 0.94f, 0.50f} : Vec3{0.92f, 0.22f, 0.34f};
+            Vec3 crest  = {1.0f, 0.78f, 0.18f};
+            f32 flap = std::sin(anim_phase * 2.8f) * 1.15f;
+            // Torso + elongated aerodynamic head crest + golden beak!
+            mesh_add_sphere(verts, indices, p, {0.85f, 0.68f, 1.55f}, 12, 8, body_c, MAT_TOY_ENAMEL, em_hit + (is_ally ? 0.6f : 0.1f), -2.0f);
+            Vec3 head = p + fwd * 1.65f + Vec3{0.0f, 0.45f, 0.0f};
+            mesh_add_sphere(verts, indices, head, {0.52f, 0.48f, 0.68f}, 10, 7, body_c, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_cylinder(verts, indices, head + fwd * 0.45f, head + fwd * 1.75f - Vec3{0.0f, 0.15f, 0.0f}, 0.28f, 0.04f, 9, crest, MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 4.5f : 0.3f), -2.0f);
+            mesh_add_cylinder(verts, indices, head - fwd * 0.20f + Vec3{0.0f, 0.22f, 0.0f}, head - fwd * 1.45f + Vec3{0.0f, 0.75f, 0.0f}, 0.26f, 0.04f, 8, wing_c, MAT_TOY_ENAMEL, em_hit + 0.4f, -2.0f);
+            // Sweeping Giant Articulated Wings!
+            for (f32 s : {-1.0f, 1.0f}) {
+                Vec3 w1 = p + right * (s * 1.85f) + Vec3{0.0f, flap * 0.45f, 0.0f};
+                Vec3 w2 = p + right * (s * 3.35f) + Vec3{0.0f, flap, -0.25f};
+                mesh_add_oriented_box(verts, indices, w1, right, {0, 1, 0}, -fwd, {1.15f, 0.10f, 0.78f}, wing_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
+                mesh_add_oriented_box(verts, indices, w2, right, {0, 1, 0}, -fwd, {0.95f, 0.08f, 0.56f}, body_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
+            }
+            add_toy_eyes(verts, indices, head + fwd * 0.52f + Vec3{0.0f, 0.14f, 0.0f}, fwd, right, 0.28f, 0.14f, is_ally);
+            break;
+        }
+        case CastKind::SantaBoss: {
+            // L10 FINAL BOSS: Towering 3.4m Toy-Story Santa Claus (+ Gleaming Golden Hover-Sleigh in Phase 3!)
+            Vec3 red{0.92f, 0.07f, 0.14f}, trim{0.99f, 0.99f, 1.0f}, gold{1.0f, 0.82f, 0.20f}, skin{0.99f, 0.80f, 0.66f};
+            Vec3 blk{0.06f, 0.06f, 0.08f};
+            // Jolly plump crimson velvet torso + black boots + white fur trim + gold belt buckle!
+            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 1.15f, 0.0f}, 1.15f, 0.88f, 14, red, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.90f, 0.0f}, p - Vec3{0.0f, 0.62f, 0.0f}, 1.22f, 1.18f, 14, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.00f, 0.0f}, p + Vec3{0.0f, 0.26f, 0.0f}, 1.08f, 1.06f, 14, blk, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            mesh_add_oriented_box(verts, indices, p + Vec3{0.0f, 0.13f, 0.0f} + fwd * 1.06f, right, {0, 1, 0}, -fwd, {0.26f, 0.22f, 0.08f}, gold, MAT_ORNAMENT_BRASS, 2.2f + em_hit, -2.0f);
+            // Head, fluffy snow-white beard, mustache & Santa hat with glowing gold pom-pom!
+            Vec3 head = p + Vec3{0.0f, 1.65f, 0.0f};
+            mesh_add_sphere(verts, indices, head, {0.62f, 0.60f, 0.58f}, 12, 8, skin, MAT_ICING_CREAM, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, head - Vec3{0.0f, 0.42f, 0.0f} + fwd * 0.34f, {0.58f, 0.55f, 0.44f}, 11, 7, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, head + Vec3{0.0f, 0.38f, 0.0f}, head + Vec3{0.0f, 0.62f, 0.0f}, 0.68f, 0.64f, 14, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
+            mesh_add_cylinder(verts, indices, head + Vec3{0.0f, 0.58f, 0.0f}, head + Vec3{0.0f, 1.48f, 0.0f} - fwd * 0.25f, 0.58f, 0.08f, 12, red, MAT_VELVET_WOOL, em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, head + Vec3{0.0f, 1.52f, 0.0f} - fwd * 0.28f, {0.18f, 0.18f, 0.18f}, 8, 6, trim, MAT_POWDER_SNOW, 1.8f + em_hit, -1.0f);
+            add_toy_eyes(verts, indices, head + Vec3{0.0f, 0.10f, 0.0f} + fwd * 0.52f, fwd, right, 0.22f, 0.11f, is_ally);
+            // Phase 3: Gleaming 3D Golden Hover-Sleigh beneath Santa!
+            if (boss_phase >= 3u) {
+                Vec3 sl = p - Vec3{0.0f, 1.15f, 0.0f};
+                mesh_add_oriented_box(verts, indices, sl, right, {0, 1, 0}, -fwd, {1.55f, 0.42f, 2.15f}, red, MAT_TOY_ENAMEL, 0.8f, -2.0f);
+                mesh_add_oriented_box(verts, indices, sl - Vec3{0.0f, 0.42f, 0.0f} - right * 1.35f, right, {0, 1, 0}, -fwd, {0.12f, 0.14f, 2.55f}, gold, MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
+                mesh_add_oriented_box(verts, indices, sl - Vec3{0.0f, 0.42f, 0.0f} + right * 1.35f, right, {0, 1, 0}, -fwd, {0.12f, 0.14f, 2.55f}, gold, MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
+            }
+            if (ai_state == EnemyAiState::Windup && !is_ally) {
+                mesh_add_sphere(verts, indices, head + Vec3{0.0f, 0.85f, 0.0f} + fwd * 0.65f, {0.48f, 0.48f, 0.48f}, 9, 6, gold, MAT_ORNAMENT_BRASS, 6.5f, -2.0f);
+            }
+            break;
+        }
+    }
+}
+
+void sculpt_projectile(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    ProjectileKind kind,
+    const Vec3& pos,
+    f32 sim_time) {
+    f32 s = sim_time * 6.0f;
+    Vec3 r{std::cos(s), 0.0f, -std::sin(s)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b{-std::sin(s), 0.0f, -std::cos(s)};
+    switch (kind) {
+        case ProjectileKind::Snowball:
+            mesh_add_sphere(verts, indices, pos, {0.26f, 0.26f, 0.26f}, 8, 6, {0.65f, 0.96f, 1.0f}, MAT_ICING_CREAM, 3.2f, -2.0f);
+            break;
+        case ProjectileKind::SnowBoulder:
+            mesh_add_sphere(verts, indices, pos, {0.56f, 0.56f, 0.56f}, 9, 6, {0.82f, 0.96f, 1.0f}, MAT_POWDER_SNOW, 2.4f, -1.0f);
+            mesh_add_torus_ring(verts, indices, pos, r, u, 0.62f, 0.06f, 12, 4, {0.28f, 0.90f, 1.0f}, MAT_ORNAMENT_BRASS, 4.2f);
+            break;
+        case ProjectileKind::IceDart:
+            mesh_add_sphere(verts, indices, pos, {0.32f, 0.22f, 0.52f}, 8, 5, {0.25f, 0.92f, 1.0f}, MAT_ORNAMENT_BRASS, 5.2f, -2.0f);
+            break;
+        case ProjectileKind::GiftBomb:
+            mesh_add_oriented_box(verts, indices, pos, r, u, b, {0.38f, 0.38f, 0.38f}, {1.0f, 0.14f, 0.24f}, MAT_TOY_ENAMEL, 3.0f, -2.0f);
+            mesh_add_torus_ring(verts, indices, pos, r, u, 0.52f, 0.06f, 12, 4, {1.0f, 0.84f, 0.18f}, MAT_ORNAMENT_BRASS, 4.8f);
+            break;
+        case ProjectileKind::PeppermintWave:
+            mesh_add_sphere(verts, indices, pos, {0.48f, 0.24f, 0.48f}, 9, 5, {1.0f, 0.12f, 0.28f}, MAT_TOY_ENAMEL, 4.6f, -2.0f);
+            break;
+        case ProjectileKind::AllySparkle:
+            mesh_add_sphere(verts, indices, pos, {0.22f, 0.22f, 0.22f}, 7, 5, {1.0f, 0.86f, 0.20f}, MAT_ORNAMENT_BRASS, 6.2f, -2.0f);
+            break;
     }
 }
 
