@@ -607,6 +607,38 @@ void build_hud_and_menu_ui(
         ui.quad(0.333f, buff_y + 0.004f, 0.334f * frac, 0.024f, 0.16f, 0.82f, 0.98f, 0.85f);
         std::snprintf(buf, sizeof(buf), "SUPER HOT COCOA 2X JOY: %.1FS", world.super_cocoa_timer);
         ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.98f, 0.92f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_8bit_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_8bit_timer / 20.0f, 0.0f, 1.0f);
+        ui.box_framed(0.34f, buff_y, 0.32f, 0.032f, 0.0025f, 0.42f, 0.86f, 0.90f, 0.95f, 0.10f, 0.10f, 0.36f, 0.90f);
+        ui.quad(0.343f, buff_y + 0.004f, 0.314f * frac, 0.024f, 0.36f, 0.82f, 0.92f, 0.88f);
+        std::snprintf(buf, sizeof(buf), "8-BIT C64 MODE: %.1FS", world.fx_8bit_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 1.0f, 1.0f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_halluc_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_halluc_timer / 20.0f, 0.0f, 1.0f);
+        f32 p = world.sim_time * 6.0f;
+        f32 hr = 0.6f + 0.4f * std::sin(p), hg = 0.6f + 0.4f * std::sin(p + 2.1f), hb = 0.6f + 0.4f * std::sin(p + 4.2f);
+        ui.box_framed(0.33f, buff_y, 0.34f, 0.032f, 0.0025f, hr, hg, hb, 0.95f, 0.12f, 0.03f, 0.16f, 0.88f);
+        ui.quad(0.333f, buff_y + 0.004f, 0.334f * frac, 0.024f, hr, hg, hb, 0.82f);
+        std::snprintf(buf, sizeof(buf), "HALLUCINATION MODE: %.1FS", world.fx_halluc_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 1.0f, 1.0f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_disco_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_disco_timer / 24.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 1.0f, 0.24f, 0.92f, 0.95f, 0.14f, 0.04f, 0.18f, 0.88f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.96f, 0.24f, 0.82f, 0.85f);
+        std::snprintf(buf, sizeof(buf), "ELF DJ DISCO BALL PARTY: %.1FS", world.fx_disco_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.96f, 0.42f);
+        buff_y -= 0.040f;
+    }
+    if (world.current_crt_intensity() > 0.05f) {
+        ui.box_framed(0.33f, buff_y, 0.34f, 0.030f, 0.0025f, 0.95f, 0.62f, 0.18f, 0.92f, 0.12f, 0.08f, 0.04f, 0.86f);
+        std::snprintf(buf, sizeof(buf), "%s", world.crumb_meter <= 25.0f ? "LOW CRUMBS! OLD TV STATIC" : "OLD-SCHOOL CRT TV PREVIEW");
+        ui.text_centered(0.50f, buff_y + 0.007f, 0.016f, buf, 1.0f, 0.88f, 0.56f);
     }
 
     // 6DoF Descent-Style Left Speed Gauge!

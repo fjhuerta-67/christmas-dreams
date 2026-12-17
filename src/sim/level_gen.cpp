@@ -438,6 +438,11 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_secret(out, {-96.0f, 0.00f,-142.0f}, 5.0f, PickupKind::UltimateTreatJar, "FROZEN IGLOO GROTTO!");
     add_secret(out, { 96.0f, 0.00f,-142.0f}, 5.0f, PickupKind::WhippedCreamTank, "CANDY FOREST SECRET STASH!");
 
+    // Interactive World Situations right in & around the starting courtyard (touch to trigger!):
+    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      { 10.5f, 0.0f, 15.0f}, 2.4f, 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {-10.5f, 0.0f, 15.0f}, 2.4f, 14.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         { 12.5f, 0.0f,  4.0f}, 3.4f, 14.5f});
+
     out.spawn_pos = {0.0f, 1.3f, 22.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -678,6 +683,11 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_secret(out, { 98.0f, 0.0f,  26.0f}, 5.5f, PickupKind::UltimateTreatJar, "EAST WING TREAT JAR ALCOVE!");
     add_secret(out, {-38.0f, 4.4f, -24.0f}, 4.5f, PickupKind::WhippedCreamTank, "UPPER BALCONY SECRET STASH!");
 
+    // Interactive World Situations (8-Bit Retro Gift, Rainbow Hallucination Plant & Elf DJ Booth!)
+    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      { 10.5f, 0.0f, 72.0f}, 2.5f, 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {-10.5f, 0.0f, 72.0f}, 2.5f, 14.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {  0.0f, 0.0f, 56.0f}, 3.5f, 14.5f});
+
     out.spawn_pos = {0.0f, 1.3f, 86.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -821,6 +831,11 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_secret(out, {-114.0f,  34.0f,  40.0f}, 9.0f, PickupKind::GoldenStarCookie, "HIGH CANYON ICE GROTTO (1-UP!)");
     add_secret(out, { 114.0f, -32.0f, -40.0f}, 9.0f, PickupKind::UltimateTreatJar, "DEEP GLACIER TREAT CHAMBER!");
     add_secret(out, {   0.0f,  42.0f,-110.0f}, 9.0f, PickupKind::WhippedCreamTank, "CEILING VAULT SECRET CACHE!");
+
+    // Aerial Interactive Situations suspended right along the soaring 6DoF Flight Arches!
+    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      {arches[0].cx + 6.5f, arches[0].cy, arches[0].z}, 5.5f, arches[0].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[1].cx - 6.5f, arches[1].cy, arches[1].z}, 5.5f, arches[1].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[2].cx, arches[2].cy - 4.0f, arches[2].z}, 6.5f, arches[2].cy + 14.0f});
 
     out.spawn_pos = {0.0f, 4.0f, 162.0f};
     out.spawn_rot = Quat::identity();

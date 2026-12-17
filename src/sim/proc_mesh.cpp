@@ -1006,4 +1006,158 @@ void sculpt_pickup(
     }
 }
 
+void sculpt_special_prop(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    SpecialPropKind kind,
+    const Vec3& base_pos,
+    f32 sim_time,
+    bool active_fx) {
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    f32 spin = sim_time * (active_fx ? 2.8f : 1.1f);
+    Vec3 r{std::cos(spin), 0.0f, -std::sin(spin)};
+    Vec3 f{std::sin(spin), 0.0f,  std::cos(spin)};
+    Vec3 b = -f;
+
+    if (kind == SpecialPropKind::Retro8BitGift) {
+        // Chunky Commodore 64 / 8-Bit Pixel Mystery Gift Box with stepped golden voxel bow!
+        f32 bob = std::sin(sim_time * 3.0f) * 0.14f;
+        Vec3 c = base_pos + u * (0.85f + bob);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, {0.14f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.4f);
+
+        // Stepped cyan/magenta 8-bit cube body!
+        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.68f, 0.68f, 0.68f}, {0.14f, 0.72f, 0.98f}, MAT_TOY_ENAMEL, active_fx ? 1.8f : 0.75f, 1.0f);
+        // Chunky pixel-stepped golden cross ribbons!
+        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.74f, 0.74f, 0.18f}, {1.0f, 0.84f, 0.16f}, MAT_ORNAMENT_BRASS, 2.2f);
+        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.18f, 0.74f, 0.74f}, {1.0f, 0.84f, 0.16f}, MAT_ORNAMENT_BRASS, 2.2f);
+        // Stepped 8-bit voxel bow on top!
+        Vec3 top = c + u * 0.88f;
+        mesh_add_oriented_box(verts, indices, top, r, u, b, {0.18f, 0.18f, 0.18f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.6f, 1.0f);
+        mesh_add_oriented_box(verts, indices, top + r * 0.36f + u * 0.14f, r, u, b, {0.22f, 0.22f, 0.14f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
+        mesh_add_oriented_box(verts, indices, top - r * 0.36f + u * 0.14f, r, u, b, {0.22f, 0.22f, 0.14f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
+        mesh_add_oriented_box(verts, indices, top + f * 0.36f + u * 0.14f, r, u, b, {0.14f, 0.22f, 0.22f}, {0.18f, 0.96f, 0.45f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
+        mesh_add_oriented_box(verts, indices, top - f * 0.36f + u * 0.14f, r, u, b, {0.14f, 0.22f, 0.22f}, {0.18f, 0.96f, 0.45f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
+        // Orbiting glowing 8-bit floating pixels!
+        const Vec3 pc[4] = {{1.0f, 0.22f, 0.76f}, {0.14f, 0.96f, 1.0f}, {1.0f, 0.86f, 0.18f}, {0.24f, 0.98f, 0.44f}};
+        for (int k = 0; k < 4; ++k) {
+            f32 a = spin * 1.4f + static_cast<f32>(k) * (kTwoPi * 0.25f);
+            Vec3 qp = c + Vec3{std::cos(a) * 1.15f, 0.35f + std::sin(sim_time * 4.0f + k) * 0.25f, std::sin(a) * 1.15f};
+            mesh_add_box(verts, indices, qp - Vec3{0.12f, 0.12f, 0.12f}, qp + Vec3{0.12f, 0.12f, 0.12f}, pc[k], MAT_TOY_ENAMEL, 5.0f, 1.0f);
+        }
+    } else if (kind == SpecialPropKind::HallucinationPlant) {
+        // Shimmering Rainbow Sugar-Poinsettia / Glowing Candy-Cap Mushroom Planter!
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, {1.0f, 0.22f, 0.88f}, MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.4f);
+        // Festive brass-trimmed planter pot!
+        mesh_add_cylinder(verts, indices, base_pos, base_pos + u * 0.72f, 0.56f, 0.74f, 10, {0.82f, 0.16f, 0.24f}, MAT_TOY_ENAMEL, 0.25f, 1.0f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.72f, {1, 0, 0}, {0, 0, 1}, 0.74f, 0.08f, 12, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.4f);
+        // Emerald stem + lush fanned leaves!
+        mesh_add_cylinder(verts, indices, base_pos + u * 0.65f, base_pos + u * 1.65f, 0.14f, 0.10f, 8, {0.14f, 0.78f, 0.32f}, MAT_VELVET_WOOL, 0.45f);
+        for (int k = 0; k < 5; ++k) {
+            f32 a = static_cast<f32>(k) * (kTwoPi / 5.0f) + std::sin(sim_time * 1.8f) * 0.15f;
+            Vec3 dir{std::cos(a), 0.15f, std::sin(a)};
+            mesh_add_sphere(verts, indices, base_pos + u * 1.15f + dir * 0.58f, {0.42f, 0.14f, 0.42f}, 7, 5, {0.10f, 0.68f, 0.28f}, MAT_VELVET_WOOL, 0.35f);
+        }
+        // Swirling psychedelic rainbow flower petals & glowing golden center orb!
+        Vec3 bloom = base_pos + u * (1.72f + std::sin(sim_time * 2.6f) * 0.08f);
+        for (int k = 0; k < 6; ++k) {
+            f32 a = spin * 0.75f + static_cast<f32>(k) * (kTwoPi / 6.0f);
+            f32 h = sim_time * 0.85f + static_cast<f32>(k) * 0.17f;
+            Vec3 col{0.52f + 0.48f * std::cos(kTwoPi * h),
+                     0.52f + 0.48f * std::cos(kTwoPi * (h + 0.33f)),
+                     0.52f + 0.48f * std::cos(kTwoPi * (h + 0.67f))};
+            Vec3 p = bloom + Vec3{std::cos(a) * 0.56f, std::sin(sim_time * 3.5f + k) * 0.10f, std::sin(a) * 0.56f};
+            mesh_add_sphere(verts, indices, p, {0.34f, 0.16f, 0.34f}, 8, 5, col, MAT_TOY_ENAMEL, active_fx ? 4.8f : 2.8f, 1.0f);
+        }
+        mesh_add_sphere(verts, indices, bloom + u * 0.12f, {0.28f, 0.24f, 0.28f}, 8, 6, {1.0f, 0.90f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f);
+        // Floating glowing rainbow pollen spores!
+        for (int k = 0; k < 3; ++k) {
+            f32 a = -spin * 1.3f + static_cast<f32>(k) * (kTwoPi / 3.0f);
+            Vec3 sp = bloom + Vec3{std::cos(a) * 0.85f, 0.55f + std::sin(sim_time * 3.2f + k * 2.0f) * 0.28f, std::sin(a) * 0.85f};
+            mesh_add_sphere(verts, indices, sp, {0.10f, 0.10f, 0.10f}, 6, 4, {0.98f, 0.32f, 0.95f}, MAT_ORNAMENT_BRASS, 5.5f);
+        }
+    } else {
+        // NORTH POLE ELF DJ BOOTH / RETRO CHRISTMAS JUKEBOX (Twin spinning vinyl decks + bouncing VU meters!)
+        Vec3 dr{1, 0, 0}, df{0, 0, 1}, db{0, 0, -1};
+        f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);  // 124 BPM disco beat!
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, dr, df, 1.95f, 0.09f, 18, 5,
+                            active_fx ? Vec3{1.0f, 0.24f, 0.92f} : Vec3{1.0f, 0.80f, 0.22f}, MAT_ORNAMENT_BRASS, active_fx ? 7.0f : 3.2f);
+
+        // Candy-striped neon DJ console cabinet!
+        mesh_add_box(verts, indices, base_pos + Vec3{-1.45f, 0.0f, -0.68f}, base_pos + Vec3{1.45f, 1.18f, 0.68f}, {0.18f, 0.10f, 0.34f}, MAT_TOY_ENAMEL, 0.35f, 1.0f);
+        mesh_add_box(verts, indices, base_pos + Vec3{-1.54f, 1.16f, -0.76f}, base_pos + Vec3{1.54f, 1.28f, 0.76f}, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 0.85f);
+        // Candy-cane neon corner pillars!
+        mesh_add_cylinder(verts, indices, base_pos + Vec3{-1.45f, 0.0f,  0.68f}, base_pos + Vec3{-1.45f, 1.24f,  0.68f}, 0.12f, 0.12f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
+        mesh_add_cylinder(verts, indices, base_pos + Vec3{ 1.45f, 0.0f,  0.68f}, base_pos + Vec3{ 1.45f, 1.24f,  0.68f}, 0.12f, 0.12f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
+
+        // Twin Spinning Glossy Black Vinyl Turntables + Peppermint Labels!
+        for (int s = -1; s <= 1; s += 2) {
+            Vec3 tp = base_pos + Vec3{static_cast<f32>(s) * 0.76f, 1.32f, 0.0f};
+            mesh_add_cylinder(verts, indices, tp, tp + u * 0.09f, 0.46f, 0.46f, 12, {0.06f, 0.06f, 0.09f}, MAT_TOY_ENAMEL, 0.15f, 1.0f);
+            mesh_add_cylinder(verts, indices, tp + u * 0.08f, tp + u * 0.12f, 0.16f, 0.16f, 10, {1.0f, 0.14f, 0.28f}, MAT_CANDY_CANE, 1.6f);
+            // Spinning shiny vinyl glint arm!
+            f32 va = sim_time * (active_fx ? 6.0f : 2.5f) * static_cast<f32>(s);
+            mesh_add_sphere(verts, indices, tp + Vec3{std::cos(va) * 0.30f, 0.12f, std::sin(va) * 0.30f}, {0.07f, 0.05f, 0.07f}, 6, 4, {0.22f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, 4.2f);
+
+            // Giant side Subwoofer Speaker Towers with pulsing golden bass cones!
+            Vec3 sp = base_pos + Vec3{static_cast<f32>(s) * 1.88f, 0.0f, 0.0f};
+            mesh_add_box(verts, indices, sp + Vec3{-0.42f, 0.0f, -0.46f}, sp + Vec3{0.42f, 1.72f, 0.46f}, {0.12f, 0.14f, 0.24f}, MAT_TOY_ENAMEL, 0.20f, 1.0f);
+            f32 cone_r = 0.26f + (active_fx ? beat * 0.07f : 0.02f);
+            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 0.62f, 0.44f}, {cone_r, cone_r, 0.12f}, 8, 6, {1.0f, 0.80f, 0.20f}, MAT_ORNAMENT_BRASS, active_fx ? 2.8f : 1.0f);
+            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 1.28f, 0.44f}, {0.18f, 0.18f, 0.10f}, 8, 6, {0.18f, 0.92f, 1.0f}, MAT_ORNAMENT_BRASS, active_fx ? 3.2f : 1.2f);
+        }
+
+        // 5 Animated Bouncing Neon RGB LED EQ / VU-Meter Columns on the Front Panel!
+        const Vec3 eq_col[5] = {{0.16f, 0.98f, 0.42f}, {0.20f, 0.92f, 1.0f}, {1.0f, 0.86f, 0.18f}, {1.0f, 0.34f, 0.86f}, {1.0f, 0.18f, 0.28f}};
+        for (int k = 0; k < 5; ++k) {
+            f32 x = -0.84f + static_cast<f32>(k) * 0.42f;
+            f32 h = 0.22f + (active_fx ? 0.72f : 0.38f) * (0.5f + 0.5f * std::sin(sim_time * (active_fx ? 11.5f : 5.2f) + static_cast<f32>(k) * 1.3f));
+            mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, 0.66f}, base_pos + Vec3{x + 0.12f, 0.18f + h, 0.76f}, eq_col[k], MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
+            mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, -0.76f}, base_pos + Vec3{x + 0.12f, 0.18f + h, -0.66f}, eq_col[k], MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
+        }
+        // Central glowing DJ mixer crossfader!
+        mesh_add_oriented_box(verts, indices, base_pos + Vec3{0.0f, 1.34f, 0.0f}, dr, u, db, {0.22f, 0.07f, 0.32f}, {0.98f, 0.24f, 0.86f}, MAT_ORNAMENT_BRASS, 3.2f);
+    }
+}
+
+void sculpt_disco_ball(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& anchor_top,
+    const Vec3& ball_pos,
+    f32 spin_rad,
+    f32 beat_pulse) {
+    // Gleaming chrome drop-cable from ceiling/sky down to the lowering Mirror Disco Ball!
+    if (anchor_top.y > ball_pos.y + 0.4f) {
+        mesh_add_cylinder(verts, indices, ball_pos + Vec3{0.0f, 1.05f, 0.0f}, anchor_top, 0.07f, 0.07f, 7, {0.92f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, 1.6f);
+        // Glowing motorized ceiling disco winch housing!
+        mesh_add_cylinder(verts, indices, anchor_top - Vec3{0.0f, 0.45f, 0.0f}, anchor_top + Vec3{0.0f, 0.15f, 0.0f}, 0.55f, 0.42f, 10, {1.0f, 0.82f, 0.24f}, MAT_ORNAMENT_BRASS, 2.4f);
+    }
+
+    // Core gleaming Chrome Mirror Sphere!
+    f32 r = 1.05f + beat_pulse * 0.05f;
+    mesh_add_sphere(verts, indices, ball_pos, {r, r, r}, 14, 10, {0.94f, 0.97f, 1.0f}, MAT_ORNAMENT_BRASS, 1.8f + beat_pulse * 0.8f);
+
+    // 3 Spinning Rings of Vivid Glowing Mirror Facet Tiles!
+    const Vec3 fc[4] = {{1.0f, 0.22f, 0.90f}, {0.16f, 0.96f, 1.0f}, {1.0f, 0.86f, 0.20f}, {0.22f, 0.98f, 0.46f}};
+    const f32 lat_vals[3] = {-0.52f, 0.0f, 0.52f};
+    const int ring_n[3]   = {8, 12, 8};
+    for (int band = 0; band < 3; ++band) {
+        f32 lat = lat_vals[band];
+        f32 cy  = std::sin(lat) * (r + 0.03f);
+        f32 cr  = std::cos(lat) * (r + 0.03f);
+        int cnt = ring_n[band];
+        for (int k = 0; k < cnt; ++k) {
+            f32 a = spin_rad + static_cast<f32>(k) * (kTwoPi / static_cast<f32>(cnt)) + static_cast<f32>(band) * 0.4f;
+            Vec3 p = ball_pos + Vec3{std::cos(a) * cr, cy, std::sin(a) * cr};
+            f32 twinkle = ((k + band) % 2 == 0) ? (3.2f + 2.8f * beat_pulse) : (5.5f - 2.2f * beat_pulse);
+            mesh_add_box(verts, indices, p - Vec3{0.13f, 0.13f, 0.13f}, p + Vec3{0.13f, 0.13f, 0.13f}, fc[(k + band) % 4], MAT_ORNAMENT_BRASS, twinkle);
+        }
+    }
+    // Rotating outer celebratory halo rings around the spinning disco ball!
+    Vec3 ar{std::cos(spin_rad), 0.0f, -std::sin(spin_rad)};
+    Vec3 au{0.0f, 1.0f, 0.0f};
+    mesh_add_torus_ring(verts, indices, ball_pos, ar, au, r + 0.48f, 0.055f, 18, 5, {1.0f, 0.24f, 0.92f}, MAT_ORNAMENT_BRASS, 4.8f);
+    mesh_add_torus_ring(verts, indices, ball_pos, {1, 0, 0}, {0, 0, 1}, r + 0.48f, 0.055f, 18, 5, {0.16f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, 4.8f);
+}
+
 }  // namespace cd

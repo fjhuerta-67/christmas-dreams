@@ -41,6 +41,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         pickups.push_back(p);
     }
     secret_found.assign(level.secrets.size(), false);
+    special_cooldown.assign(level.special_props.size(), 0.0f);
 
     last_pulse          = {};
     lives               = 3;
@@ -50,6 +51,21 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     crumb_meter         = 100.0f;
     invincible_timer    = 0.0f;
     super_cocoa_timer   = 0.0f;
+    fx_8bit_timer       = 0.0f;
+    fx_crt_test_timer   = 0.0f;
+    fx_halluc_timer     = 0.0f;
+    fx_disco_timer      = 0.0f;
+    disco_drop_t        = 0.0f;
+    disco_anchor_pos    = {0.0f, 14.5f, 0.0f};
+    disco_ball_pos      = disco_anchor_pos;
+    for (const auto& sp : level.special_props) {
+        if (sp.kind == SpecialPropKind::ElfDjBooth) {
+            disco_anchor_pos = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
+            disco_ball_pos   = disco_anchor_pos;
+            break;
+        }
+    }
+    low_crumb_tv_alert  = false;
     nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
@@ -98,11 +114,16 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     last_pulse.ttl      = max_val(0.0f, last_pulse.ttl - kSimDt);
     invincible_timer    = max_val(0.0f, invincible_timer - kSimDt);
     super_cocoa_timer   = max_val(0.0f, super_cocoa_timer - kSimDt);
+    fx_8bit_timer       = max_val(0.0f, fx_8bit_timer - kSimDt);
+    fx_crt_test_timer   = max_val(0.0f, fx_crt_test_timer - kSimDt);
+    fx_halluc_timer     = max_val(0.0f, fx_halluc_timer - kSimDt);
+    fx_disco_timer      = max_val(0.0f, fx_disco_timer - kSimDt);
     nibble_cooldown     = max_val(0.0f, nibble_cooldown - kSimDt);
     face_happy_timer    = max_val(0.0f, face_happy_timer - kSimDt);
     face_hurt_timer     = max_val(0.0f, face_hurt_timer - kSimDt);
     face_bleep_timer    = max_val(0.0f, face_bleep_timer - kSimDt);
     pickup_banner_timer = max_val(0.0f, pickup_banner_timer - kSimDt);
+    for (f32& cd : special_cooldown) cd = max_val(0.0f, cd - kSimDt);
 
     if (in.select_weapon >= 0 && in.select_weapon <= 3) {
         active_weapon = static_cast<WeaponSlot>(in.select_weapon);
@@ -163,6 +184,48 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         face_happy_timer    = 2.5f;
         pickup_banner_timer = 3.5f;
         std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
+    }
+
+    // Situation #1, #3, #4: Touch Sculpted Interactive World Situations (8-Bit Gift, Rainbow Plant, Elf DJ Booth)!
+    for (std::size_t i = 0; i < level.special_props.size() && i < special_cooldown.size(); ++i) {
+        if (special_cooldown[i] > 0.0f) continue;
+        const auto& sp = level.special_props[i];
+        Vec3 check_c = sp.pos + Vec3{0.0f, (level.mode == LevelMode::OnFootFPS) ? 1.0f : 0.0f, 0.0f};
+        if (length(player_pos - check_c) <= sp.trigger_radius) {
+            face_happy_timer    = 2.0f;
+            pickup_banner_timer = 3.4f;
+            if (sp.kind == SpecialPropKind::Retro8BitGift) {
+                fx_8bit_timer       = 20.0f;
+                special_cooldown[i] = 4.0f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
+            } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
+                fx_halluc_timer     = 20.0f;
+                special_cooldown[i] = 4.0f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
+            } else {
+                fx_disco_timer      = 24.0f;
+                special_cooldown[i] = 5.0f;
+                disco_anchor_pos    = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
+            }
+        }
+    }
+
+    // Smooth mechanical winch lowering & retracting of the 3D Mirror Disco Ball!
+    if (fx_disco_timer > 0.0f) {
+        disco_drop_t = min_val(1.0f, disco_drop_t + kSimDt * 0.72f);
+    } else {
+        disco_drop_t = max_val(0.0f, disco_drop_t - kSimDt * 0.60f);
+    }
+    disco_ball_pos = disco_anchor_pos - Vec3{0.0f, disco_drop_t * 7.8f, 0.0f};
+
+    // Situation #2: Automatic Old-School CRT Television warning when Crumb Energy drops <= 25%!
+    if (crumb_meter <= 25.0f && !low_crumb_tv_alert) {
+        low_crumb_tv_alert  = true;
+        pickup_banner_timer = 3.2f;
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "LOW CRUMBS! OLD TV SIGNAL WEAK - FIND MILK!");
+    } else if (crumb_meter > 35.0f) {
+        low_crumb_tv_alert = false;
     }
 
     // Collect & respawn floating procedural Bonus Pickups!
@@ -354,6 +417,56 @@ bool GameWorld::record_nibble(i32 attacker_id, f32 crumb_loss) {
     return false;
 }
 
+f32 GameWorld::current_crt_intensity() const {
+    if (fx_crt_test_timer > 0.0f) return min_val(1.0f, fx_crt_test_timer);
+    if (crumb_meter <= 25.0f) {
+        f32 t = clamp_val((25.0f - crumb_meter) / 20.0f, 0.0f, 1.0f);
+        return 0.42f + 0.58f * t;
+    }
+    return 0.0f;
+}
+
+void GameWorld::toggle_special_fx(u32 slot_1_to_4) {
+    pickup_banner_timer = 3.0f;
+    if (slot_1_to_4 == 1u) {
+        if (fx_8bit_timer > 0.0f) {
+            fx_8bit_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE OFF - BACK TO HDR!");
+        } else {
+            fx_8bit_timer = 20.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
+        }
+    } else if (slot_1_to_4 == 2u) {
+        if (fx_crt_test_timer > 0.0f) {
+            fx_crt_test_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "OLD TV MODE OFF!");
+        } else {
+            fx_crt_test_timer = 20.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "OLD-SCHOOL CRT TV MODE!");
+        }
+    } else if (slot_1_to_4 == 3u) {
+        if (fx_halluc_timer > 0.0f) {
+            fx_halluc_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE OFF!");
+        } else {
+            fx_halluc_timer = 20.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
+        }
+    } else if (slot_1_to_4 == 4u) {
+        if (fx_disco_timer > 0.0f) {
+            fx_disco_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "DISCO BALL RETRACTING!");
+        } else {
+            fx_disco_timer = 24.0f;
+            Vec3 p = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+            Vec3 fwd = curr_cam_rot.forward();
+            disco_anchor_pos = {p.x + fwd.x * 7.0f, p.y + 13.0f, p.z + fwd.z * 7.0f};
+            disco_ball_pos   = disco_anchor_pos;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
+        }
+    }
+}
+
 u32 GameWorld::allies_count() const {
     u32 n = 0;
     for (const auto& t : targets) {
@@ -390,14 +503,18 @@ void GameWorld::build_dynamic_mesh(
     verts.clear();
     indices.clear();
 
-    // 1. Toy-Story Sculpted Cast (always facing the Gingerbread Man playfully!).
+    // 1. Toy-Story Sculpted Cast (always facing the Gingerbread Man playfully — and dancing at 124 BPM under the Disco Ball!).
     for (std::size_t i = 0; i < targets.size(); ++i) {
         const auto& t = targets[i];
         Vec3 to_cam = cam_pos - t.pos;
         f32 yaw = std::atan2(to_cam.x, to_cam.z);
         f32 anim = t.is_ally ? t.laugh_phase : (sim_time * 3.2f + static_cast<f32>(i));
         f32 joy_ratio = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
-        sculpt_character(verts, indices, t.kind, t.pos, yaw, anim, joy_ratio, t.is_ally);
+        Vec3 draw_pos = t.pos;
+        if (disco_drop_t > 0.05f) {
+            draw_pos.y += std::fabs(std::sin(sim_time * 6.49f + static_cast<f32>(i) * 0.8f)) * 0.48f * disco_drop_t;
+        }
+        sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally);
     }
 
     // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa & Treat Jar!).
@@ -407,6 +524,18 @@ void GameWorld::build_dynamic_mesh(
         f32 bob  = std::sin(sim_time * 3.0f + static_cast<f32>(i) * 0.9f) * 0.22f;
         f32 spin = sim_time * 2.1f + static_cast<f32>(i) * 0.7f;
         sculpt_pickup(verts, indices, pk.kind, pk.base_pos + Vec3{0.0f, bob, 0.0f}, spin);
+    }
+
+    // 1C. Interactive World Situations (8-Bit Retro Gift, Rainbow Hallucination Plant, Elf DJ Booth & Lowering 3D Disco Ball!)
+    for (const auto& sp : level.special_props) {
+        bool is_on = (sp.kind == SpecialPropKind::Retro8BitGift && fx_8bit_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::HallucinationPlant && fx_halluc_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::ElfDjBooth && fx_disco_timer > 0.0f);
+        sculpt_special_prop(verts, indices, sp.kind, sp.pos, sim_time, is_on);
+    }
+    if (disco_drop_t > 0.02f) {
+        f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
+        sculpt_disco_ball(verts, indices, disco_anchor_pos, disco_ball_pos, sim_time * 1.95f, beat);
     }
 
     // 2. Signature High-Contrast Weapon FX (distinct per Friendship Arsenal slot!).
@@ -542,6 +671,19 @@ void GameWorld::fill_scene_uniforms(
         u.light_col_int[lc] = Vec4(wc, 28.0f * f);
         ++lc;
     }
+    // Live pulsing multicolored Disco Spotlights radiating from the lowering 3D Mirror Disco Ball!
+    if (disco_drop_t > 0.08f && lc + 2u <= 24u) {
+        f32 a = sim_time * 2.6f;
+        f32 beat = 0.70f + 0.30f * std::sin(sim_time * 12.98f);
+        Vec3 dc1{0.55f + 0.45f * std::cos(a), 0.55f + 0.45f * std::cos(a + 2.1f), 0.55f + 0.45f * std::cos(a + 4.2f)};
+        Vec3 dc2{0.55f + 0.45f * std::cos(a + 3.1f), 0.55f + 0.45f * std::cos(a + 5.2f), 0.55f + 0.45f * std::cos(a + 1.0f)};
+        u.light_pos_rad[lc] = Vec4(disco_ball_pos + Vec3{std::cos(a) * 3.0f, -1.5f, std::sin(a) * 3.0f}, 36.0f);
+        u.light_col_int[lc] = Vec4(dc1, 34.0f * disco_drop_t * beat);
+        ++lc;
+        u.light_pos_rad[lc] = Vec4(disco_ball_pos + Vec3{-std::cos(a) * 3.0f, -1.5f, -std::sin(a) * 3.0f}, 36.0f);
+        u.light_col_int[lc] = Vec4(dc2, 34.0f * disco_drop_t * beat);
+        ++lc;
+    }
     for (const auto& t : targets) {
         if (!t.is_ally || lc >= 24u) continue;
         if (length_sq(t.pos - cam_pos) > 45.0f * 45.0f) continue;
@@ -579,6 +721,12 @@ void GameWorld::fill_scene_uniforms(
     u.counts[1] = sc;
     u.counts[2] = dyn_start;
     u.counts[3] = (level.level_index & 0xFu) | ((static_cast<u32>(cfg.demoscene_fx) & 3u) << 4u);
+
+    f32 w_8bit   = (fx_8bit_timer > 0.0f) ? 1.0f : 0.0f;
+    f32 w_crt    = current_crt_intensity();
+    f32 w_halluc = clamp_val(fx_halluc_timer * 0.85f, 0.0f, 1.0f);
+    u.fx_weights      = Vec4(w_8bit, w_crt, w_halluc, disco_drop_t);
+    u.disco_pos_phase = Vec4(disco_ball_pos, sim_time * 1.95f);
 }
 
 }  // namespace cd

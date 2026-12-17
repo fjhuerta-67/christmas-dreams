@@ -86,6 +86,17 @@ struct GameWorld {
     f32  pickup_banner_timer = 0.0f;
     char pickup_banner[72]   = {};
 
+    // Interactive World Situations (M1.10: 8-Bit Gift, Low-Crumb CRT TV, Hallucination Plant, Elf DJ Disco Ball!)
+    f32              fx_8bit_timer      = 0.0f;  // Situation #1: "8-BIT MODE ACTIVATED!"
+    f32              fx_crt_test_timer  = 0.0f;  // Situation #2: F6 preview (auto-active when crumb_meter <= 25%)
+    f32              fx_halluc_timer    = 0.0f;  // Situation #3: "HALLUCINATION MODE!"
+    f32              fx_disco_timer     = 0.0f;  // Situation #4: Elf DJ Booth -> Lowering 3D Mirror Disco Ball!
+    f32              disco_drop_t       = 0.0f;  // Smooth [0..1] mechanical winch lowering/retracting
+    Vec3             disco_anchor_pos   = {0.0f, 14.5f, 0.0f};
+    Vec3             disco_ball_pos     = {0.0f, 14.5f, 0.0f};
+    bool             low_crumb_tv_alert = false;
+    std::vector<f32> special_cooldown;
+
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
 
@@ -104,6 +115,8 @@ struct GameWorld {
     void load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules = PickupRuleMode::All7Standard);
     void step(const UnifiedInput& in, const Config& cfg);
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
+    void toggle_special_fx(u32 slot_1_to_4);  // F5=8-Bit, F6=CRT TV, F7=Hallucination, F8=Disco Ball!
+    f32  current_crt_intensity() const;
 
     u32         allies_count() const;
     u32         secrets_found_count() const;

@@ -187,34 +187,27 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.9 (10 Distinct C64 Demoscene Mega-Maps, 30 Secret Areas, PartyMatch Config & Dashboard)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.10 (Interactive World Situations, 10 C64 Mega-Maps, PartyMatch & Dashboard)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.9 (All 10 Distinct Mega-Maps + Commodore 64 Demoscene FX + PartyMatch Config!):**
-          * **All 10 Distinct 5–10 Minute Procedural Mega-Maps (\`[\` / \`]\` or \`Esc\` Config Menu to jump to any level!):**
-            * \`L1 Peppermint Outpost\` (6-district 220m village + Polar Aurora & C64 fairy chasers)
-            * \`L2 The Frozen Nest\` (Glacial amphitheater + Amiga Copper Bars & RGB ice caustics)
-            * \`L3 Moonlit Frost Canyons (6DoF)\` (Enclosed 420m gorge with visible canyon walls/ribs + 22° Lunar Halo)
-            * \`L4 Gingerbread Candy Factory\` (Peppermint gears + 3D Metaball fountain + Rotozoom floor!)
-            * \`L5 Plasma Aurora Tunnel (6DoF)\` (Enclosed Descent crystal tunnels + Full-Sky C64 Sine-Wave Plasma!)
-            * \`L6 Clockwork Toy Carousel (Madness!)\` (ABC block skyscrapers + 12-Way Spinning C64 Kaleidoscope Sky & Rainbow Checkers!)
-            * \`L7 Polar Bear Glacier Palace\` (Mirrored colonnade & waterfalls + C64 Moiré Rings & Kefrens Bars!)
-            * \`L8 Comet Starlight Trench (6DoF)\` (Enclosed stratosphere trench + hanging stalactites + Amiga Hyperspace Warp Stars!)
-            * \`L9 Neon Gift Vault\` (12m bow-topped Present Skyscrapers + C64 Neon Laser Beams & Color-Cycle Floor!)
-            * \`L10 Santa's Grand Workshop\` (Circular dome boss arena + Golden Sleigh rafters + Bursting HDR Fireworks!)
-          * **30 Hidden Secret Areas (3 per map!)** + **100% Visible Physical 6DoF Boundaries** + **Proximity Top-20 Light / Top-24 RT Selector** keeping giant 240m maps locked at 120+ FPS!
-          * **PartyMatch Setup Submenu (\`Esc\` → \`4. PartyMatch Setup\`):** Configure 16-player \`Timed Joy-Tag\` / \`Last Serious Cookie\`, Arena \`L1–L10\`, Max Players, Timer, Pickup Rules (\`All 7 / Classic / Party Chaos 2× Jars\`), Slow-Net Profile & UDP Port — plus **Demoscene C64 FX Intensity** (\`Subtle / Classic C64 / Full Psychedelic!\`)!
+          **What's New in M1.10 (Interactive World Situations + All 10 C64 Demoscene Mega-Maps!):**
+          * **4 Interactive Duke-Nukem × C64 World Situations** (placed visibly in every level \`L1–L10\`, or instant-toggle/stack anytime with \`F5–F8\`!):
+            1. **Retro 8-Bit Mystery Gift (\`F5\`)** → Banner **"8-BIT MODE ACTIVATED!"** — snaps the entire 3D world to a chunky 320×180 grid with 4×4 Bayer dithering & authentic 16-color C64 hardware palette quantization!
+            2. **Low Crumb Energy (\`≤ 25%\` Crumbs, or \`F6\` preview)** → **Old-School CRT Television** — curved glass bezel corners, scanlines, RGB phosphor grille, VHS chroma bleed & rolling rabbit-ear antenna static snow (heals back to crisp HDR with a Warm Milk Mug!).
+            3. **Glowing Rainbow Sugar-Rush Plant (\`F7\`)** → **"HALLUCINATION MODE!"** — smooth liquid sine-wave screen ripple, continuous 360° RGB hue rotation & swirling prism aberration!
+            4. **North Pole Elf DJ Booth (\`F8\`)** → **"ELF DJ PARTY! DISCO BALL DEPLOYED!"** — physically lowers a spinning faceted **3D Chrome Mirror Disco Ball** on a ceiling cable, projects dozens of sweeping colored disco dots across all nearby houses/snow/walls, pulsing disco spotlights & makes characters dance at 124 BPM! *(8-Bit Disco Music + all 10 level songs coming next in Milestone 3!)*
+          * **All 10 Distinct 5–10 Minute Procedural Mega-Maps (\`L1–L10\`)** + **30 Hidden Secret Areas** + **100% Visible Physical 6DoF Boundaries** + **PartyMatch Setup Menu** (\`Esc → 4. PartyMatch Setup\`) + **Demoscene C64 FX Intensity**!
 
-          **Controls:** \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
+          **Controls:** \`F5–F8\` Trigger/Stack 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.8 Dashboard, Config & PBR (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.10 Interactive FX & 10 Mega-Maps (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.8 Dashboard, Config & PBR (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.10 Interactive FX & 10 Mega-Maps (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           fi

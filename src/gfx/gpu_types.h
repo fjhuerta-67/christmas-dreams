@@ -35,18 +35,20 @@ static_assert(sizeof(UiVertex) == 32, "UiVertex must be 32 bytes");
 constexpr u32 kMaxGpuLights = 48;
 constexpr u32 kMaxGpuSdfBoxes = 64;
 
-// Universal 16-byte-aligned Scene Uniform Block (3,760 bytes — fits Metal 4 KB setBytes AND Vulkan UBO!).
+// Universal 16-byte-aligned Scene Uniform Block (3,792 bytes — fits Metal 4 KB setBytes AND Vulkan UBO!).
 struct SceneUniforms {
     Mat4 view_proj;
     Mat4 inv_view_proj;
     Vec4 cam_pos_time;                   // xyz = cam_pos, w = sim_time
     u32  flags_pad[4];                   // x: bit0=6dof, bits1..2=out_mode, bits3..15=peak10, bit16=flares, bit17=rt
-    u32  counts[4];                      // x = light_count, y = sdf_box_count
+    u32  counts[4];                      // x = light_count, y = sdf_box_count, z = dyn_light_start, w = lvl|demo_fx
     Vec4 light_pos_rad[kMaxGpuLights];   // xyz = world pos, w = radius/halo scale
     Vec4 light_col_int[kMaxGpuLights];   // rgb = linear color, w = HDR intensity
     Vec4 sdf_center_mat[kMaxGpuSdfBoxes]; // xyz = center, w = material_id
     Vec4 sdf_halfext_pad[kMaxGpuSdfBoxes];// xyz = half extents, w = unused
+    Vec4 fx_weights;                     // x = 8-bit mode [0..1], y = old CRT TV [0..1], z = hallucination [0..1], w = disco [0..1]
+    Vec4 disco_pos_phase;                // xyz = lowering 3D Mirror Disco Ball world pos, w = spin/beat phase
 };
-static_assert(sizeof(SceneUniforms) == 3760, "SceneUniforms must be 3760 bytes (<= 4096)");
+static_assert(sizeof(SceneUniforms) == 3792, "SceneUniforms must be 3792 bytes (<= 4096)");
 
 }  // namespace cd

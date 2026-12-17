@@ -132,6 +132,10 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F2)     g_w32.input->req_mode_6dof       = true;
                 if (wp == VK_OEM_4)  g_w32.input->req_level_step      = -1;  // '[' Prev Level
                 if (wp == VK_OEM_6)  g_w32.input->req_level_step      =  1;  // ']' Next Level
+                if (wp == VK_F5)     g_w32.input->req_fx_toggle       =  1;  // F5 -> 8-Bit Mode!
+                if (wp == VK_F6)     g_w32.input->req_fx_toggle       =  2;  // F6 -> Old CRT TV Mode!
+                if (wp == VK_F7)     g_w32.input->req_fx_toggle       =  3;  // F7 -> Hallucination Mode!
+                if (wp == VK_F8)     g_w32.input->req_fx_toggle       =  4;  // F8 -> Lower 3D Disco Ball!
                 if (wp == 'N')       g_w32.input->req_new_seed        = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -248,6 +252,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_fps    = false;
     input.req_mode_6dof   = false;
     input.req_level_step  = 0;
+    input.req_fx_toggle   = 0;
     input.req_new_seed    = false;
     input.req_quit        = false;
 

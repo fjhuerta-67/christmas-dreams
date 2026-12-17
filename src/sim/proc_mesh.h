@@ -95,6 +95,29 @@ enum class PickupKind : u8 {
     UltimateTreatJar   = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
 };
 
+// Interactive Duke-Nukem x C64 Demoscene World Situations!
+enum class SpecialPropKind : u8 {
+    Retro8BitGift      = 0,  // Touch -> "8-BIT MODE ACTIVATED!" (C64 16-color pixelation)
+    HallucinationPlant = 1,  // Touch -> "HALLUCINATION MODE!" (liquid wave + 360 hue rotation)
+    ElfDjBooth         = 2,  // Reach -> Lowers 3D Mirror Disco Ball + sweeping disco lights!
+};
+
+void sculpt_special_prop(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    SpecialPropKind kind,
+    const Vec3& base_pos,
+    f32 sim_time,
+    bool active_fx);
+
+void sculpt_disco_ball(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& anchor_top,
+    const Vec3& ball_pos,
+    f32 spin_rad,
+    f32 beat_pulse);
+
 void sculpt_pickup(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,

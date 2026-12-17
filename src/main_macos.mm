@@ -126,6 +126,9 @@ int main() {
             }
 
             if (!ui_state.menu_open) {
+                if (pin.req_fx_toggle != 0u) {
+                    world.toggle_special_fx(pin.req_fx_toggle);
+                }
                 if (pin.req_level_step != 0) {
                     int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
                     load_current_level(static_cast<u32>(lv));

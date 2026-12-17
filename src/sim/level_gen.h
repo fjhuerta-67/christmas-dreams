@@ -43,25 +43,33 @@ struct SecretZone {
     char label[40] = {};
 };
 
+struct SpecialPropSpawn {
+    SpecialPropKind kind = SpecialPropKind::Retro8BitGift;
+    Vec3            pos;
+    f32             trigger_radius = 2.6f;
+    f32             disco_anchor_y = 14.0f;  // Ceiling/sky height for lowering 3D Mirror Disco Ball!
+};
+
 struct LevelData {
-    u32                      level_index    = 1;  // 1..10 distinct ChristmasLand worlds!
-    LevelMode                mode           = LevelMode::OnFootFPS;
-    u64                      seed           = 1225ULL;
-    u32                      level_checksum = 0;
-    Vec3                     spawn_pos      = {0.0f, 1.5f, 0.0f};
-    Quat                     spawn_rot      = Quat::identity();
-    std::vector<Aabb>        colliders;
-    std::vector<SdfOccluder> sdf_boxes;
-    std::vector<LevelLight>  lights;
-    std::vector<PbrVertex>   vertices;
-    std::vector<u32>         indices;
-    std::vector<TargetSpawn> targets;
-    std::vector<PickupSpawn> pickups;
-    std::vector<SecretZone>  secrets;
-    Vec3                     map_piece_pos  = {0.0f, 0.0f, 0.0f};
-    bool                     has_map_piece  = false;
-    Vec3                     exit_pos       = {0.0f, 0.0f, 0.0f};
-    bool                     has_exit       = false;
+    u32                           level_index    = 1;  // 1..10 distinct ChristmasLand worlds!
+    LevelMode                     mode           = LevelMode::OnFootFPS;
+    u64                           seed           = 1225ULL;
+    u32                           level_checksum = 0;
+    Vec3                          spawn_pos      = {0.0f, 1.5f, 0.0f};
+    Quat                          spawn_rot      = Quat::identity();
+    std::vector<Aabb>             colliders;
+    std::vector<SdfOccluder>      sdf_boxes;
+    std::vector<LevelLight>       lights;
+    std::vector<PbrVertex>        vertices;
+    std::vector<u32>              indices;
+    std::vector<TargetSpawn>      targets;
+    std::vector<PickupSpawn>      pickups;
+    std::vector<SecretZone>       secrets;
+    std::vector<SpecialPropSpawn> special_props;
+    Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
+    bool                          has_map_piece  = false;
+    Vec3                          exit_pos       = {0.0f, 0.0f, 0.0f};
+    bool                          has_exit       = false;
 };
 
 // Generates any of the 10 distinct 5-10 minute procedural ChristmasLand mega-maps (L1-L10)

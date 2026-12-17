@@ -308,6 +308,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(a.level_checksum == b.level_checksum);
         CHECK(a.level_index == lv);
         CHECK(a.secrets.size() == 3u);
+        CHECK(a.special_props.size() == 3u);
         CHECK(a.targets.size() >= 20u);
         CHECK(a.vertices.size() > 2000u);
         prev_checksums[lv - 1u] = a.level_checksum;
@@ -315,6 +316,33 @@ void test_dashboard_config_menu_and_treat_jar() {
             CHECK(prev_checksums[p] != a.level_checksum);  // Every single level L1-L10 is distinct!
         }
     }
+
+    // 5. Verify all 4 Interactive World Situations (8-Bit Gift, Low-Crumb CRT TV, Hallucination Plant & Lowering 3D Disco Ball!)
+    GameWorld fxw{};
+    fxw.load_level_index(1u, 20261225ULL);
+    CHECK(fxw.level.special_props.size() == 3u);
+    // Touch #1: Retro 8-Bit Gift -> "8-BIT MODE ACTIVATED!"
+    fxw.fps.pos = fxw.level.special_props[0].pos + Vec3{0.0f, 1.0f, 0.0f};
+    fxw.step(idle, cfg);
+    CHECK(fxw.fx_8bit_timer > 19.0f);
+    // Touch #3: Rainbow Hallucination Plant -> "HALLUCINATION MODE!"
+    fxw.fps.pos = fxw.level.special_props[1].pos + Vec3{0.0f, 1.0f, 0.0f};
+    fxw.step(idle, cfg);
+    CHECK(fxw.fx_halluc_timer > 19.0f);
+    // Touch #4: Elf DJ Booth -> Lowers 3D Mirror Disco Ball smoothly!
+    fxw.fps.pos = fxw.level.special_props[2].pos + Vec3{0.0f, 1.0f, 0.0f};
+    f32 top_y = fxw.disco_anchor_pos.y;
+    for (int i = 0; i < 60; ++i) fxw.step(idle, cfg);
+    CHECK(fxw.fx_disco_timer > 22.0f);
+    CHECK(fxw.disco_drop_t > 0.5f);
+    CHECK(fxw.disco_ball_pos.y < top_y - 3.5f);
+    // Situation #2: Low Crumb Energy (<= 25%) automatically enables Old-School CRT Television!
+    fxw.crumb_meter = 18.0f;
+    fxw.step(idle, cfg);
+    CHECK(fxw.current_crt_intensity() > 0.5f);
+    SceneUniforms fxu{};
+    fxw.fill_scene_uniforms(cfg, fxw.curr_cam_pos, fxw.curr_cam_rot, 16.0f / 9.0f, false, 2, fxu);
+    CHECK(fxu.fx_weights.x > 0.9f && fxu.fx_weights.y > 0.5f && fxu.fx_weights.z > 0.9f && fxu.fx_weights.w > 0.5f);
 }
 
 }  // namespace

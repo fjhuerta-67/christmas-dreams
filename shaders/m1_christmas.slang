@@ -13,11 +13,13 @@ struct SceneUniforms {
     column_major float4x4 inv_view_proj;
     float4 cam_pos_time;          // xyz = cam_pos, w = sim_time
     uint4  flags_pad;             // x: b0=6dof, b1..2=out_mode, b3..15=peak10, b16=flares, b17=rt, b18=vk_uv
-    uint4  counts;                // x = light_count (<=24), y = rt_box_count (<=24), z = dyn_light_start
+    uint4  counts;                // x = light_count (<=24), y = rt_box_count (<=24), z = dyn_light_start, w = lvl|fx
     float4 light_pos_rad[48];     // xyz = pos, w = radius
     float4 light_col_int[48];     // rgb = color, w = HDR intensity
     float4 sdf_center_mat[64];    // xyz = center, w = mat_id
     float4 sdf_halfext_pad[64];   // xyz = half extents
+    float4 fx_weights;            // x = 8-bit [0..1], y = CRT TV [0..1], z = hallucination [0..1], w = disco [0..1]
+    float4 disco_pos_phase;       // xyz = live 3D Mirror Disco Ball world pos, w = spin phase
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SceneUniforms> u : register(b0);
@@ -251,6 +253,26 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
     }
 }
 
+// Ultra-compact sky gradient for PBR reflections & fog (prevents inlining 10-level skybox into pbr_fs -> saves ~50 KB SPIR-V!)
+float3 eval_sky_fast(float3 rd, bool is_6dof, float sim_time) {
+    float3 d = normalize(rd);
+    float y = d.y;
+    if (is_6dof) {
+        float3 sky = (y >= 0.0) ? lerp(float3(0.16, 0.31, 0.52), float3(0.032, 0.09, 0.225), pow(saturate(y), 0.55))
+                                : lerp(float3(0.16, 0.31, 0.52), float3(0.08, 0.165, 0.31), saturate(-y * 2.2));
+        float3 moon_dir = normalize(float3(0.28, 0.62, -0.73));
+        float ang = acos(clamp(dot(d, moon_dir), -1.0, 1.0));
+        return sky + float3(0.55, 0.80, 1.08) * (exp(-ang * 10.5) * 0.85 + exp(-ang * 2.8) * 0.16);
+    }
+    float3 sky = (y >= 0.0) ? lerp(float3(0.055, 0.24, 0.45), float3(0.012, 0.042, 0.145), pow(saturate(y), 0.52))
+                            : lerp(float3(0.055, 0.24, 0.45), float3(0.030, 0.085, 0.170), saturate(-y * 3.0));
+    if (y > 0.01) {
+        float wave = 0.5 + 0.5 * sin(d.x * 5.0 + d.z * 3.0 + sim_time * 0.5);
+        sky += float3(0.06, 0.65, 0.82) * wave * smoothstep(0.05, 0.35, y) * smoothstep(0.9, 0.3, y) * 0.55;
+    }
+    return sky;
+}
+
 // ==================== PASS 1A: PROCEDURAL SKYBOX ====================
 
 struct SkyVsOut {
@@ -333,7 +355,7 @@ float3 trace_reflection_fast(float3 ro, float3 rd, bool is_6dof, float sim_time)
             hit_mat = uint(u.sdf_center_mat[i].w + 0.5);
         }
     }
-    float3 sky = eval_sky(rd, is_6dof, sim_time, true);
+    float3 sky = eval_sky_fast(rd, is_6dof, sim_time);
     if (hit_mat == 255u) {
         return sky;
     }
@@ -621,7 +643,7 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     // 7. Smooth Flicker-Free Physical Fresnel + Analytic RT Mirror Reflections (Ice, Brass & Candy Canes!)
     float3 R_smooth = reflect(-V, N_geom);
     float3 R = reflect(-V, N);
-    float3 sky_refl = eval_sky(R, is_6dof, sim_time, true);
+    float3 sky_refl = eval_sky_fast(R, is_6dof, sim_time);
     float3 env_refl = sky_refl;
     bool is_mirror_mat = (mat == 4u || mat == 5u || mat == 2u);
     if (rt_on && quality >= 2u && is_mirror_mat && dist < 44.0) {
@@ -680,12 +702,32 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         }
     }
 
+    // 8B. Live 3D Mirror Disco Ball Light-Dot Projection across all nearby ChristmasLand surfaces!
+    float disco_w = u.fx_weights.w;
+    if (disco_w > 0.01 && i.emissive < 0.5) {
+        float3 from_ball = P - u.disco_pos_phase.xyz;
+        float d_ball = length(from_ball);
+        if (d_ball > 0.4 && d_ball < 60.0) {
+            float3 bd = from_ball / d_ball;
+            float az_d = atan2(bd.z, bd.x) + u.disco_pos_phase.w;
+            float el_d = asin(clamp(bd.y, -1.0, 1.0));
+            float2 dgrid = float2(az_d * 10.0, el_d * 9.0);
+            float2 dcell = floor(dgrid);
+            float2 df    = frac(dgrid) - 0.5;
+            float spot = smoothstep(0.28, 0.07, length(df));
+            float3 dcol = c64_palette((dcell.x * 0.13 + dcell.y * 0.21) + sim_time * 0.35);
+            float att = smoothstep(60.0, 6.0, d_ball) * disco_w;
+            float beat = 0.65 + 0.35 * sin(sim_time * 12.98);  // 124 BPM club pulse!
+            demo_glow += dcol * (spot * 2.1 * beat + 0.12 * beat) * att;
+        }
+    }
+
     float3 color = Lo + refl_col + sparkle + vol_halo + demo_glow + (i.color * i.emissive);
 
     // Crisp arctic atmospheric perspective.
     float fog_density = is_6dof ? 0.0022 : 0.0042;
     float fog_t = 1.0 - exp(-dist * fog_density);
-    float3 fog_col = eval_sky(ray_dir, is_6dof, sim_time, true);
+    float3 fog_col = eval_sky_fast(ray_dir, is_6dof, sim_time);
     color = lerp(color, fog_col, saturate(fog_t * 0.45));
 
     return float4(max(color, 0.0), 1.0);
@@ -757,6 +799,54 @@ float3 linear_to_srgb(float3 c) {
     return select(c <= float3(0.0031308, 0.0031308, 0.0031308), lo, hi);
 }
 
+float3 rotate_hue(float3 c, float angle) {
+    float3 k = float3(0.57735027, 0.57735027, 0.57735027);
+    float ca = cos(angle);
+    float sa = sin(angle);
+    return c * ca + cross(k, c) * sa + k * dot(k, c) * (1.0 - ca);
+}
+
+static const float3 kC64Pal[16] = {
+    float3(0.00, 0.00, 0.00),  // 0  Black
+    float3(1.00, 1.00, 1.00),  // 1  White
+    float3(0.58, 0.18, 0.16),  // 2  Red
+    float3(0.42, 0.86, 0.90),  // 3  Cyan
+    float3(0.62, 0.24, 0.68),  // 4  Violet
+    float3(0.28, 0.72, 0.30),  // 5  Green
+    float3(0.18, 0.18, 0.66),  // 6  Blue
+    float3(0.95, 0.92, 0.38),  // 7  Yellow
+    float3(0.70, 0.42, 0.16),  // 8  Orange
+    float3(0.38, 0.25, 0.06),  // 9  Brown
+    float3(0.86, 0.44, 0.42),  // 10 Light Red
+    float3(0.32, 0.32, 0.32),  // 11 Dark Grey
+    float3(0.54, 0.54, 0.54),  // 12 Mid Grey
+    float3(0.62, 0.96, 0.58),  // 13 Light Green
+    float3(0.46, 0.46, 0.96),  // 14 Light Blue
+    float3(0.76, 0.76, 0.76)   // 15 Light Grey
+};
+
+// Authentic 16-Color Commodore 64 Hardware Palette + 4x4 Bayer Ordered Dither for "8-BIT MODE ACTIVATED!"
+float3 quantize_c64_8bit(float3 srgb, float2 pixel_coord) {
+    int bx = int(fmod(abs(pixel_coord.x), 4.0));
+    int by = int(fmod(abs(pixel_coord.y), 4.0));
+    // Compact 4x4 Bayer threshold in [-0.5 .. +0.5]
+    int bidx = (by & 3) * 4 + (bx & 3);
+    float bayer = (float(((bidx & 1) << 3) | ((bidx & 4) << 1) | ((bidx & 2) >> 1) | ((bidx & 8) >> 2)) / 16.0) - 0.5;
+    float3 target = saturate(srgb + float3(bayer, bayer, bayer) * 0.11);
+
+    float3 best_c = kC64Pal[0];
+    float best_d = 999.0;
+    for (int j = 0; j < 16; ++j) {
+        float3 diff = target - kC64Pal[j];
+        float d2 = dot(diff * float3(1.15, 1.35, 0.95), diff);
+        if (d2 < best_d) {
+            best_d = d2;
+            best_c = kC64Pal[j];
+        }
+    }
+    return best_c;
+}
+
 [shader("fragment")]
 float4 post_fs(PostVsOut i) : SV_Target0 {
     bool is_6dof     = (u.flags_pad.x & 1u) != 0u;
@@ -764,26 +854,81 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     float peak_nits  = float((u.flags_pad.x >> 3u) & 0x1FFFu) * 10.0;
     bool flares_on   = (u.flags_pad.x & (1u << 16u)) != 0u;
     uint quality     = (u.flags_pad.x >> 19u) & 3u;
+    float sim_time   = u.cam_pos_time.w;
+
+    float fx_8bit = saturate(u.fx_weights.x);
+    float fx_crt  = saturate(u.fx_weights.y);
+    float fx_trip = saturate(u.fx_weights.z);
 
     float2 uv = i.uv;
-    float3 hdr = hdr_scene.Sample(linear_samp, uv).rgb;
+    float crt_bezel = 1.0;
+
+    // Situation #2 (Low Crumbs <= 25%): Old-School CRT Television Glass Curvature & Rolling Antenna Sync!
+    if (fx_crt > 0.01) {
+        float2 dc = uv - float2(0.5, 0.5);
+        float r2 = dot(dc, dc);
+        uv = float2(0.5, 0.5) + dc * (1.0 + r2 * 0.34 * fx_crt);
+        float sync_bar = exp(-abs(frac(uv.y - sim_time * 0.38) - 0.5) * 42.0);
+        float line_jit = (hash31(float3(floor(uv.y * 180.0), floor(sim_time * 24.0), 2.1)) - 0.5) * 0.014 * fx_crt * (0.25 + 1.8 * sync_bar);
+        uv.x += line_jit;
+        float2 edge = smoothstep(float2(0.0, 0.0), float2(0.035, 0.045), uv) * smoothstep(float2(0.0, 0.0), float2(0.035, 0.045), float2(1.0, 1.0) - uv);
+        crt_bezel = lerp(1.0, edge.x * edge.y, fx_crt);
+    }
+
+    // Situation #3 (Rainbow Sugar-Rush Plant): Liquid Wavy Screen Warp + Breathing Ripple!
+    if (fx_trip > 0.01) {
+        float2 dc = uv - float2(0.5, 0.5);
+        // Slightly calmer right around the center crosshair so aiming stays super fun!
+        float center_calm = lerp(0.40, 1.0, smoothstep(0.04, 0.28, length(dc)));
+        float amp = 0.022 * fx_trip * center_calm;
+        float breathe = 1.0 + sin(sim_time * 2.6) * 0.035 * fx_trip;
+        uv = float2(0.5, 0.5) + dc * breathe;
+        uv.x += sin(uv.y * 11.0 + sim_time * 3.8) * amp;
+        uv.y += cos(uv.x *  9.0 - sim_time * 3.1) * amp;
+    }
+
+    // Situation #1 (Retro Mystery Gift): 320x180 Chunky 8-Bit Pixel Grid Snap!
+    float2 sample_uv = saturate(uv);
+    float2 px_coord  = i.clip_pos.xy;
+    if (fx_8bit > 0.01) {
+        float2 retro_res = float2(320.0, 180.0);
+        float2 snapped = (floor(sample_uv * retro_res) + 0.5) / retro_res;
+        sample_uv = lerp(sample_uv, snapped, step(0.1, fx_8bit));
+        px_coord  = floor(sample_uv * retro_res);
+    }
+
+    float3 hdr = hdr_scene.Sample(linear_samp, sample_uv).rgb;
+
+    // Hallucination Prism Chromatic Aberration OR Old-TV RF/VHS Chroma Bleed!
+    if (fx_trip > 0.01) {
+        float ca = sim_time * 2.1;
+        float2 coff = float2(cos(ca), sin(ca)) * (0.0085 * fx_trip);
+        hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + coff)).r;
+        hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - coff)).b;
+    } else if (fx_crt > 0.01) {
+        float2 vhs_off = float2(0.0045 * fx_crt, 0.0);
+        hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + vhs_off)).r;
+        hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - vhs_off)).b;
+    }
 
     // 1. Quality-Scaled HDR Bloom (4-tap on Low, Dual-Ring 8-tap on Med/High, boosted Cinema Bloom on Ultra!)
     float3 bloom = float3(0.0, 0.0, 0.0);
-    const float2 dirs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
-    const float2 diag[4] = { float2(0.707, 0.707), float2(-0.707, 0.707), float2(0.707, -0.707), float2(-0.707, -0.707) };
-    float thresh = is_6dof ? 1.85 : 1.45;
-    float bloom_mul = (quality >= 3u) ? 1.38 : 1.0;
-    for (int k = 0; k < 4; ++k) {
-        bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + dirs[k] * float2(0.0055, 0.0095))).rgb, thresh) * (0.062 * bloom_mul);
-        if (quality >= 1u) {
-            bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + diag[k] * float2(0.0150, 0.0260))).rgb, thresh + 0.35) * (0.042 * bloom_mul);
+    if (fx_8bit < 0.5) {
+        const float2 dirs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+        const float2 diag[4] = { float2(0.707, 0.707), float2(-0.707, 0.707), float2(0.707, -0.707), float2(-0.707, -0.707) };
+        float thresh = is_6dof ? 1.85 : 1.45;
+        float bloom_mul = (quality >= 3u) ? 1.38 : 1.0;
+        for (int k = 0; k < 4; ++k) {
+            bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + dirs[k] * float2(0.0055, 0.0095))).rgb, thresh) * (0.062 * bloom_mul);
+            if (quality >= 1u) {
+                bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + diag[k] * float2(0.0150, 0.0260))).rgb, thresh + 0.35) * (0.042 * bloom_mul);
+            }
         }
     }
 
     // 2. Tasteful Anamorphic Cinema Lens Flares (High & Ultra!)
     float3 flare = float3(0.0, 0.0, 0.0);
-    if (flares_on && quality >= 2u) {
+    if (flares_on && quality >= 2u && fx_8bit < 0.5) {
         float3 streak_tint = is_6dof ? float3(0.48, 0.82, 1.15) : float3(1.12, 0.80, 0.40);
         float flare_thresh = is_6dof ? 3.4 : 2.6;
         float flare_mul = (quality >= 3u) ? 1.45 : 1.0;
@@ -791,17 +936,58 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
             float fs = float(s);
             float dx = fs * 0.025;
             float w  = exp(-fs * 0.58) * (is_6dof ? 0.032 : 0.042) * flare_mul;
-            float3 sl = extract_bright(hdr_scene.Sample(linear_samp, saturate(uv - float2(dx, 0.0))).rgb, flare_thresh);
-            float3 sr = extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + float2(dx, 0.0))).rgb, flare_thresh);
+            float3 sl = extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv - float2(dx, 0.0))).rgb, flare_thresh);
+            float3 sr = extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(dx, 0.0))).rgb, flare_thresh);
             flare += (sl + sr) * w * streak_tint;
         }
     }
 
     float3 final_hdr = hdr + bloom + flare;
-    float2 centered = uv - float2(0.5, 0.5);
+    float2 centered = sample_uv - float2(0.5, 0.5);
     final_hdr *= (1.0 - dot(centered, centered) * 0.24);
 
-    float dither = (hash31(float3(i.clip_pos.xy, u.cam_pos_time.w * 60.0)) - 0.5) / 255.0;
+    // Situation #3 Color Trip: Continuous 360-degree RGB Hue Rotation + Psychedelic Saturation Boost!
+    if (fx_trip > 0.01) {
+        float hue_ang = sim_time * 2.1 + sample_uv.y * 1.6 + sin(sample_uv.x * 4.0 + sim_time) * 0.6;
+        float3 rot_c = max(rotate_hue(final_hdr, hue_ang), 0.0);
+        float lum = dot(rot_c, float3(0.299, 0.587, 0.114));
+        rot_c = max(lerp(float3(lum, lum, lum), rot_c, 1.55), 0.0);
+        final_hdr = lerp(final_hdr, rot_c, fx_trip);
+    }
+
+    // Situation #2 Color Look: Old-School CRT Scanlines, Phosphor Shadow-Mask & Rabbit-Ear Antenna Static Snow!
+    if (fx_crt > 0.01) {
+        float scan = 0.72 + 0.28 * sin(uv.y * 740.0);
+        float mask_phase = frac(i.clip_pos.x / 3.0);
+        float3 grille = float3(
+            0.88 + 0.20 * step(mask_phase, 0.33),
+            0.88 + 0.20 * (step(0.33, mask_phase) * step(mask_phase, 0.66)),
+            0.88 + 0.20 * step(0.66, mask_phase)
+        );
+        float lum = dot(final_hdr, float3(0.299, 0.587, 0.114));
+        float3 tv_col = lerp(final_hdr, float3(lum * 0.96, lum * 1.02, lum * 0.94), 0.52 * fx_crt);
+        tv_col *= lerp(float3(1.0, 1.0, 1.0), grille * scan, fx_crt);
+        // Snowy static + rolling bright analog RF reception bar!
+        float snow = hash31(float3(floor(uv * float2(320.0, 220.0)), floor(sim_time * 30.0)));
+        float bar  = exp(-abs(frac(uv.y - sim_time * 0.38) - 0.5) * 32.0);
+        tv_col += float3(snow, snow, snow) * (0.14 + 0.32 * bar) * fx_crt;
+        final_hdr = tv_col * crt_bezel;
+    }
+
+    // Situation #1 Color Look: Crisp 16-Color C64 8-Bit Palette Quantization (consistent across HDR10 / EDR / sRGB!)
+    if (fx_8bit > 0.01) {
+        float3 mapped_srgb = linear_to_srgb(saturate(agx_tonemap(final_hdr * 1.08)));
+        float3 c64_srgb    = quantize_c64_8bit(mapped_srgb, px_coord);
+        float3 c64_lin     = pow(max(c64_srgb, 1e-6), 2.2) * 1.15;
+        if (output_mode == 1u) {
+            return float4(linear_to_pq(rec709_to_rec2020(c64_lin) * (240.0 / 10000.0)), 1.0);
+        } else if (output_mode == 2u || output_mode == 0u) {
+            return float4(c64_lin, 1.0);
+        }
+        return float4(c64_srgb, 1.0);
+    }
+
+    float dither = (hash31(float3(i.clip_pos.xy, sim_time * 60.0)) - 0.5) / 255.0;
 
     if (output_mode == 1u) {
         float3 rec2020 = rec709_to_rec2020(max(final_hdr, 0.0));
