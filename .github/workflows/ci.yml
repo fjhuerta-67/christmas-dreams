@@ -84,7 +84,7 @@ jobs:
 
   macos-m0-build:
     name: macOS Apple Silicon M0 Build (Native Metal + EDR/HDR + Slang + <=150 KB Gate)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
