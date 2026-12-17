@@ -1139,6 +1139,78 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     out.spawn_rot = Quat::identity();
 }
 
+// Demoscene Turbo #4: .kkrieger-Style Multi-Threaded Baked Vertex Contact AO (0.00 ms GPU runtime!).
+// Casts rich cool-arctic Pixar contact shadows where houses, walls, presents & trees meet snow & maze corners!
+void bake_vertex_contact_ao(LevelData& out) {
+    const std::size_t vcount = out.vertices.size();
+    const std::size_t bcount = out.colliders.size();
+    if (vcount == 0 || bcount == 0) return;
+
+    const bool is_fps = (out.mode == LevelMode::OnFootFPS);
+    constexpr f32 kAoRadius = 1.95f;
+    constexpr f32 kAoRadSq  = kAoRadius * kAoRadius;
+    constexpr u32 kTasks    = 8u;
+
+    parallel_for(kTasks, [&](u32 t) {
+        std::size_t i0 = (vcount * t) / kTasks;
+        std::size_t i1 = (vcount * (t + 1u)) / kTasks;
+        for (std::size_t i = i0; i < i1; ++i) {
+            PbrVertex& v = out.vertices[i];
+            if (v.emissive > 0.25f) continue;  // Never dim glowing lights, windows or neon!
+
+            Vec3 P{v.px, v.py, v.pz};
+            Vec3 N{v.nx, v.ny, v.nz};
+            Vec3 Q = P + N * 0.24f;
+            f32 occ = 0.0f;
+
+            // Ground-contact skirt AO on vertical static walls/houses/presents meeting the snow floor!
+            if (is_fps && std::fabs(N.y) < 0.55f && P.y >= -0.05f && P.y < 1.10f) {
+                f32 ht = clamp_val(P.y / 1.10f, 0.0f, 1.0f);
+                occ += (1.0f - ht) * (1.0f - ht) * 0.28f;
+            }
+
+            // Analytic AABB proximity contact AO (floor shadows + interior maze/doorway crease occlusion!)
+            for (std::size_t bi = 0; bi < bcount; ++bi) {
+                const Aabb& b = out.colliders[bi];
+                if (Q.x < b.min.x - kAoRadius || Q.x > b.max.x + kAoRadius ||
+                    Q.y < b.min.y - kAoRadius || Q.y > b.max.y + kAoRadius ||
+                    Q.z < b.min.z - kAoRadius || Q.z > b.max.z + kAoRadius) {
+                    continue;
+                }
+                if (Q.x >= b.min.x && Q.x <= b.max.x &&
+                    Q.y >= b.min.y && Q.y <= b.max.y &&
+                    Q.z >= b.min.z && Q.z <= b.max.z) {
+                    continue;
+                }
+                Vec3 C{
+                    clamp_val(Q.x, b.min.x, b.max.x),
+                    clamp_val(Q.y, b.min.y, b.max.y),
+                    clamp_val(Q.z, b.min.z, b.max.z),
+                };
+                Vec3 dv = C - P;
+                f32 d2 = length_sq(dv);
+                if (d2 < kAoRadSq && d2 > 0.0025f) {
+                    f32 d = std::sqrt(d2);
+                    f32 cos_a = dot(dv, N) / d;
+                    if (cos_a > 0.08f) {
+                        f32 falloff = 1.0f - (d / kAoRadius);
+                        occ += falloff * falloff * cos_a * 0.52f;
+                        if (occ >= 0.50f) { occ = 0.50f; break; }
+                    }
+                }
+            }
+
+            if (occ > 0.001f) {
+                f32 ao = clamp_val(1.0f - min_val(occ, 0.48f), 0.52f, 1.0f);
+                // Cool arctic Pixar shadow tint (stays crisp & joyful, never muddy gray!)
+                v.r *= (ao * 0.94f + 0.02f);
+                v.g *= (ao * 0.98f + 0.02f);
+                v.b *= min_val(ao * 1.05f + 0.03f, 1.0f);
+            }
+        }
+    });
+}
+
 }  // namespace
 
 void generate_level_by_index(u32 level_1_to_10, u64 seed, LevelData& out, PickupRuleMode pickup_rules) {
@@ -1157,6 +1229,7 @@ void generate_level_by_index(u32 level_1_to_10, u64 seed, LevelData& out, Pickup
         generate_themed_fps_megamap(lvl, rng, out);
     }
     apply_pickup_rules(out, pickup_rules);
+    bake_vertex_contact_ao(out);
 
     // Cross-platform deterministic checksum over colliders + targets (exact M2 UDP sync guarantee!).
     Hasher32 h{};

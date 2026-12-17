@@ -22,9 +22,12 @@ int main() {
     }
 
     PlatformWindow win{};
-    if (!platform_create_window(win, "Christmas Dreams - M1.8 Dashboard, Config & HDR10 PBR", cfg.window_width, cfg.window_height)) {
+    if (!platform_create_window(win, "Christmas Dreams - M1.13 Demoscene Turbo & Fullscreen", cfg.window_width, cfg.window_height)) {
         MessageBoxA(nullptr, "Failed to create Win32 window.", "Christmas Dreams", MB_OK | MB_ICONERROR);
         return 1;
+    }
+    if (cfg.fullscreen) {
+        platform_set_fullscreen(win, true);
     }
 
     RendererVk renderer{};
@@ -65,6 +68,14 @@ int main() {
     while (!win.should_close) {
         platform_poll_events(win, pin);
         if (pin.req_quit) break;
+        if (pin.req_toggle_fullscreen) {
+            cfg.fullscreen = !win.fullscreen;
+            platform_set_fullscreen(win, cfg.fullscreen);
+            if (!cfg.fullscreen) {
+                platform_resize_window(win, cfg.window_width, cfg.window_height);
+            }
+            save_config("config.ini", cfg);
+        }
 
         f64 now = platform_time_sec();
         f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
@@ -78,7 +89,12 @@ int main() {
         }
         if (mact.quit_game) break;
         if (mact.save_config_now) save_config("config.ini", cfg);
-        if (mact.apply_video_res) platform_resize_window(win, cfg.window_width, cfg.window_height);
+        if (mact.apply_video_res) {
+            platform_set_fullscreen(win, cfg.fullscreen);
+            if (!cfg.fullscreen) {
+                platform_resize_window(win, cfg.window_width, cfg.window_height);
+            }
+        }
         if (mact.resume_game) {
             platform_set_mouse_lock(win, pin, true);
             accum = 0.0;

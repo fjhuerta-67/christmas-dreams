@@ -25,3 +25,4 @@ Thumbs.db
 
 # Local user overrides
 config.local.ini
+__pycache__/

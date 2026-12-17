@@ -104,8 +104,9 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x60: g_input->req_fx_toggle   =  1; break;    // F5 -> 8-Bit Mode!
         case 0x61: g_input->req_fx_toggle   =  2; break;    // F6 -> Old CRT TV Mode!
         case 0x62: g_input->req_fx_toggle   =  3; break;    // F7 -> Hallucination Mode!
-        case 0x64: g_input->req_fx_toggle   =  4; break;    // F8 -> Lower 3D Disco Ball!
-        case 0x2E: g_input->req_toggle_map  = true; break;  // M -> Toggle Doom Automap!
+        case 0x64: g_input->req_fx_toggle         =  4; break;    // F8 -> Lower 3D Disco Ball!
+        case 0x67: g_input->req_toggle_fullscreen = true; break;  // F11 -> Toggle Native Metal Fullscreen!
+        case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
         case 0x2D: g_input->req_new_seed    = true; break;  // N
         case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
         case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
@@ -132,6 +133,11 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
 - (BOOL)wantsUpdateLayer { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)keyDown:(NSEvent*)event {
+    if (!event.isARepeat && (event.modifierFlags & NSEventModifierFlagOption) &&
+        (event.keyCode == 0x24 || event.keyCode == 0x4C)) {
+        if (g_input) g_input->req_toggle_fullscreen = true;
+        return;
+    }
     mac_set_key(event.keyCode, true, event.isARepeat);
 }
 - (void)keyUp:(NSEvent*)event {
@@ -216,14 +222,21 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
     NSWindow* w = notification.object;
     if (g_win && w && w.contentView) {
         NSRect backing = [w.contentView convertRectToBacking:w.contentView.bounds];
-        g_win->width   = static_cast<cd::u32>(backing.size.width > 1 ? backing.size.width : 1);
-        g_win->height  = static_cast<cd::u32>(backing.size.height > 1 ? backing.size.height : 1);
-        g_win->resized = true;
+        g_win->width      = static_cast<cd::u32>(backing.size.width > 1 ? backing.size.width : 1);
+        g_win->height     = static_cast<cd::u32>(backing.size.height > 1 ? backing.size.height : 1);
+        g_win->fullscreen = (([w styleMask] & NSWindowStyleMaskFullScreen) != 0);
+        g_win->resized    = true;
         CAMetalLayer* layer = (CAMetalLayer*)w.contentView.layer;
         if (layer) {
             layer.drawableSize = backing.size;
         }
     }
+}
+- (void)windowDidEnterFullScreen:(NSNotification*)notification {
+    [self windowDidResize:notification];
+}
+- (void)windowDidExitFullScreen:(NSNotification*)notification {
+    [self windowDidResize:notification];
 }
 @end
 
@@ -276,6 +289,7 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
     view.wantsLayer = YES;
     g_nswin.contentView = view;
     g_nswin.acceptsMouseMovedEvents = YES;
+    g_nswin.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     g_nswin.title = [NSString stringWithUTF8String:title ? title : "Christmas Dreams"];
 
     g_wdel = [[CDWindowDelegate alloc] init];
@@ -321,6 +335,10 @@ void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, boo
 
 void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
     if (!g_nswin) return;
+    if (([g_nswin styleMask] & NSWindowStyleMaskFullScreen) != 0) {
+        win.resized = true;  // Stay in native Metal Direct-to-Display Fullscreen; internal 3D target uses cfg res!
+        return;
+    }
     NSScreen* scr = g_nswin.screen ? g_nswin.screen : [NSScreen mainScreen];
     CGFloat scale = scr ? scr.backingScaleFactor : 1.0;
     CGFloat pt_w = static_cast<CGFloat>(width) / scale;
@@ -335,6 +353,16 @@ void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
     win.resized = true;
 }
 
+void platform_set_fullscreen(PlatformWindow& win, bool fullscreen) {
+    if (!g_nswin) return;
+    bool cur_fs = (([g_nswin styleMask] & NSWindowStyleMaskFullScreen) != 0);
+    if (cur_fs != fullscreen) {
+        [g_nswin toggleFullScreen:nil];
+    }
+    win.fullscreen = fullscreen;
+    win.resized    = true;
+}
+
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_win   = &win;
     g_input = &input;
@@ -347,8 +375,9 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_6dof   = false;
     input.req_level_step  = 0;
     input.req_fx_toggle   = 0;
-    input.req_toggle_map  = false;
-    input.req_new_seed    = false;
+    input.req_toggle_map        = false;
+    input.req_toggle_fullscreen = false;
+    input.req_new_seed          = false;
     input.req_quit        = false;
 
     f32 keep_mx = input.menu_ev.mouse_x_01;

@@ -4,6 +4,13 @@
 
 namespace cd {
 
+namespace {
+thread_local bool g_mesh_lod_coarse = false;
+}  // namespace
+
+void mesh_set_lod_coarse(bool coarse) { g_mesh_lod_coarse = coarse; }
+bool mesh_is_lod_coarse() { return g_mesh_lod_coarse; }
+
 void mesh_add_box(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,
@@ -81,6 +88,10 @@ void mesh_add_sphere(
     MaterialId mat,
     f32 emissive,
     f32 rough_hint) {
+    if (g_mesh_lod_coarse) {
+        if (segs_lon > 7) segs_lon = 7;
+        if (segs_lat > 5) segs_lat = 5;
+    }
     u32 base = static_cast<u32>(verts.size());
     f32 m = static_cast<f32>(mat);
     for (int iy = 0; iy <= segs_lat; ++iy) {
@@ -123,6 +134,7 @@ void mesh_add_cylinder(
     MaterialId mat,
     f32 emissive,
     f32 rough_hint) {
+    if (g_mesh_lod_coarse && segs > 6) segs = 6;
     Vec3 axis = p1 - p0;
     f32 h = length(axis);
     if (h < 1e-5f) return;
@@ -197,6 +209,10 @@ void mesh_add_torus_ring(
     const Vec3& c,
     MaterialId mat,
     f32 emissive) {
+    if (g_mesh_lod_coarse) {
+        if (major_segs > 8) major_segs = 8;
+        if (minor_segs > 4) minor_segs = 4;
+    }
     Vec3 axis_n = normalize_or(cross(axis_r, axis_u));
     f32 m = static_cast<f32>(mat);
     u32 base = static_cast<u32>(verts.size());
@@ -245,6 +261,7 @@ void add_toy_eyes(
     Vec3 er = face_center + fwd * 0.02f + right * eye_sep;
     mesh_add_sphere(verts, indices, el, {eye_r, eye_r * y_scale, eye_r}, 8, 6, eye_col, MAT_TOY_ENAMEL, 0.0f, -2.0f);
     mesh_add_sphere(verts, indices, er, {eye_r, eye_r * y_scale, eye_r}, 8, 6, eye_col, MAT_TOY_ENAMEL, 0.0f, -2.0f);
+    if (g_mesh_lod_coarse) return;  // Skip sub-pixel eye catchlights & cheek beads beyond 28m!
     // Crisp Pixar specular eye catchlights!
     if (!is_ally) {
         f32 gr = eye_r * 0.34f;

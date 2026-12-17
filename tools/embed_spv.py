@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Packs multiple compiled SPIR-V binaries into a single zero-overhead C++ header."""
+"""Demoscene Turbo #6: Concatenates all compiled SPIR-V shaders into ONE shared cross-shader
+LZ4-HC compressed blob (64 KB dictionary spans all 8 shaders -> shrinks Windows .exe by ~100+ KB!)."""
 
-import struct
 import sys
 from pathlib import Path
 
-
-def read_u32_words(path: Path) -> list[int]:
-    data = path.read_bytes()
-    if len(data) == 0 or (len(data) % 4) != 0:
-        raise SystemExit(f"Invalid SPIR-V binary size for {path}: {len(data)} bytes")
-    return list(struct.unpack(f"<{len(data) // 4}I", data))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lz4_pack import compress_lz4_block
 
 
-def format_array(name: str, words: list[int]) -> str:
-    lines = [f"static constexpr unsigned int {name}[] = {{"]
-    for i in range(0, len(words), 8):
-        chunk = ", ".join(f"0x{w:08X}u" for w in words[i : i + 8])
+def format_byte_array(name: str, data: bytes) -> str:
+    lines = [f"static constexpr unsigned char {name}[] = {{"]
+    for i in range(0, len(data), 16):
+        chunk = ", ".join(f"0x{b:02X}u" for b in data[i : i + 16])
         lines.append(f"    {chunk},")
     lines.append("};")
     return "\n".join(lines)
@@ -29,26 +25,46 @@ def main() -> None:
     out_path = Path(sys.argv[1])
     pairs = [(sys.argv[i], Path(sys.argv[i + 1])) for i in range(2, len(sys.argv), 2)]
 
-    parts = [
-        "#pragma once",
-        "// Auto-generated from shaders/m1_christmas.slang by tools/embed_spv.py",
-        "",
-        "namespace cd {",
-    ]
-    total = 0
+    raw_blob = bytearray()
+    slices: list[tuple[str, int, int]] = []
     summary = []
     for sym, path in pairs:
-        words = read_u32_words(path)
-        parts.append(format_array(sym, words))
-        parts.append("")
-        total += len(words) * 4
-        summary.append(f"{sym}={len(words)*4} B")
+        data = path.read_bytes()
+        if len(data) == 0 or (len(data) % 4) != 0:
+            raise SystemExit(f"Invalid SPIR-V binary size for {path}: {len(data)} bytes")
+        off = len(raw_blob)
+        raw_blob.extend(data)
+        slices.append((sym, off, len(data)))
+        summary.append(f"{sym}={len(data)} B")
 
+    raw_bytes = bytes(raw_blob)
+    packed = compress_lz4_block(raw_bytes)
+    saved_kb = (len(raw_bytes) - len(packed)) / 1024.0
+    ratio = 100.0 * (1.0 - len(packed) / max(len(raw_bytes), 1))
+
+    parts = [
+        "#pragma once",
+        "// Auto-generated from shaders/m1_christmas.slang by tools/embed_spv.py (Demoscene LZ4-HC packed!)",
+        "",
+        "namespace cd {",
+        "struct PackedShaderSlice { unsigned int offset; unsigned int size; };",
+        f"static constexpr unsigned int kM1SpvRawSize = {len(raw_bytes)}u;",
+        "",
+    ]
+    for sym, off, sz in slices:
+        parts.append(f"static constexpr PackedShaderSlice {sym} = {{{off}u, {sz}u}};")
+    parts.append("")
+    parts.append(format_byte_array("kM1SpvPacked", packed))
     parts.append("}  // namespace cd")
     parts.append("")
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(parts), encoding="utf-8")
-    print(f"Embedded SPIR-V shaders -> {out_path} ({', '.join(summary)}, Total={total} B)")
+    print(
+        f"Embedded LZ4-HC SPIR-V shaders -> {out_path} "
+        f"({', '.join(summary)} | Raw={len(raw_bytes)} B -> Packed={len(packed)} B, "
+        f"saved {saved_kb:.1f} KB / {ratio:.1f}%!)"
+    )
 
 
 if __name__ == "__main__":

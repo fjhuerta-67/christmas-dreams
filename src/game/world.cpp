@@ -905,9 +905,28 @@ void GameWorld::build_dynamic_mesh(
     verts.clear();
     indices.clear();
 
-    // 1. Toy-Story Sculpted Cast (always facing the player playfully, with Overhead 3D Life Meters, Telegraphs & 124 BPM Disco Dance!)
+    // Demoscene Turbo #2 & #3: Camera-Cone Frustum + Distance Culling + Automatic >=28m Distance LOD!
+    // Generous wide cone (168 deg + bounding sphere margin) keeps even 5120x1440 ultrawide 100% pop-free!
+    const Vec3 cam_f = cam_rot.forward();
+    auto in_view = [&](const Vec3& p, f32 rad, f32 max_d, f32& out_d) -> bool {
+        Vec3 d = p - cam_pos;
+        f32 d2 = length_sq(d);
+        f32 lim = max_d + rad;
+        if (d2 > lim * lim) return false;
+        out_d = std::sqrt(d2);
+        if (out_d <= rad + 4.5f) return true;
+        return dot(d, cam_f) > (out_d * 0.08f - rad * 1.45f);
+    };
+
+    // 1. Toy-Story Sculpted Cast (with Overhead 3D Life Meters, Telegraphs, Frustum Cull & Distance LOD!)
     for (std::size_t i = 0; i < targets.size(); ++i) {
         const auto& t = targets[i];
+        bool is_boss = (t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss);
+        f32 dist = 0.0f;
+        if (!in_view(t.pos, is_boss ? 5.2f : max_val(t.radius * 2.4f, 2.2f), is_boss ? 240.0f : 135.0f, dist)) {
+            continue;
+        }
+        ScopedMeshLod lod(dist >= 28.0f);
         Vec3 to_cam = cam_pos - t.pos;
         f32 yaw = (t.ai_state == EnemyAiState::Charge && !t.is_ally && t.kind != CastKind::NastyBird)
                       ? std::atan2(t.charge_dir.x, t.charge_dir.z)
@@ -923,6 +942,9 @@ void GameWorld::build_dynamic_mesh(
 
     // 1A-2. Live Dodgeable 3D Enemy Projectiles & Cheering Ally Sparkles!
     for (const auto& pr : projectiles) {
+        f32 dist = 0.0f;
+        if (!in_view(pr.pos, pr.radius + 0.6f, 120.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 28.0f);
         sculpt_projectile(verts, indices, pr.kind, pr.pos, sim_time);
     }
 
@@ -930,6 +952,9 @@ void GameWorld::build_dynamic_mesh(
     for (std::size_t i = 0; i < pickups.size(); ++i) {
         const auto& pk = pickups[i];
         if (!pk.active) continue;
+        f32 dist = 0.0f;
+        if (!in_view(pk.base_pos, 1.4f, 115.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 28.0f);
         f32 bob  = std::sin(sim_time * 3.0f + static_cast<f32>(i) * 0.9f) * 0.22f;
         f32 spin = sim_time * 2.1f + static_cast<f32>(i) * 0.7f;
         sculpt_pickup(verts, indices, pk.kind, pk.base_pos + Vec3{0.0f, bob, 0.0f}, spin);
@@ -937,19 +962,29 @@ void GameWorld::build_dynamic_mesh(
 
     // 1C. Interactive World Situations (8-Bit Retro Gift, Rainbow Hallucination Plant, Elf DJ Booth & Lowering 3D Disco Ball!)
     for (const auto& sp : level.special_props) {
+        f32 dist = 0.0f;
+        if (!in_view(sp.pos, 2.8f, 145.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 28.0f);
         bool is_on = (sp.kind == SpecialPropKind::Retro8BitGift && fx_8bit_timer > 0.0f) ||
                      (sp.kind == SpecialPropKind::HallucinationPlant && fx_halluc_timer > 0.0f) ||
                      (sp.kind == SpecialPropKind::ElfDjBooth && fx_disco_timer > 0.0f);
         sculpt_special_prop(verts, indices, sp.kind, sp.pos, sim_time, is_on);
     }
     if (disco_drop_t > 0.02f) {
-        f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
-        sculpt_disco_ball(verts, indices, disco_anchor_pos, disco_ball_pos, sim_time * 1.95f, beat);
+        f32 dist = 0.0f;
+        if (in_view(disco_ball_pos, 4.0f, 180.0f, dist)) {
+            ScopedMeshLod lod(dist >= 36.0f);
+            f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
+            sculpt_disco_ball(verts, indices, disco_anchor_pos, disco_ball_pos, sim_time * 1.95f, beat);
+        }
     }
 
     // 1D. Spinning Ornate 3D Holiday Keys & Physically Sliding Locked Holiday Doors!
     for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
         if (key_collected[k]) continue;
+        f32 dist = 0.0f;
+        if (!in_view(level.keys[k].pos, 1.8f, 145.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 28.0f);
         f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
         sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f);
     }
@@ -957,7 +992,12 @@ void GameWorld::build_dynamic_mesh(
         if (door_open_t[d] >= 0.99f) continue;
         const auto& ld = level.locked_doors[d];
         Vec3 lift{0.0f, door_open_t[d] * ld.open_height, 0.0f};
-        sculpt_locked_door(verts, indices, ld.closed_box.min + lift, ld.closed_box.max + lift, ld.color, sim_time);
+        Vec3 mn = ld.closed_box.min + lift;
+        Vec3 mx = ld.closed_box.max + lift;
+        f32 dist = 0.0f;
+        if (!in_view((mn + mx) * 0.5f, length(mx - mn) * 0.5f + 1.5f, 195.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 34.0f);
+        sculpt_locked_door(verts, indices, mn, mx, ld.color, sim_time);
     }
 
     // 2. Signature High-Contrast Weapon FX (distinct per Friendship Arsenal slot!).

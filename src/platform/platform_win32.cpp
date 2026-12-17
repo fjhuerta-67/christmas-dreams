@@ -14,6 +14,8 @@ struct Win32State {
     PlatformWindow*     win   = nullptr;
     PlatformInputState* input = nullptr;
     bool                cursor_hidden = false;
+    bool                is_fullscreen = false;
+    WINDOWPLACEMENT     saved_wp{sizeof(WINDOWPLACEMENT)};
     LARGE_INTEGER       qpc_freq{};
     LARGE_INTEGER       qpc_start{};
 };
@@ -116,6 +118,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_w32.input->key_down[static_cast<u32>(KeyCode::MouseRight)] = false;
             }
             return 0;
+        case WM_SYSKEYDOWN:
+            if (g_w32.input && wp == VK_RETURN && ((lp & (1 << 29)) != 0) && ((lp & (1 << 30)) == 0)) {
+                g_w32.input->req_toggle_fullscreen = true;  // Alt+Enter -> Borderless Fullscreen (Direct Flip!)
+                return 0;
+            }
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_KEYDOWN:
             if (g_w32.input && ((lp & (1 << 30)) == 0)) {
                 KeyCode kc = win_vk_to_keycode(wp);
@@ -127,17 +135,18 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == '2') g_w32.input->req_weapon      = 1;
                 if (wp == '3') g_w32.input->req_weapon      = 2;
                 if (wp == '4') g_w32.input->req_weapon      = 3;
-                if (wp == VK_TAB)    g_w32.input->req_toggle_mode     = true;
-                if (wp == VK_F1)     g_w32.input->req_mode_fps        = true;
-                if (wp == VK_F2)     g_w32.input->req_mode_6dof       = true;
-                if (wp == VK_OEM_4)  g_w32.input->req_level_step      = -1;  // '[' Prev Level
-                if (wp == VK_OEM_6)  g_w32.input->req_level_step      =  1;  // ']' Next Level
-                if (wp == VK_F5)     g_w32.input->req_fx_toggle       =  1;  // F5 -> 8-Bit Mode!
-                if (wp == VK_F6)     g_w32.input->req_fx_toggle       =  2;  // F6 -> Old CRT TV Mode!
-                if (wp == VK_F7)     g_w32.input->req_fx_toggle       =  3;  // F7 -> Hallucination Mode!
-                if (wp == VK_F8)     g_w32.input->req_fx_toggle       =  4;  // F8 -> Lower 3D Disco Ball!
-                if (wp == 'M')       g_w32.input->req_toggle_map      = true; // M -> Toggle Doom Automap!
-                if (wp == 'N')       g_w32.input->req_new_seed        = true;
+                if (wp == VK_TAB)    g_w32.input->req_toggle_mode       = true;
+                if (wp == VK_F1)     g_w32.input->req_mode_fps          = true;
+                if (wp == VK_F2)     g_w32.input->req_mode_6dof         = true;
+                if (wp == VK_OEM_4)  g_w32.input->req_level_step        = -1;  // '[' Prev Level
+                if (wp == VK_OEM_6)  g_w32.input->req_level_step        =  1;  // ']' Next Level
+                if (wp == VK_F5)     g_w32.input->req_fx_toggle         =  1;  // F5 -> 8-Bit Mode!
+                if (wp == VK_F6)     g_w32.input->req_fx_toggle         =  2;  // F6 -> Old CRT TV Mode!
+                if (wp == VK_F7)     g_w32.input->req_fx_toggle         =  3;  // F7 -> Hallucination Mode!
+                if (wp == VK_F8)     g_w32.input->req_fx_toggle         =  4;  // F8 -> Lower 3D Disco Ball!
+                if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
+                if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
+                if (wp == 'N')       g_w32.input->req_new_seed          = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
                 if (wp == VK_DOWN)   g_w32.input->menu_ev.nav_down    = true;
@@ -232,7 +241,10 @@ void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, boo
 }
 
 void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
-    if (!win.native_handle) return;
+    if (!win.native_handle || g_w32.is_fullscreen) {
+        win.resized = true;
+        return;
+    }
     HWND hwnd = static_cast<HWND>(win.native_handle);
     RECT rc{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
@@ -240,6 +252,42 @@ void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
     win.width   = width;
     win.height  = height;
     win.resized = true;
+}
+
+void platform_set_fullscreen(PlatformWindow& win, bool fullscreen) {
+    if (!win.native_handle) return;
+    HWND hwnd = static_cast<HWND>(win.native_handle);
+    if (fullscreen == g_w32.is_fullscreen) return;
+
+    LONG style = GetWindowLongA(hwnd, GWL_STYLE);
+    if (fullscreen) {
+        MONITORINFO mi{sizeof(MONITORINFO)};
+        if (GetWindowPlacement(hwnd, &g_w32.saved_wp) &&
+            GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+            SetWindowLongA(hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+            int w = mi.rcMonitor.right - mi.rcMonitor.left;
+            int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, w, h,
+                         SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            win.width      = static_cast<u32>(w > 1 ? w : 1);
+            win.height     = static_cast<u32>(h > 1 ? h : 1);
+            win.fullscreen = true;
+            win.resized    = true;
+            g_w32.is_fullscreen = true;
+        }
+    } else {
+        SetWindowLongA(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(hwnd, &g_w32.saved_wp);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        win.width      = static_cast<u32>((rc.right - rc.left) > 1 ? (rc.right - rc.left) : 1280);
+        win.height     = static_cast<u32>((rc.bottom - rc.top) > 1 ? (rc.bottom - rc.top) : 720);
+        win.fullscreen = false;
+        win.resized    = true;
+        g_w32.is_fullscreen = false;
+    }
 }
 
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
@@ -254,8 +302,9 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_6dof   = false;
     input.req_level_step  = 0;
     input.req_fx_toggle   = 0;
-    input.req_toggle_map  = false;
-    input.req_new_seed    = false;
+    input.req_toggle_map        = false;
+    input.req_toggle_fullscreen = false;
+    input.req_new_seed          = false;
     input.req_quit        = false;
 
     f32 keep_mx = input.menu_ev.mouse_x_01;

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "core/config.h"
+#include "core/lz_unpack.h"
 #include "core/math.h"
 #include "core/rng.h"
 #include "game/world.h"
@@ -54,6 +55,7 @@ void test_config_roundtrip() {
     src.dm_max_players      = 16;
     src.dm_arena_mode       = LevelMode::Flight6DoF;
     src.dm_seed             = 123456789ULL;
+    src.fullscreen          = true;
     src.hdr_mode            = HdrMode::Hdr10;
     src.hdr_peak_nits       = 1400;
     src.dof6_horizon_assist = HorizonAssist::Strong;
@@ -73,6 +75,7 @@ void test_config_roundtrip() {
     CHECK(dst.dm_max_players == 16);
     CHECK(dst.dm_arena_mode == LevelMode::Flight6DoF);
     CHECK(dst.dm_seed == 123456789ULL);
+    CHECK(dst.fullscreen == true);
     CHECK(dst.hdr_mode == HdrMode::Hdr10);
     CHECK(dst.hdr_peak_nits == 1400);
     CHECK(dst.dof6_horizon_assist == HorizonAssist::Strong);
@@ -431,6 +434,59 @@ void test_dashboard_config_menu_and_treat_jar() {
         if (!aiw.projectiles.empty()) saw_proj = true;
     }
     CHECK(saw_proj);
+
+    // 8. Verify M1.13 Demoscene Turbo Optimizations: Frustum Cull, Distance LOD, .kkrieger Contact AO & LZ4 Unpacker!
+    {
+        // 8A: Distance LOD cuts distant dynamic character triangle count dramatically!
+        std::vector<PbrVertex> hi_v, lo_v;
+        std::vector<u32> hi_i, lo_i;
+        sculpt_character(hi_v, hi_i, CastKind::PolarBear, {0, 1, 0}, 0.0f, 0.0f, 0.2f, false);
+        {
+            ScopedMeshLod coarse(true);
+            sculpt_character(lo_v, lo_i, CastKind::PolarBear, {0, 1, 0}, 0.0f, 0.0f, 0.2f, false);
+        }
+        CHECK(lo_i.size() > 0 && lo_i.size() * 2u < hi_i.size());  // >2x fewer distant triangles!
+
+        // 8B: Camera-Cone Frustum Culling skips targets behind the camera!
+        GameWorld cw{};
+        cw.load_level_index(1u, 20261225ULL);
+        cw.targets.clear();
+        cw.pickups.clear();
+        cw.level.special_props.clear();
+        TargetEntity bear{};
+        bear.kind = CastKind::PolarBear;
+        bear.base_pos = {0.0f, 1.0f, -18.0f};
+        bear.pos = bear.base_pos;
+        bear.radius = 1.1f;
+        bear.max_joy = 100.0f;
+        cw.targets.push_back(bear);
+        std::vector<PbrVertex> front_v, back_v;
+        std::vector<u32> front_i, back_i;
+        cw.build_dynamic_mesh({0.0f, 1.5f, 0.0f}, Quat::identity(), front_v, front_i);                         // Looking -Z (at bear)
+        cw.build_dynamic_mesh({0.0f, 1.5f, 0.0f}, Quat::from_yaw_pitch(kPi, 0.0f), back_v, back_i);            // Looking +Z (away)
+        CHECK(front_i.size() > back_i.size() + 300u);  // Bear drawn in front, culled behind!
+
+        // 8C: .kkrieger Baked Vertex Contact AO creates subtle darkening at wall/ground contact (0.00 ms GPU cost!).
+        bool saw_ao_dark = false, saw_ao_lit = false;
+        for (const auto& vert : cw.level.vertices) {
+            if (vert.emissive > 0.25f) continue;
+            if (vert.mat_id == static_cast<f32>(MAT_POWDER_SNOW) && std::fabs(vert.ny) > 0.8f) {
+                if (vert.r < 0.84f) saw_ao_dark = true;
+                if (vert.r > 0.89f) saw_ao_lit  = true;
+            }
+        }
+        CHECK(saw_ao_dark && saw_ao_lit);
+
+        // 8D: Zero-dep LZ4 block unpacker handles literals, back-references, overlapping RLE & corrupt input checks!
+        // Hand-encoded LZ4 stream: "ABCD" + match(off=4, len=8 -> "ABCDABCD") + literal("!") = "ABCDABCDABCD!" (13 bytes)
+        const u8 packed_demo[] = {0x44u, 'A', 'B', 'C', 'D', 0x04u, 0x00u, 0x10u, '!'};
+        u8 unpacked[16] = {};
+        CHECK(lz4_unpack(packed_demo, sizeof(packed_demo), unpacked, 13u));
+        CHECK(std::memcmp(unpacked, "ABCDABCDABCD!", 13u) == 0);
+        // Bounds safety: truncated or bad-offset stream MUST fail cleanly without crash!
+        const u8 bad_off[] = {0x10u, 'X', 0x05u, 0x00u};
+        CHECK(!lz4_unpack(bad_off, sizeof(bad_off), unpacked, 10u));
+    }
 }
 
 }  // namespace

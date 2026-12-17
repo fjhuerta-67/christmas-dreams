@@ -34,8 +34,9 @@ struct PlatformInputState {
     bool req_mode_6dof   = false;  // Key 'F2'
     i32  req_level_step  = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
     u32  req_fx_toggle   = 0;      // Keys F5=1 (8-Bit), F6=2 (CRT TV), F7=3 (Hallucination), F8=4 (Disco Ball)!
-    bool req_toggle_map  = false;  // Key 'M' -> toggle Doom-style Automap!
-    bool req_new_seed    = false;  // Key 'N'
+    bool req_toggle_map        = false;  // Key 'M' -> toggle Doom-style Automap!
+    bool req_toggle_fullscreen = false;  // Key 'F11' or Alt+Enter -> toggle Fullscreen / Windowed!
+    bool req_new_seed          = false;  // Key 'N'
     bool req_quit        = false;
     bool mouse_locked    = false;
 
@@ -53,6 +54,7 @@ struct PlatformWindow {
     void* native_instance = nullptr;  // HINSTANCE on Windows, NSWindow* on macOS
     u32   width           = 1280;
     u32   height          = 720;
+    bool  fullscreen      = false;
     bool  resized         = false;
     bool  should_close    = false;
 };
@@ -62,6 +64,7 @@ void platform_destroy_window(PlatformWindow& win);
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input);
 void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, bool lock);
 void platform_resize_window(PlatformWindow& win, u32 width, u32 height);
+void platform_set_fullscreen(PlatformWindow& win, bool fullscreen);
 void platform_set_title(PlatformWindow& win, const char* title);
 f64  platform_time_sec();
 u64  platform_exe_size_bytes();

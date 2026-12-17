@@ -150,7 +150,8 @@ struct Config {
     SpatialAudioMode spatial_mode = SpatialAudioMode::HrtfHeadphones;
     BleepStyle       bleep_style  = BleepStyle::Classic1kHz;
 
-    // 3b & 3c. Video Resolution & Graphics Quality
+    // 3b & 3c. Video Resolution, Fullscreen & Graphics Quality
+    bool             fullscreen        = false;  // Windowed (default) vs Native/Borderless Fullscreen (F11 / Alt+Enter)
     ResolutionPreset res_preset        = ResolutionPreset::P720;
     u32              window_width      = 1280;
     u32              window_height     = 720;

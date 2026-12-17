@@ -214,6 +214,8 @@ void apply_kv(const char* key, const char* val, Config& c) {
     } else if (eq(key, "bind_horizon")) { c.binds.horizon_lvl = parse_key(val, c.binds.horizon_lvl);
     } else if (eq(key, "bind_fire")) { c.binds.fire = parse_key(val, c.binds.fire);
     } else if (eq(key, "bind_mode")) { c.binds.toggle_mode = parse_key(val, c.binds.toggle_mode);
+    } else if (eq(key, "fullscreen")) {
+        c.fullscreen = parse_bool(val, c.fullscreen);
     } else if (eq(key, "res_preset")) {
         if (eq(val, "720p")) c.res_preset = ResolutionPreset::P720;
         else if (eq(val, "1080p")) c.res_preset = ResolutionPreset::P1080;
@@ -454,6 +456,7 @@ bool save_config(const char* path, const Config& c) {
         "pm_pickup_rules = %s\n"
         "dm_seed = %llu\n\n"
         "[graphics]\n"
+        "fullscreen = %s\n"
         "res_preset = %s\n"
         "window_width = %u\n"
         "window_height = %u\n"
@@ -505,6 +508,7 @@ bool save_config(const char* path, const Config& c) {
         c.pm_arena_level,
         pickup_rule_str(c.pm_pickup_rules),
         static_cast<unsigned long long>(c.dm_seed),
+        c.fullscreen ? "on" : "off",
         res_str(c.res_preset),
         c.window_width,
         c.window_height,

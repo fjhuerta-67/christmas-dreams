@@ -196,7 +196,7 @@ i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 8;
     if (p == MenuPage::Controls) return 17;
     if (p == MenuPage::PartyMatch) return 9;
-    return 15;  // Advanced: 4 Sound + 4 Video + 5 Quality/C64 FX/FOV + Apply + Back
+    return 16;  // Advanced: 4 Sound + 5 Video (incl. Fullscreen!) + 5 Quality/C64 FX/FOV + Apply + Back
 }
 
 void draw_gingerbread_face(UiBuilder& ui, f32 cx, f32 cy, f32 h, const GameWorld& w) {
@@ -469,7 +469,7 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             cursor = 2;
         }
     } else if (page == MenuPage::Advanced) {
-        // 0..3: Sound, 4..7: Video, 8..11: Graphics Quality & VFX, 12: Apply & Save, 13: Back
+        // 0..3: Sound, 4..8: Video (Display Mode + Res + HDR), 9..13: Quality/C64 FX/FOV/Cap, 14: Apply & Save, 15: Back
         if (cursor == 0 && (dir != 0 || activate)) {
             int m = (static_cast<int>(cfg.spatial_mode) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.spatial_mode = static_cast<SpatialAudioMode>(m);
@@ -480,40 +480,47 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         } else if (cursor == 3 && (dir != 0 || activate)) {
             cfg.bleep_style = (cfg.bleep_style == BleepStyle::Classic1kHz) ? BleepStyle::SleighBell : BleepStyle::Classic1kHz;
         } else if (cursor == 4 && (dir != 0 || activate)) {
+            cfg.fullscreen      = !cfg.fullscreen;
+            act.apply_video_res = true;
+            act.save_config_now = true;
+            std::snprintf(status_msg, sizeof(status_msg), "DISPLAY: %s!", cfg.fullscreen ? "FULLSCREEN" : "WINDOWED");
+            saved_flash = 1.8f;
+        } else if (cursor == 5 && (dir != 0 || activate)) {
             int p = (static_cast<int>(cfg.res_preset) + (dir != 0 ? dir : 1) + 7) % 7;
             cfg.res_preset = static_cast<ResolutionPreset>(p);
             resolution_preset_dims(cfg.res_preset, cfg.window_width, cfg.window_height);
-        } else if (cursor == 5 && activate) {
+        } else if (cursor == 6 && activate) {
             typing_field = 1;
             std::snprintf(edit_buf, sizeof(edit_buf), "%u", cfg.window_width);
-        } else if (cursor == 6 && activate) {
+        } else if (cursor == 7 && activate) {
             typing_field = 2;
             std::snprintf(edit_buf, sizeof(edit_buf), "%u", cfg.window_height);
-        } else if (cursor == 7 && (dir != 0 || activate)) {
+        } else if (cursor == 8 && (dir != 0 || activate)) {
             int h = (static_cast<int>(cfg.hdr_mode) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.hdr_mode = static_cast<HdrMode>(h);
-        } else if (cursor == 8 && (dir != 0 || activate)) {
+        } else if (cursor == 9 && (dir != 0 || activate)) {
             int q = (static_cast<int>(cfg.graphics_quality) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.graphics_quality = static_cast<GraphicsQuality>(q);
-        } else if (cursor == 9 && (dir != 0 || activate)) {
+        } else if (cursor == 10 && (dir != 0 || activate)) {
             int fx = (static_cast<int>(cfg.demoscene_fx) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.demoscene_fx = static_cast<DemosceneFxLevel>(fx);
-        } else if (cursor == 10 && (dir != 0 || activate)) {
+        } else if (cursor == 11 && (dir != 0 || activate)) {
             cfg.anamorphic_flares = !cfg.anamorphic_flares;
-        } else if (cursor == 11 && dir != 0) {
+        } else if (cursor == 12 && dir != 0) {
             cfg.fov_fps  = clamp_val(cfg.fov_fps  + static_cast<f32>(dir) * 5.0f, 75.0f, 120.0f);
             cfg.fov_6dof = clamp_val(cfg.fov_6dof + static_cast<f32>(dir) * 5.0f, 80.0f, 125.0f);
-        } else if (cursor == 12 && (dir != 0 || activate)) {
+        } else if (cursor == 13 && (dir != 0 || activate)) {
             const u32 caps[5] = {0, 60, 120, 144, 240};
             int idx = 0;
             for (int i = 0; i < 5; ++i) if (cfg.fps_cap == caps[i]) idx = i;
             cfg.fps_cap = caps[(idx + (dir != 0 ? dir : 1) + 5) % 5];
-        } else if (cursor == 13 && activate) {
+        } else if (cursor == 14 && activate) {
             act.apply_video_res = true;
             act.save_config_now = true;
-            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %uX%u & SAVED!", cfg.window_width, cfg.window_height);
+            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u & SAVED!",
+                          cfg.fullscreen ? "FULLSCREEN" : "WINDOWED", cfg.window_width, cfg.window_height);
             saved_flash = 2.2f;
-        } else if (cursor == 14 && activate) {
+        } else if (cursor == 15 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
             cursor = 4;
@@ -893,30 +900,32 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[2],  sizeof(rows[2]),  "   MUSIC VOLUME     : < %.0f%% >", cfg.vol_music * 100.0f);
         std::snprintf(rows[3],  sizeof(rows[3]),  "   BLEEP STYLE      : < %s >",
                       cfg.bleep_style == BleepStyle::SleighBell ? "SLEIGH BELL" : "CLASSIC 1KHZ");
-        std::snprintf(rows[4],  sizeof(rows[4]),  "B. VIDEO RESOLUTION : < %s >", resolution_preset_label(cfg.res_preset));
+        std::snprintf(rows[4],  sizeof(rows[4]),  "B. DISPLAY MODE     : < %s > [F11]",
+                      cfg.fullscreen ? "FULLSCREEN (DIRECT)" : "WINDOWED");
+        std::snprintf(rows[5],  sizeof(rows[5]),  "   VIDEO RESOLUTION : < %s >", resolution_preset_label(cfg.res_preset));
         if (ui_state.typing_field == 1) {
-            std::snprintf(rows[5], sizeof(rows[5]), "   CUSTOM WIDTH     : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
+            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM WIDTH     : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
         } else {
-            std::snprintf(rows[5], sizeof(rows[5]), "   CUSTOM WIDTH     : [ %u ] (ENTER TO TYPE)", cfg.window_width);
+            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM WIDTH     : [ %u ] (ENTER TO TYPE)", cfg.window_width);
         }
         if (ui_state.typing_field == 2) {
-            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM HEIGHT    : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
+            std::snprintf(rows[7], sizeof(rows[7]), "   CUSTOM HEIGHT    : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
         } else {
-            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM HEIGHT    : [ %u ] (ENTER TO TYPE)", cfg.window_height);
+            std::snprintf(rows[7], sizeof(rows[7]), "   CUSTOM HEIGHT    : [ %u ] (ENTER TO TYPE)", cfg.window_height);
         }
-        std::snprintf(rows[7],  sizeof(rows[7]),  "   HDR OUTPUT       : < %s >",
+        std::snprintf(rows[8],  sizeof(rows[8]),  "   HDR OUTPUT       : < %s >",
                       cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR10 / EDR" : "AUTO"));
-        std::snprintf(rows[8],  sizeof(rows[8]),  "C. GRAPHICS QUALITY : < %s >", graphics_quality_label(cfg.graphics_quality));
-        std::snprintf(rows[9],  sizeof(rows[9]),  "   DEMOSCENE C64 FX : < %s >", demoscene_fx_label(cfg.demoscene_fx));
-        std::snprintf(rows[10], sizeof(rows[10]), "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
-        std::snprintf(rows[11], sizeof(rows[11]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
+        std::snprintf(rows[9],  sizeof(rows[9]),  "C. GRAPHICS QUALITY : < %s >", graphics_quality_label(cfg.graphics_quality));
+        std::snprintf(rows[10], sizeof(rows[10]), "   DEMOSCENE C64 FX : < %s >", demoscene_fx_label(cfg.demoscene_fx));
+        std::snprintf(rows[11], sizeof(rows[11]), "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
+        std::snprintf(rows[12], sizeof(rows[12]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
         if (cfg.fps_cap == 0) {
-            std::snprintf(rows[12], sizeof(rows[12]), "   FPS CAP          : < UNCAPPED >");
+            std::snprintf(rows[13], sizeof(rows[13]), "   FPS CAP          : < UNCAPPED >");
         } else {
-            std::snprintf(rows[12], sizeof(rows[12]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
+            std::snprintf(rows[13], sizeof(rows[13]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
         }
-        std::snprintf(rows[13], sizeof(rows[13]), "APPLY RESOLUTION & SAVE CONFIG.INI");
-        std::snprintf(rows[14], sizeof(rows[14]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[14], sizeof(rows[14]), "APPLY VIDEO & SAVE CONFIG.INI");
+        std::snprintf(rows[15], sizeof(rows[15]), "<- BACK TO MAIN MENU");
     }
 
     const f32 list_top = 0.215f;

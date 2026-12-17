@@ -6,6 +6,15 @@
 
 namespace cd {
 
+// Demoscene Turbo #3: Thread-safe Distance LOD tessellation guard (>=28m uses 7x5 spheres & 6-seg cylinders -> 3x fewer distant tris!).
+void mesh_set_lod_coarse(bool coarse);
+bool mesh_is_lod_coarse();
+struct ScopedMeshLod {
+    bool prev = false;
+    explicit ScopedMeshLod(bool coarse) : prev(mesh_is_lod_coarse()) { mesh_set_lod_coarse(coarse); }
+    ~ScopedMeshLod() { mesh_set_lod_coarse(prev); }
+};
+
 // Procedural Toy-Story CGI mesh sculpting primitives (0 external mesh/FBX files!).
 void mesh_add_box(
     std::vector<PbrVertex>& verts,
