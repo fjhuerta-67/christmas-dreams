@@ -104,4 +104,95 @@ void sculpt_weapon_viewmodel(
     f32 sim_time,
     f32 recoil);
 
+// Iconic Toy-Story ChristmasLand architectural props (0 external models!).
+void prop_add_gingerbread_house(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 width,
+    f32 depth,
+    f32 wall_h,
+    f32 yaw_rad);
+
+void prop_add_snow_igloo(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 radius,
+    f32 door_yaw_rad);
+
+void prop_add_giant_candy_cane(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    f32 shaft_r,
+    f32 yaw_rad,
+    bool with_red_bow = true);
+
+void prop_add_wrapped_present(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    const Vec3& size,
+    const Vec3& paper_col,
+    const Vec3& ribbon_col,
+    f32 yaw_rad = 0.0f);
+
+void prop_add_christmas_tree(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    f32 base_radius);
+
+// Subdivided Gouraud-friendly snow floor so vertex lighting from 24 fairy lights forms silky light pools!
+void mesh_add_subdivided_snow_floor(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    f32 half_x,
+    f32 half_z,
+    f32 y_level,
+    int segs_x,
+    int segs_z,
+    const Vec3& color);
+
+// Procedural ChristmasLand Toys, Snowmen, Lollipops, Toy Blocks & North Pole Lamps!
+void prop_add_snowman(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 scale,
+    f32 yaw_rad);
+
+void prop_add_toy_nutcracker(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 scale,
+    f32 yaw_rad);
+
+void prop_add_giant_lollipop(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    f32 disc_radius,
+    f32 yaw_rad,
+    const Vec3& candy_col);
+
+void prop_add_toy_cluster(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 scale,
+    f32 yaw_rad);
+
+void prop_add_north_pole_lamp(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_center,
+    f32 height,
+    const Vec3& glow_col);
+
 }  // namespace cd

@@ -9,9 +9,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(Threads REQUIRED)
+
 # Portable 90% Core (zero OS or GPU dependencies — compiles identically on Windows, macOS, Linux, Android, Xbox!)
 add_library(cd_core STATIC
     src/core/config.cpp
+    src/gfx/proc_tex.cpp
     src/sim/collision.cpp
     src/sim/proc_mesh.cpp
     src/sim/level_gen.cpp
@@ -20,6 +23,7 @@ add_library(cd_core STATIC
     src/game/world.cpp
 )
 target_include_directories(cd_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(cd_core PUBLIC Threads::Threads)
 
 if(MSVC)
     target_compile_definitions(cd_core PUBLIC _CRT_SECURE_NO_WARNINGS)

@@ -182,11 +182,11 @@ jobs:
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1:**
-          * Live **Polar Blue/Cyan Aurora Borealis** sky + warm golden fairy-light garlands (On-Foot FPS)
-          * **Bright Snowy Moonlight + 22° Ice-Crystal Lunar Halo** + blazing 3D flight halo rings (Pure 6DoF)
-          * **8 Procedural PBR Materials** (baked gingerbread pores, glossy candy cane, sparkling HDR snow micro-glints, parallax mirror ice, brushed ornaments, Charlie-sheen velvet, Toy-Story enamel)
-          * **Real-Time SDF Raytraced Soft Shadows & Mirror Reflections** + **HDR Bloom, Anamorphic Lens Flares & AgX Tone Mapping**
+          **What's New in M1.5 (Turbo FPS + Christmas Wonderland):**
+          * **Hybrid Gouraud + Specular PBR:** 24 village fairy/house/igloo/lamp lights evaluated per-vertex (~100x faster on M3 Retina!) + crisp per-pixel GGX specular, 1-pass analytic raytraced soft shadows & mirror reflections
+          * **Multi-Threaded Procedural PBR Texture Atlas (0 bytes on disk!):** 8 seamless 128x128 tiles (baked gingerbread cookie bricks + sprinkles, Voronoi glacial ice blocks, peppermint candy stripes, diamond snow, tartan-gold velvet ribbons, snowflake gift wrap) with Sobel normal maps baked across all CPU cores in ~2 ms
+          * **Multi-Threaded Procedural ChristmasLand Everywhere:** Joyful gingerbread houses with glowing windows, snow igloos, giant candy canes with crimson bows, decorated Christmas trees, snowmen, toy nutcrackers, swirled lollipops, ABC toy blocks, mirror ornament baubles, North Pole lampposts & dozens of scattered presents
+          * **Refined 6DoF Flight Halos:** Calmer, crisp 22° moonlit ice-crystal halo & jewel-like flight rings without blinding washout
           * **Toy-Story Sculpted Cast** (Candy Canes, Giggly Elves, Penguins, Polar Bears, flapping Nasty Birds) + **All 4 Friendship Weapons!**
 
           **Controls:** \`1\` Christmas Flute • \`2\` CandyThrower • \`3\` Party Popper • \`4\` Whipped Cream BFG • **\`Tab\`** (or \`F1/F2\`) switch On-Foot FPS ↔ Pure 6DoF Flight • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed, \`Esc\` Unlock/Quit

@@ -324,42 +324,38 @@ void GameWorld::fill_scene_uniforms(
 
     u32 lc = 0;
     for (const auto& l : level.lights) {
-        if (lc >= kMaxGpuLights - 4) break;
+        if (lc >= 20u) break;  // Evaluated per-vertex (Gouraud!) -> 20 rich village/lamp lights for free!
         u.light_pos_rad[lc] = Vec4(l.pos, l.radius);
         u.light_col_int[lc] = Vec4(l.color, l.intensity);
         ++lc;
     }
-    // Dynamic warm glow on firing weapon muzzle & hit point!
-    if (last_pulse.ttl > 0.0f && lc + 2 <= kMaxGpuLights) {
+    u32 dyn_start = lc;
+    // Dynamic warm glow on firing weapon impact + nearest golden Allies (per-pixel specular + Gouraud!)
+    if (last_pulse.ttl > 0.0f && lc < 24u) {
         f32 f = clamp_val(last_pulse.ttl / max_val(last_pulse.max_ttl, 0.01f), 0.0f, 1.0f);
         Vec3 wc = (last_pulse.weapon == WeaponSlot::ChristmasFlute) ? Vec3{1.0f, 0.80f, 0.25f}
                 : (last_pulse.weapon == WeaponSlot::CandyThrower)   ? Vec3{1.0f, 0.14f, 0.34f}
                 : (last_pulse.weapon == WeaponSlot::PartyPopper)    ? Vec3{1.0f, 0.45f, 0.85f}
                                                                     : Vec3{1.0f, 0.94f, 0.80f};
-        u.light_pos_rad[lc] = Vec4(last_pulse.start, 10.0f);
-        u.light_col_int[lc] = Vec4(wc, 16.0f * f);
-        ++lc;
-        u.light_pos_rad[lc] = Vec4(last_pulse.end, 14.0f);
-        u.light_col_int[lc] = Vec4(wc, 22.0f * f);
+        u.light_pos_rad[lc] = Vec4(last_pulse.end, 16.0f);
+        u.light_col_int[lc] = Vec4(wc, 28.0f * f);
         ++lc;
     }
-    // Dynamic golden joy lights on up to 2 befriended Allies!
-    u32 ally_lights = 0;
     for (const auto& t : targets) {
-        if (!t.is_ally || lc >= kMaxGpuLights || ally_lights >= 2) continue;
-        u.light_pos_rad[lc] = Vec4(t.pos + Vec3{0.0f, 1.5f, 0.0f}, 12.0f);
-        u.light_col_int[lc] = Vec4({1.0f, 0.82f, 0.25f}, 12.0f);
+        if (!t.is_ally || lc >= 24u) continue;
+        u.light_pos_rad[lc] = Vec4(t.pos + Vec3{0.0f, 1.5f, 0.0f}, 14.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.82f, 0.25f}, 16.0f);
         ++lc;
-        ++ally_lights;
     }
 
-    u32 sc = min_val(static_cast<u32>(level.sdf_boxes.size()), kMaxGpuSdfBoxes);
+    u32 sc = min_val(static_cast<u32>(level.sdf_boxes.size()), 24u);
     for (u32 i = 0; i < sc; ++i) {
         u.sdf_center_mat[i]  = Vec4(level.sdf_boxes[i].center, static_cast<f32>(level.sdf_boxes[i].mat));
         u.sdf_halfext_pad[i] = Vec4(level.sdf_boxes[i].half_ext, 0.0f);
     }
     u.counts[0] = lc;
     u.counts[1] = sc;
+    u.counts[2] = dyn_start;
 }
 
 }  // namespace cd

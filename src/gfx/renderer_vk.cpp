@@ -1,6 +1,7 @@
 #ifdef _WIN32
 
 #include "gfx/m1_shaders_spv.h"  // Auto-generated from shaders/m1_christmas.slang
+#include "gfx/proc_tex.h"
 #include "gfx/renderer_vk.h"
 
 #include <cstring>
@@ -220,8 +221,9 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     smpci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (vk.CreateSampler(device, &smpci, nullptr, &linear_samp) != VK_SUCCESS) return fail("vkCreateSampler failed.");
 
-    // Descriptor layout matching shaders/m1_christmas.slang: b0=UBO, t0=HDR image, s0=linear sampler!
-    VkDescriptorSetLayoutBinding bindings[3]{};
+    // Descriptor layout matching shaders/m1_christmas.slang:
+    //   b0=UBO, t0=HDR scene, t1=proc_albedo atlas, t2=proc_nrm_rgh atlas, s0=linear sampler!
+    VkDescriptorSetLayoutBinding bindings[5]{};
     bindings[0].binding         = 0;
     bindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[0].descriptorCount = 1;
@@ -233,19 +235,29 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     bindings[1].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
 
     bindings[2].binding         = 2;
-    bindings[2].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
+    bindings[2].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     bindings[2].descriptorCount = 1;
     bindings[2].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    bindings[3].binding         = 3;
+    bindings[3].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    bindings[3].descriptorCount = 1;
+    bindings[3].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    bindings[4].binding         = 4;
+    bindings[4].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
+    bindings[4].descriptorCount = 1;
+    bindings[4].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 3;
+    dslci.bindingCount = 5;
     dslci.pBindings    = bindings;
     if (vk.CreateDescriptorSetLayout(device, &dslci, nullptr, &desc_layout) != VK_SUCCESS) return fail("vkCreateDescriptorSetLayout failed.");
 
     VkDescriptorPoolSize psizes[3]{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxFramesInFlight},
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  kMaxFramesInFlight},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  kMaxFramesInFlight * 3u},
         {VK_DESCRIPTOR_TYPE_SAMPLER,        kMaxFramesInFlight},
     };
     VkDescriptorPoolCreateInfo dpci{};
@@ -284,18 +296,130 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
                            ubo_buf[i], true)) return fail("Failed creating SceneUniforms UBO.");
     }
 
+    // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all CPU cores!).
+    ProceduralAtlas atlas{};
+    bake_christmas_texture_atlas(atlas);
+    if (!upload_rgba8_texture(atlas.albedo_sparkle.data(), ProceduralAtlas::kWidth, ProceduralAtlas::kHeight,
+                              proc_albedo_img, proc_albedo_mem, proc_albedo_view)) {
+        return fail("Failed uploading procedural albedo atlas to Vulkan.");
+    }
+    if (!upload_rgba8_texture(atlas.normal_rough.data(), ProceduralAtlas::kWidth, ProceduralAtlas::kHeight,
+                              proc_nrm_img, proc_nrm_mem, proc_nrm_view)) {
+        return fail("Failed uploading procedural normal atlas to Vulkan.");
+    }
+
     if (!create_swapchain_and_targets(win.width, win.height, cfg)) return fail("Failed to create Vulkan swapchain & HDR16F targets.");
     if (!create_pipelines()) return fail("Failed to create M1 Vulkan graphics pipelines.");
+    return true;
+}
+
+bool RendererVk::upload_rgba8_texture(
+    const u8* rgba, u32 w, u32 h, VkImage& img, VkDeviceMemory& mem, VkImageView& view) {
+    VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4u;
+    GpuBuffer staging{};
+    if (!create_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       staging, true)) {
+        return false;
+    }
+    std::memcpy(staging.map, rgba, static_cast<std::size_t>(bytes));
+
+    VkImageCreateInfo ici{};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = VK_FORMAT_R8G8B8A8_UNORM;
+    ici.extent        = {w, h, 1};
+    ici.mipLevels     = 1;
+    ici.arrayLayers   = 1;
+    ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vk.CreateImage(device, &ici, nullptr, &img) != VK_SUCCESS) {
+        destroy_buffer(staging);
+        return false;
+    }
+
+    VkMemoryRequirements req{};
+    vk.GetImageMemoryRequirements(device, img, &req);
+    VkMemoryAllocateInfo mai{};
+    mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize  = req.size;
+    mai.memoryTypeIndex = find_memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vk.AllocateMemory(device, &mai, nullptr, &mem) != VK_SUCCESS) {
+        destroy_buffer(staging);
+        return false;
+    }
+    vk.BindImageMemory(device, img, mem, 0);
+
+    VkImageViewCreateInfo ivci{};
+    ivci.sType                           = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    ivci.image                           = img;
+    ivci.viewType                        = VK_IMAGE_VIEW_TYPE_2D;
+    ivci.format                          = VK_FORMAT_R8G8B8A8_UNORM;
+    ivci.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
+    ivci.subresourceRange.levelCount     = 1;
+    ivci.subresourceRange.layerCount     = 1;
+    if (vk.CreateImageView(device, &ivci, nullptr, &view) != VK_SUCCESS) {
+        destroy_buffer(staging);
+        return false;
+    }
+
+    VkCommandBuffer cmd = cmd_bufs[0];
+    vk.ResetCommandBuffer(cmd, 0);
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vk.BeginCommandBuffer(cmd, &bi);
+
+    VkImageMemoryBarrier to_dst{};
+    to_dst.sType                       = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    to_dst.oldLayout                   = VK_IMAGE_LAYOUT_UNDEFINED;
+    to_dst.newLayout                   = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    to_dst.srcQueueFamilyIndex         = VK_QUEUE_FAMILY_IGNORED;
+    to_dst.dstQueueFamilyIndex         = VK_QUEUE_FAMILY_IGNORED;
+    to_dst.image                       = img;
+    to_dst.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    to_dst.subresourceRange.levelCount = 1;
+    to_dst.subresourceRange.layerCount = 1;
+    to_dst.dstAccessMask               = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vk.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                          0, 0, nullptr, 0, nullptr, 1, &to_dst);
+
+    VkBufferImageCopy region{};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent                 = {w, h, 1};
+    vk.CmdCopyBufferToImage(cmd, staging.buf, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    VkImageMemoryBarrier to_read = to_dst;
+    to_read.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    to_read.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    to_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    to_read.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vk.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                          0, 0, nullptr, 0, nullptr, 1, &to_read);
+
+    vk.EndCommandBuffer(cmd);
+    VkSubmitInfo si{};
+    si.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers    = &cmd;
+    vk.QueueSubmit(graphics_queue, 1, &si, VK_NULL_HANDLE);
+    vk.QueueWaitIdle(graphics_queue);
+    destroy_buffer(staging);
     return true;
 }
 
 void RendererVk::update_descriptors() {
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
         VkDescriptorBufferInfo bi{ubo_buf[i].buf, 0, sizeof(SceneUniforms)};
-        VkDescriptorImageInfo  ii{VK_NULL_HANDLE, hdr_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo  ii_hdr{VK_NULL_HANDLE, hdr_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo  ii_alb{VK_NULL_HANDLE, proc_albedo_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo  ii_nrm{VK_NULL_HANDLE, proc_nrm_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo  si{linear_samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
 
-        VkWriteDescriptorSet writes[3]{};
+        VkWriteDescriptorSet writes[5]{};
         writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet          = desc_sets[i];
         writes[0].dstBinding      = 0;
@@ -308,16 +432,30 @@ void RendererVk::update_descriptors() {
         writes[1].dstBinding      = 1;
         writes[1].descriptorCount = 1;
         writes[1].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        writes[1].pImageInfo      = &ii;
+        writes[1].pImageInfo      = &ii_hdr;
 
         writes[2].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[2].dstSet          = desc_sets[i];
         writes[2].dstBinding      = 2;
         writes[2].descriptorCount = 1;
-        writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
-        writes[2].pImageInfo      = &si;
+        writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[2].pImageInfo      = &ii_alb;
 
-        vk.UpdateDescriptorSets(device, 3, writes, 0, nullptr);
+        writes[3].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[3].dstSet          = desc_sets[i];
+        writes[3].dstBinding      = 3;
+        writes[3].descriptorCount = 1;
+        writes[3].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[3].pImageInfo      = &ii_nrm;
+
+        writes[4].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[4].dstSet          = desc_sets[i];
+        writes[4].dstBinding      = 4;
+        writes[4].descriptorCount = 1;
+        writes[4].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
+        writes[4].pImageInfo      = &si;
+
+        vk.UpdateDescriptorSets(device, 5, writes, 0, nullptr);
     }
 }
 
@@ -922,6 +1060,12 @@ void RendererVk::shutdown() {
         if (pipeline_layout)  vk.DestroyPipelineLayout(device, pipeline_layout, nullptr);
         if (desc_pool)        vk.DestroyDescriptorPool(device, desc_pool, nullptr);
         if (desc_layout)      vk.DestroyDescriptorSetLayout(device, desc_layout, nullptr);
+        if (proc_albedo_view) vk.DestroyImageView(device, proc_albedo_view, nullptr);
+        if (proc_albedo_img)  vk.DestroyImage(device, proc_albedo_img, nullptr);
+        if (proc_albedo_mem)  vk.FreeMemory(device, proc_albedo_mem, nullptr);
+        if (proc_nrm_view)    vk.DestroyImageView(device, proc_nrm_view, nullptr);
+        if (proc_nrm_img)     vk.DestroyImage(device, proc_nrm_img, nullptr);
+        if (proc_nrm_mem)     vk.FreeMemory(device, proc_nrm_mem, nullptr);
         if (linear_samp)      vk.DestroySampler(device, linear_samp, nullptr);
         destroy_swapchain_and_targets();
         if (hdr_render_pass)  vk.DestroyRenderPass(device, hdr_render_pass, nullptr);

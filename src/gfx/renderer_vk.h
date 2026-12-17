@@ -51,6 +51,14 @@ struct RendererVk {
     VkFramebuffer  hdr_fb      = VK_NULL_HANDLE;
     VkSampler      linear_samp = VK_NULL_HANDLE;
 
+    // Startup-baked multi-threaded 512x512 Procedural PBR Texture Atlases (0 bytes on disk!)
+    VkImage        proc_albedo_img  = VK_NULL_HANDLE;
+    VkDeviceMemory proc_albedo_mem  = VK_NULL_HANDLE;
+    VkImageView    proc_albedo_view = VK_NULL_HANDLE;
+    VkImage        proc_nrm_img     = VK_NULL_HANDLE;
+    VkDeviceMemory proc_nrm_mem     = VK_NULL_HANDLE;
+    VkImageView    proc_nrm_view    = VK_NULL_HANDLE;
+
     VkRenderPass          hdr_render_pass  = VK_NULL_HANDLE;
     VkRenderPass          post_render_pass = VK_NULL_HANDLE;
     VkDescriptorSetLayout desc_layout      = VK_NULL_HANDLE;
@@ -97,6 +105,7 @@ struct RendererVk {
     u32  find_memory_type(u32 type_bits, VkMemoryPropertyFlags props) const;
     bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, GpuBuffer& out, bool map);
     void destroy_buffer(GpuBuffer& buf);
+    bool upload_rgba8_texture(const u8* rgba, u32 w, u32 h, VkImage& img, VkDeviceMemory& mem, VkImageView& view);
 };
 
 }  // namespace cd

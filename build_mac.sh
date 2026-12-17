@@ -20,7 +20,7 @@ python3 tools/embed_metal.py build/m1_christmas.metal src/gfx/m1_shaders_metal.h
 echo "[3/5] Compiling ChristmasDreams (Apple Silicon arm64, size-optimized)..."
 clang++ -std=c++20 -Os -fno-exceptions -fno-rtti -Wall -Wextra -Isrc \
     -fobjc-arc -Wl,-dead_strip \
-    src/core/config.cpp src/sim/collision.cpp src/sim/proc_mesh.cpp src/sim/level_gen.cpp \
+    src/core/config.cpp src/gfx/proc_tex.cpp src/sim/collision.cpp src/sim/proc_mesh.cpp src/sim/level_gen.cpp \
     src/sim/fps_controller.cpp src/sim/dof6_controller.cpp src/game/world.cpp \
     src/main_macos.mm src/platform/platform_macos.mm src/gfx/renderer_metal.mm \
     -framework Cocoa -framework Metal -framework QuartzCore \

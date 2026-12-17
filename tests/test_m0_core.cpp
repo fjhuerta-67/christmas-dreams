@@ -7,6 +7,7 @@
 #include "core/math.h"
 #include "core/rng.h"
 #include "game/world.h"
+#include "gfx/proc_tex.h"
 
 namespace {
 
@@ -242,6 +243,21 @@ void test_friendship_conversion_and_rare_bleep() {
     CHECK(u.counts[1] >= 4);   // SDF RT occluder boxes populated!
 }
 
+void test_multithreaded_procedural_atlas() {
+    using namespace cd;
+
+    ProceduralAtlas a1{}, a2{};
+    bake_christmas_texture_atlas(a1);
+    bake_christmas_texture_atlas(a2);
+
+    const std::size_t expected = static_cast<std::size_t>(ProceduralAtlas::kWidth) * ProceduralAtlas::kHeight * 4u;
+    CHECK(a1.albedo_sparkle.size() == expected);
+    CHECK(a1.normal_rough.size() == expected);
+    // Multi-threaded baking must be 100% bit-exact deterministic across runs!
+    CHECK(std::memcmp(a1.albedo_sparkle.data(), a2.albedo_sparkle.data(), expected) == 0);
+    CHECK(std::memcmp(a1.normal_rough.data(), a2.normal_rough.data(), expected) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -251,6 +267,7 @@ int main() {
     test_fps_movement_and_collision();
     test_6dof_full_360_loop_no_gimbal_lock();
     test_friendship_conversion_and_rare_bleep();
+    test_multithreaded_procedural_atlas();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

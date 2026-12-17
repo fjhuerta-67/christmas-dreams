@@ -97,7 +97,10 @@ struct VkApi {
     PFN_vkCmdBindIndexBuffer        CmdBindIndexBuffer        = nullptr;
     PFN_vkCmdDraw                   CmdDraw                   = nullptr;
     PFN_vkCmdDrawIndexed            CmdDrawIndexed            = nullptr;
+    PFN_vkCmdPipelineBarrier        CmdPipelineBarrier        = nullptr;
+    PFN_vkCmdCopyBufferToImage      CmdCopyBufferToImage      = nullptr;
     PFN_vkQueueSubmit               QueueSubmit               = nullptr;
+    PFN_vkQueueWaitIdle             QueueWaitIdle             = nullptr;
     PFN_vkCreateSemaphore           CreateSemaphore           = nullptr;
     PFN_vkDestroySemaphore          DestroySemaphore          = nullptr;
     PFN_vkCreateFence               CreateFence               = nullptr;

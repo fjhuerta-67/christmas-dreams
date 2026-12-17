@@ -109,7 +109,10 @@ bool vk_load_device(VkApi& api, VkDevice device) {
     CD_LOAD_DEV(CmdBindIndexBuffer);
     CD_LOAD_DEV(CmdDraw);
     CD_LOAD_DEV(CmdDrawIndexed);
+    CD_LOAD_DEV(CmdPipelineBarrier);
+    CD_LOAD_DEV(CmdCopyBufferToImage);
     CD_LOAD_DEV(QueueSubmit);
+    CD_LOAD_DEV(QueueWaitIdle);
     CD_LOAD_DEV(CreateSemaphore);
     CD_LOAD_DEV(DestroySemaphore);
     CD_LOAD_DEV(CreateFence);

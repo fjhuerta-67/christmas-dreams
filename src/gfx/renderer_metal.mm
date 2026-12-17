@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "gfx/m1_shaders_metal.h"  // Auto-generated from shaders/m1_christmas.slang
+#include "gfx/proc_tex.h"
 #include "gfx/renderer_metal.h"
 
 namespace cd {
@@ -25,10 +26,12 @@ struct MetalImpl {
     id<MTLDepthStencilState>   depth_revz      = nil;
     id<MTLSamplerState>        linear_sampler  = nil;
 
-    id<MTLTexture> hdr_tex   = nil;  // Offscreen Linear 16-bit RGBA16Float HDR target!
-    id<MTLTexture> depth_tex = nil;  // Reverse-Z Depth32Float
-    u32            rt_w      = 0;
-    u32            rt_h      = 0;
+    id<MTLTexture> hdr_tex         = nil;  // Offscreen Linear 16-bit RGBA16Float HDR target!
+    id<MTLTexture> depth_tex       = nil;  // Reverse-Z Depth32Float
+    id<MTLTexture> proc_albedo_tex = nil;  // Multi-threaded startup-baked 512x512 Albedo+Sparkle Atlas
+    id<MTLTexture> proc_nrm_tex    = nil;  // Multi-threaded startup-baked 512x512 Normal+Roughness Atlas
+    u32            rt_w            = 0;
+    u32            rt_h            = 0;
 
     id<MTLBuffer> static_vb = nil;
     id<MTLBuffer> static_ib = nil;
@@ -210,6 +213,26 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
         m->dyn_ib[i] = [m->device newBufferWithLength:1 * 1024 * 1024 options:MTLResourceStorageModeShared];
     }
 
+    // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all M-series cores!).
+    ProceduralAtlas atlas{};
+    bake_christmas_texture_atlas(atlas);
+    {
+        MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                      width:ProceduralAtlas::kWidth
+                                                                                     height:ProceduralAtlas::kHeight
+                                                                                  mipmapped:NO];
+        td.storageMode = MTLStorageModeShared;
+        td.usage       = MTLTextureUsageShaderRead;
+        MTLRegion reg  = MTLRegionMake2D(0, 0, ProceduralAtlas::kWidth, ProceduralAtlas::kHeight);
+        NSUInteger bpr = ProceduralAtlas::kWidth * 4;
+
+        m->proc_albedo_tex = [m->device newTextureWithDescriptor:td];
+        [m->proc_albedo_tex replaceRegion:reg mipmapLevel:0 withBytes:atlas.albedo_sparkle.data() bytesPerRow:bpr];
+
+        m->proc_nrm_tex = [m->device newTextureWithDescriptor:td];
+        [m->proc_nrm_tex replaceRegion:reg mipmapLevel:0 withBytes:atlas.normal_rough.data() bytesPerRow:bpr];
+    }
+
     ensure_render_targets(m, win.width, win.height);
     return true;
 }
@@ -290,11 +313,14 @@ bool RendererMetal::draw_frame(
             [enc setCullMode:MTLCullModeNone];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 
-            // 1B: 8-Material Procedural PBR + Real-Time Raytraced Soft Shadows & Mirror Reflections
+            // 1B: Hybrid Gouraud + Startup-Baked Procedural PBR Atlas + Analytic RT
             [enc setRenderPipelineState:m->pbr_pipeline];
             [enc setDepthStencilState:m->depth_revz];
             [enc setFrontFacingWinding:MTLWindingCounterClockwise];
             [enc setCullMode:MTLCullModeBack];
+            [enc setFragmentTexture:m->proc_albedo_tex atIndex:kM1MetalPbrAlbedoTexIndex];
+            [enc setFragmentTexture:m->proc_nrm_tex    atIndex:kM1MetalPbrNormalTexIndex];
+            [enc setFragmentSamplerState:m->linear_sampler atIndex:kM1MetalPbrSamplerIndex];
 
             if (m->static_ic > 0 && m->static_vb && m->static_ib) {
                 [enc setVertexBuffer:m->static_vb offset:0 atIndex:kM1MetalVertBufIndex];
@@ -327,8 +353,8 @@ bool RendererMetal::draw_frame(
             [enc setCullMode:MTLCullModeNone];
             [enc setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
             [enc setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
-            [enc setFragmentTexture:m->hdr_tex atIndex:0];
-            [enc setFragmentSamplerState:m->linear_sampler atIndex:0];
+            [enc setFragmentTexture:m->hdr_tex atIndex:kM1MetalPostHdrTexIndex];
+            [enc setFragmentSamplerState:m->linear_sampler atIndex:kM1MetalPostSamplerIndex];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
             [enc endEncoding];
         }
