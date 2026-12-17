@@ -1,11 +1,15 @@
 cmake_minimum_required(VERSION 3.20)
 project(ChristmasDreams LANGUAGES CXX)
 
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Portable 90% Core (zero OS or GPU dependencies — compiles identically on Windows, Linux, Android, Xbox, macOS!)
+# Portable 90% Core (zero OS or GPU dependencies — compiles identically on Windows, macOS, Linux, Android, Xbox!)
 add_library(cd_core STATIC
     src/core/config.cpp
     src/sim/collision.cpp
@@ -22,6 +26,11 @@ if(MSVC)
         /W4 /GR- /EHs-c-
         $<$<CONFIG:Release>:/O1 /Os /GL /Gw /Gy>
     )
+elseif(APPLE)
+    target_compile_options(cd_core PUBLIC
+        -Wall -Wextra -fno-exceptions -fno-rtti
+        $<$<CONFIG:Release>:-Os>
+    )
 else()
     target_compile_options(cd_core PUBLIC
         -Wall -Wextra -fno-exceptions -fno-rtti
@@ -29,10 +38,12 @@ else()
     )
 endif()
 
-# Headless deterministic core unit tests (runs on both Linux and Windows CI)
+# Headless deterministic core unit tests (runs on Linux, Windows, and macOS CI)
 add_executable(test_m0_core tests/test_m0_core.cpp)
 target_link_libraries(test_m0_core PRIVATE cd_core)
-if(NOT MSVC)
+if(APPLE)
+    target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
+elseif(NOT MSVC)
     target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
 endif()
 
@@ -60,4 +71,26 @@ if(WIN32)
             $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO>
         )
     endif()
+endif()
+
+# macOS Apple Silicon M0 Executable (Thin Cocoa + Native Metal + EDR/HDR Shell — 0 third-party libs!)
+if(APPLE)
+    add_executable(ChristmasDreams
+        src/main_macos.mm
+        src/platform/platform_macos.mm
+        src/gfx/renderer_metal.mm
+    )
+    set_source_files_properties(
+        src/main_macos.mm
+        src/platform/platform_macos.mm
+        src/gfx/renderer_metal.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc -std=c++20 -fno-exceptions -fno-rtti -Os"
+    )
+    target_link_libraries(ChristmasDreams PRIVATE
+        cd_core
+        "-framework Cocoa"
+        "-framework Metal"
+        "-framework QuartzCore"
+    )
+    target_link_options(ChristmasDreams PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
 endif()

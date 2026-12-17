@@ -1,7 +1,9 @@
 # Christmas Dreams
 
-> **Download & Play Now (Windows x64 / RTX 4070):**  
-> 👉 **[Download Latest `ChristmasDreams.exe` (Releases Page)](https://github.com/fjhuerta-67/christmas-dreams/releases/latest)** — single standalone `~75 KB` executable, zero external DLLs!
+> **Download & Play Now (Windows RTX 4070 & Native Apple Silicon M1/M2/M3/M4 Mac):**  
+> 👉 **[Download Latest Builds (Releases Page)](https://github.com/fjhuerta-67/christmas-dreams/releases/latest)**  
+> * **Windows x64 (Vulkan + HDR10):** `ChristmasDreams.exe` (`~75 KB`, zero external DLLs)  
+> * **macOS Apple Silicon (Native Metal + EDR/HDR):** `ChristmasDreams-macos-arm64.zip` → unzip `ChristmasDreams.app` *(first launch: Right-click → Open, or `xattr -dr com.apple.quarantine ChristmasDreams.app`)*
 
 > **The lightest, fastest, most portable photorealistic 3D shooter ever** — built with hardcore demoscene engineering (**≤ 1 MB total binary**), **Toy Story CGI** stylized photorealism, **HDR10 linear 16-bit** visuals, **Adaptive Hybrid Raytracing**, **3D Spherical Hi-Fi Audio (Dolby Atmos & 48 kHz 24-bit+ PCM / Open HRTF)**, and **16-player slow-network UDP Deathmatch (< 10 KB/s)**.
 

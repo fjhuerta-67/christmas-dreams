@@ -29,8 +29,6 @@ jobs:
   windows-m0-build:
     name: Windows x64 M0 Build (Dynamic Vulkan + Slang + <=150 KB Gate)
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,30 +74,119 @@ jobs:
       - name: Stage flat distribution (ChristmasDreams.exe at root)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item build/Release/ChristmasDreams.exe dist/ChristmasDreams.exe
-          Copy-Item README.md dist/README.md
-          Copy-Item -Recurse docs dist/docs
+          New-Item -ItemType Directory -Force -Path dist_win | Out-Null
+          Copy-Item build/Release/ChristmasDreams.exe dist_win/ChristmasDreams.exe
+          Copy-Item README.md dist_win/README.md
+          Copy-Item -Recurse docs dist_win/docs
 
-      - name: Upload ChristmasDreams-win64-M0 playable artifact (exe at root)
+      - name: Upload ChristmasDreams-win64-M0 playable artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChristmasDreams-win64-M0
-          path: dist/
+          path: dist_win/
 
-      - name: Publish latest ChristmasDreams.exe to GitHub Releases front page
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: pwsh
+  macos-m0-build:
+    name: macOS Apple Silicon M0 Build (Native Metal + EDR/HDR + Slang + <=150 KB Gate)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch latest Shader Slang compiler (macos-aarch64)
+        run: |
+          URL=$(curl -sSfL -H "User-Agent: ChristmasDreamsCI" https://api.github.com/repos/shader-slang/slang/releases/latest | python3 -c 'import json, re, sys; assets = json.load(sys.stdin)["assets"]; print(next(a["browser_download_url"] for a in assets if re.match(r"^slang-.*-macos-aarch64\.zip$", a["name"])))')
+          echo "Downloading $URL"
+          curl -sSfL "$URL" -o slang.zip
+          unzip -q slang.zip -d deps/slang
+          echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
+
+      - name: Compile Slang shaders -> Metal Shading Language, validate with Apple metal compiler & embed
+        run: |
+          mkdir -p build
+          slangc shaders/m0_greybox.slang -target metal -matrix-layout-column-major -entry vs_main -entry fs_main -o build/m0_greybox.metal
+          xcrun -sdk macosx metal -c build/m0_greybox.metal -o build/m0_greybox.air
+          python3 tools/embed_metal.py build/m0_greybox.metal src/gfx/m0_shaders_metal.h
+
+      - name: Configure & build Release ChristmasDreams (Apple Silicon arm64)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          strip -x build/ChristmasDreams
+
+      - name: Run macOS deterministic core tests
+        run: ./build/test_m0_core
+
+      - name: Enforce M0 Binary Size Gate (<= 150 KB)
+        run: python3 tools/check_size.py build/ChristmasDreams 153600
+
+      - name: Package native ChristmasDreams.app bundle
+        run: |
+          mkdir -p dist_mac/ChristmasDreams.app/Contents/MacOS
+          cp build/ChristmasDreams dist_mac/ChristmasDreams.app/Contents/MacOS/ChristmasDreams
+          cat > dist_mac/ChristmasDreams.app/Contents/Info.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Christmas Dreams</string>
+            <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
+            <key>CFBundleIdentifier</key><string>com.christmasdreams.m0</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleExecutable</key><string>ChristmasDreams</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - dist_mac/ChristmasDreams.app
+          (cd dist_mac && zip -qr ../ChristmasDreams-macos-arm64.zip ChristmasDreams.app)
+
+      - name: Upload ChristmasDreams-macos-arm64-M0 playable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChristmasDreams-macos-arm64-M0
+          path: ChristmasDreams-macos-arm64.zip
+
+  publish-release:
+    name: Publish Windows & macOS Builds to Front Page Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ linux-core-tests, windows-m0-build, macos-m0-build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows & macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+
+      - name: Update latest GitHub Release with ChristmasDreams.exe & ChristmasDreams-macos-arm64.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $size = (Get-Item dist/ChristmasDreams.exe).Length
-          $kb = [math]::Round($size / 1024.0, 1)
-          $notes = "Latest automated Windows x64 Vulkan/HDR10 build ($size bytes / $kb KB uncompressed, commit $($env:GITHUB_SHA.Substring(0,7))). Download ``ChristmasDreams.exe`` directly and run!"
-          $exists = (gh release list --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
-          if ($exists -eq "1") {
-            gh release upload latest dist/ChristmasDreams.exe --clobber
-            gh release edit latest --title "Christmas Dreams — Latest Build ($kb KB)" --notes "$notes" --latest
-          } else {
-            gh release create latest dist/ChristmasDreams.exe --title "Christmas Dreams — Latest Build ($kb KB)" --notes "$notes" --latest
-          }
+          WIN_EXE="release_assets/ChristmasDreams-win64-M0/ChristmasDreams.exe"
+          MAC_ZIP="release_assets/ChristmasDreams-macos-arm64-M0/ChristmasDreams-macos-arm64.zip"
+          WIN_SZ=$(stat -c%s "$WIN_EXE")
+          WIN_KB=$(python3 -c "print(f'{$WIN_SZ/1024:.1f}')")
+          MAC_SZ=$(stat -c%s "$MAC_ZIP")
+          MAC_KB=$(python3 -c "print(f'{$MAC_SZ/1024:.1f}')")
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES=$(cat <<EOF
+          Latest automated **Christmas Dreams** M0 builds (commit \`$SHORT_SHA\`):
+
+          * **Windows x64 (Native Vulkan + HDR10 — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB KB** uncompressed, zero external DLLs)
+          * **macOS Apple Silicon (Native Metal + EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB KB** zipped \`ChristmasDreams.app\`)
+            * *First launch on macOS:* Right-click \`ChristmasDreams.app\` → **Open** (or run \`xattr -dr com.apple.quarantine ChristmasDreams.app\`) since it is ad-hoc signed.
+
+          **Controls:** \`1\` = On-Foot FPS • \`2\` = Pure 6DoF Flight • Click = Lock mouse & fire Friendship Pulse • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` (Roll), \`Shift\` (Sprint/Boost), \`R\` (Horizon Assist), \`N\` (New Seed), \`Esc\` (Unlock/Quit)
+          EOF
+          )
+          EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
+          if [ "$EXISTS" = "1" ]; then
+            gh release upload latest "$WIN_EXE" "$MAC_ZIP" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — Latest Build (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
+          else
+            gh release create latest "$WIN_EXE" "$MAC_ZIP" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — Latest Build (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
+          fi

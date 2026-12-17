@@ -1,16 +1,15 @@
 // Christmas Dreams - M0 Single-Source Slang Shader
 // Compiles to SPIR-V (Vulkan: Windows/Linux/Android), DXIL (Xbox/DX12), and MSL (macOS/iOS).
 
+// 16-byte aligned across C++, Vulkan SPIR-V, Apple Metal MSL, and DX12 DXIL!
 struct PushConstants {
     column_major float4x4 view_proj;
-    float3 cam_pos;
-    float  sim_time;
-    uint   packed_flags;  // bit0: is_6dof | bits1..2: output_mode | bits3..15: peak_nits / 10
-    float3 pad;
+    float4 cam_pos_time;  // xyz = cam_pos, w = sim_time
+    uint4  flags_pad;     // x: bit0=is_6dof | bits1..2=output_mode | bits3..15=peak_nits/10
 };
 
 [[vk::push_constant]]
-ConstantBuffer<PushConstants> pc;
+ConstantBuffer<PushConstants> pc : register(b0);
 
 struct VsIn {
     [[vk::location(0)]] float3 pos      : POSITION;
@@ -72,13 +71,16 @@ float3 linear_to_srgb(float3 c) {
 
 [shader("fragment")]
 float4 fs_main(VsOut i) : SV_Target0 {
-    bool is_6dof     = (pc.packed_flags & 1u) != 0u;
-    uint output_mode = (pc.packed_flags >> 1u) & 3u;
-    float peak_nits  = float((pc.packed_flags >> 3u) & 0x1FFFu) * 10.0;
+    uint packed_flags = pc.flags_pad.x;
+    bool is_6dof      = (packed_flags & 1u) != 0u;
+    uint output_mode  = (packed_flags >> 1u) & 3u;
+    float peak_nits   = float((packed_flags >> 3u) & 0x1FFFu) * 10.0;
+    float3 cam_pos    = pc.cam_pos_time.xyz;
+    float sim_time    = pc.cam_pos_time.w;
 
     float3 N = normalize(i.normal);
-    float3 V = normalize(pc.cam_pos - i.world_pos);
-    float dist = length(pc.cam_pos - i.world_pos);
+    float3 V = normalize(cam_pos - i.world_pos);
+    float dist = length(cam_pos - i.world_pos);
 
     // Subtle procedural grid lines on M0 greybox surfaces for spatial speed readability.
     float3 grid = abs(frac(i.world_pos * 0.5) - 0.5);
@@ -93,7 +95,7 @@ float4 fs_main(VsOut i) : SV_Target0 {
         // On-Foot FPS Mood: Crisp Polar Blue/Cyan Aurora + Happy Warm Golden Fairy Lights.
         float3 aurora_dir = normalize(float3(0.35, 0.88, 0.25));
         float3 fairy_dir  = normalize(float3(-0.65, 0.55, -0.52));
-        float aurora_wave = 0.85 + 0.15 * sin(pc.sim_time * 1.4 + i.world_pos.x * 0.09);
+        float aurora_wave = 0.85 + 0.15 * sin(sim_time * 1.4 + i.world_pos.x * 0.09);
 
         float3 sky_amb = lerp(float3(0.10, 0.16, 0.26), float3(0.16, 0.42, 0.62) * aurora_wave, N.y * 0.5 + 0.5);
         float ndl_warm = max(dot(N, fairy_dir), 0.0);

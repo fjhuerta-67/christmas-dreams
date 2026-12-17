@@ -245,6 +245,18 @@ struct Mat4 {
         p.m[14] = near_z;
         return p;
     }
+
+    // Apple Metal / DirectX 12 clip space (Y-up, Z in [0, 1]) Reverse-Z infinite far plane.
+    static Mat4 perspective_metal_reverse_z(f32 fov_y_deg, f32 aspect, f32 near_z) {
+        f32 f = 1.0f / std::tan(fov_y_deg * kDeg2Rad * 0.5f);
+        Mat4 p{};
+        p.m[0]  = f / aspect;
+        p.m[5]  = f;        // Metal / DX12 NDC Y points upward.
+        p.m[10] = 0.0f;
+        p.m[11] = -1.0f;
+        p.m[14] = near_z;
+        return p;
+    }
 };
 
 }  // namespace cd

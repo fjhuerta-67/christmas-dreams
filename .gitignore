@@ -10,7 +10,10 @@ dist/
 *.lib
 *.exp
 *.spv
+*.metal
+*.air
 src/gfx/m0_shaders_spv.h
+src/gfx/m0_shaders_metal.h
 
 # IDE / OS
 .vs/

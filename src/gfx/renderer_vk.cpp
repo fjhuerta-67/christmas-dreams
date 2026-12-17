@@ -11,10 +11,8 @@ namespace {
 
 struct PushConstants {
     Mat4 view_proj;
-    Vec3 cam_pos;
-    f32  sim_time;
-    u32  packed_flags;
-    f32  pad[3];
+    Vec4 cam_pos_time;
+    u32  flags_pad[4];
 };
 static_assert(sizeof(PushConstants) == 96, "PushConstants must stay <= 128 bytes");
 
@@ -94,7 +92,18 @@ void RendererVk::destroy_buffer(GpuBuffer& b) {
 }
 
 bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
-    if (!vk_load_global(vk)) return false;
+    auto fail = [&](const char* msg) -> bool {
+        std::strncpy(last_error, msg, sizeof(last_error) - 1);
+        last_error[sizeof(last_error) - 1] = '\0';
+        return false;
+    };
+
+    if (!vk_load_global(vk)) {
+        return fail(
+            "Could not load vulkan-1.dll.\n\n"
+            "If you are on a Mac using Parallels Desktop, Parallels does not expose Vulkan inside Windows VMs.\n"
+            "Download the Native macOS Apple Silicon (Metal) build from GitHub Releases instead, or run ChristmasDreams.exe on a native Windows GPU PC (e.g. RTX 4070).");
+    }
 
     u32 ext_count = 0;
     vk.EnumerateInstanceExtensionProperties(nullptr, &ext_count, nullptr);
@@ -123,18 +132,20 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     ici.pApplicationInfo        = &app;
     ici.enabledExtensionCount   = static_cast<u32>(inst_exts.size());
     ici.ppEnabledExtensionNames = inst_exts.data();
-    if (vk.CreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) return false;
-    if (!vk_load_instance(vk, instance)) return false;
+    if (vk.CreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) return fail("vkCreateInstance failed.");
+    if (!vk_load_instance(vk, instance)) return fail("Failed to load Vulkan instance functions.");
 
     VkWin32SurfaceCreateInfoKHR sci{};
     sci.sType     = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
     sci.hinstance = static_cast<HINSTANCE>(win.native_instance);
     sci.hwnd      = static_cast<HWND>(win.native_handle);
-    if (vk.CreateWin32SurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) return false;
+    if (vk.CreateWin32SurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) return fail("vkCreateWin32SurfaceKHR failed.");
 
     u32 dev_count = 0;
     vk.EnumeratePhysicalDevices(instance, &dev_count, nullptr);
-    if (dev_count == 0) return false;
+    if (dev_count == 0) {
+        return fail("No Vulkan-compatible GPU found.\n\nParallels/VMs do not provide a Vulkan GPU driver. Use the Native macOS Metal build on Mac or a native Windows GPU driver.");
+    }
     std::vector<VkPhysicalDevice> devs(dev_count);
     vk.EnumeratePhysicalDevices(instance, &dev_count, devs.data());
 
@@ -231,8 +242,8 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
                            dyn_ib[i], true)) return false;
     }
 
-    if (!create_swapchain_and_targets(win.width, win.height, cfg)) return false;
-    if (!create_pipeline()) return false;
+    if (!create_swapchain_and_targets(win.width, win.height, cfg)) return fail("Failed to create Vulkan swapchain.");
+    if (!create_pipeline()) return fail("Failed to create Vulkan graphics pipeline.");
     return true;
 }
 
@@ -682,11 +693,10 @@ bool RendererVk::draw_frame(
     Mat4 view  = Mat4::view_from_pos_quat(cam_pos, cam_rot);
 
     PushConstants pc{};
-    pc.view_proj = proj * view;
-    pc.cam_pos   = cam_pos;
-    pc.sim_time  = sim_time;
-    u32 peak10   = clamp_val(cfg.hdr_peak_nits / 10u, 20u, 400u);
-    pc.packed_flags =
+    pc.view_proj    = proj * view;
+    pc.cam_pos_time = Vec4(cam_pos, sim_time);
+    u32 peak10      = clamp_val(cfg.hdr_peak_nits / 10u, 20u, 400u);
+    pc.flags_pad[0] =
         (mode == LevelMode::Flight6DoF ? 1u : 0u) |
         ((output_mode & 3u) << 1u) |
         ((peak10 & 0x1FFFu) << 3u);

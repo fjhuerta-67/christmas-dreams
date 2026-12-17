@@ -31,6 +31,7 @@ struct RendererVk {
     bool has_hdr_meta_ext   = false;
     u32  output_mode        = 0;  // 0=linear->sRGB RT, 1=HDR10 PQ, 2=scRGB linear, 3=manual sRGB
     char gpu_name[128]      = {};
+    char last_error[512]    = {};
 
     VkSwapchainKHR             swapchain        = VK_NULL_HANDLE;
     VkFormat                   swapchain_format = VK_FORMAT_B8G8R8A8_SRGB;

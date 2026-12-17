@@ -1,5 +1,8 @@
 #ifdef _WIN32
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include <cstdio>
 #include <vector>
 
@@ -19,11 +22,14 @@ int main() {
 
     PlatformWindow win{};
     if (!platform_create_window(win, "Christmas Dreams - M0 Greybox", cfg.window_width, cfg.window_height)) {
+        MessageBoxA(nullptr, "Failed to create Win32 window.", "Christmas Dreams", MB_OK | MB_ICONERROR);
         return 1;
     }
 
     RendererVk renderer{};
     if (!renderer.init(win, cfg)) {
+        const char* err = renderer.last_error[0] ? renderer.last_error : "Vulkan renderer initialization failed.";
+        MessageBoxA(static_cast<HWND>(win.native_handle), err, "Christmas Dreams — Graphics Driver Required", MB_OK | MB_ICONERROR);
         platform_destroy_window(win);
         return 2;
     }
