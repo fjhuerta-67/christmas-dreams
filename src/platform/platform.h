@@ -32,6 +32,7 @@ struct PlatformInputState {
     bool req_toggle_mode = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
     bool req_mode_fps    = false;  // Key 'F1'
     bool req_mode_6dof   = false;  // Key 'F2'
+    i32  req_level_step  = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
     bool req_new_seed    = false;  // Key 'N'
     bool req_quit        = false;
     bool mouse_locked    = false;

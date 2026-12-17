@@ -39,8 +39,12 @@ int main() {
     Rng seed_rng(current_seed);
 
     GameWorld world{};
-    world.load_level(LevelMode::OnFootFPS, current_seed);
-    renderer.upload_static_level(world.level.vertices, world.level.indices);
+    auto load_current_level = [&](u32 lvl_idx) {
+        cfg.active_level = clamp_val(lvl_idx, 1u, 10u);
+        world.load_level_index(cfg.active_level, current_seed, cfg.pm_pickup_rules);
+        renderer.upload_static_level(world.level.vertices, world.level.indices);
+    };
+    load_current_level(cfg.active_level);
 
     PlatformInputState pin{};
     UiState ui_state{};
@@ -79,10 +83,13 @@ int main() {
             platform_set_mouse_lock(win, pin, true);
             accum = 0.0;
         }
+        if (mact.load_level_now) {
+            load_current_level(mact.target_level);
+            accum = 0.0;
+        }
         if (mact.toggle_mode) {
-            LevelMode next = (world.level.mode == LevelMode::OnFootFPS) ? LevelMode::Flight6DoF : LevelMode::OnFootFPS;
-            world.load_level(next, current_seed);
-            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
+            load_current_level(next_lv);
             accum = 0.0;
         }
 
@@ -91,23 +98,23 @@ int main() {
         }
 
         if (!ui_state.menu_open) {
-            if (pin.req_toggle_mode) {
-                LevelMode next = (world.level.mode == LevelMode::OnFootFPS) ? LevelMode::Flight6DoF : LevelMode::OnFootFPS;
-                world.load_level(next, current_seed);
-                renderer.upload_static_level(world.level.vertices, world.level.indices);
+            if (pin.req_level_step != 0) {
+                int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
+                load_current_level(static_cast<u32>(lv));
+                accum = 0.0;
+            } else if (pin.req_toggle_mode) {
+                u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
+                load_current_level(next_lv);
                 accum = 0.0;
             } else if (pin.req_mode_fps) {
-                world.load_level(LevelMode::OnFootFPS, current_seed);
-                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                load_current_level(1u);
                 accum = 0.0;
             } else if (pin.req_mode_6dof) {
-                world.load_level(LevelMode::Flight6DoF, current_seed);
-                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                load_current_level(3u);
                 accum = 0.0;
             } else if (pin.req_new_seed) {
                 current_seed = seed_rng.next_u64();
-                world.load_level(world.level.mode, current_seed);
-                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                load_current_level(cfg.active_level);
                 accum = 0.0;
             }
 
@@ -160,11 +167,10 @@ int main() {
             char title[256];
             std::snprintf(
                 title, sizeof(title),
-                "Christmas Dreams [%s] | %.0f FPS | %s | %ux%u | %llu KB | [Esc: Config Menu | 1-4: Weapons | Tab: FPS/6DoF]",
-                world.level.mode == LevelMode::OnFootFPS ? "On-Foot FPS" : "Pure 6DoF",
+                "Christmas Dreams [%s] | %.0f FPS | %s | %llu KB | [[ / ] Next Level L1-L10 | Esc: Config & PartyMatch]",
+                level_name_short(world.level.level_index),
                 fps,
                 renderer.output_mode_label(),
-                cfg.window_width, cfg.window_height,
                 static_cast<unsigned long long>(exe_kb));
             platform_set_title(win, title);
             fps_frames = 0;

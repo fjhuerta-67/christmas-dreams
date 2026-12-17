@@ -8,15 +8,18 @@
 namespace cd {
 
 enum class MenuPage : u8 {
-    Main     = 0,
-    Controls = 1,
-    Advanced = 2,
+    Main       = 0,
+    Controls   = 1,
+    Advanced   = 2,
+    PartyMatch = 3,
 };
 
 struct MenuActions {
     bool resume_game     = false;
     bool quit_game       = false;
     bool toggle_mode     = false;
+    bool load_level_now  = false;
+    u32  target_level    = 0;      // 1..10 when load_level_now == true
     bool save_config_now = false;
     bool apply_video_res = false;
 };

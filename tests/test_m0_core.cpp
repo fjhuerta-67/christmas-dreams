@@ -183,16 +183,16 @@ void test_6dof_full_360_loop_no_gimbal_lock() {
     CHECK(passed_inverted);
     CHECK(dot(start_fwd, end_fwd) > 0.999f);  // Returned seamlessly with zero gimbal lock!
 
-    // Test 6-axis flight + roll banking + canyon bounds safety.
+    // Test 6-axis flight + roll banking + enclosed 6DoF mega-map visible boundary safety (hx=130, hy=56, hz=180).
     UnifiedInput fly{};
     fly.move_fwd     = 1.0f;
     fly.move_up      = 0.5f;
     fly.roll_input   = 1.0f;
     fly.sprint_boost = true;
-    for (int i = 0; i < 240; ++i) w.step(fly, cfg);
-    CHECK(std::fabs(w.dof6.pos.x) <= 68.0f);
-    CHECK(std::fabs(w.dof6.pos.y) <= 42.0f);
-    CHECK(std::fabs(w.dof6.pos.z) <= 68.0f);
+    for (int i = 0; i < 600; ++i) w.step(fly, cfg);
+    CHECK(std::fabs(w.dof6.pos.x) <= 130.0f);
+    CHECK(std::fabs(w.dof6.pos.y) <= 56.0f);
+    CHECK(std::fabs(w.dof6.pos.z) <= 180.0f);
 }
 
 void test_friendship_conversion_and_rare_bleep() {
@@ -298,6 +298,23 @@ void test_dashboard_config_menu_and_treat_jar() {
     std::vector<UiVertex> ui_verts;
     build_hud_and_menu_ui(w, cfg, ui, 16.0f / 9.0f, 120.0f, "HDR-EDR", ui_verts);
     CHECK(ui_verts.size() > 2000 && (ui_verts.size() % 3 == 0));
+
+    // 4. Verify all 10 distinct 5-10 min procedural mega-maps (L1..L10), 3 Secrets each & bit-exact determinism!
+    u32 prev_checksums[10] = {};
+    for (u32 lv = 1u; lv <= 10u; ++lv) {
+        LevelData a{}, b{};
+        generate_level_by_index(lv, 20261225ULL, a);
+        generate_level_by_index(lv, 20261225ULL, b);
+        CHECK(a.level_checksum == b.level_checksum);
+        CHECK(a.level_index == lv);
+        CHECK(a.secrets.size() == 3u);
+        CHECK(a.targets.size() >= 20u);
+        CHECK(a.vertices.size() > 2000u);
+        prev_checksums[lv - 1u] = a.level_checksum;
+        for (u32 p = 0; p + 1u < lv; ++p) {
+            CHECK(prev_checksums[p] != a.level_checksum);  // Every single level L1-L10 is distinct!
+        }
+    }
 }
 
 }  // namespace

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include "core/config.h"
 #include "core/math.h"
 #include "gfx/gpu_types.h"
 #include "sim/collision.h"
@@ -36,7 +37,14 @@ struct PickupSpawn {
     Vec3       pos;
 };
 
+struct SecretZone {
+    Vec3 center;
+    f32  radius = 4.5f;
+    char label[40] = {};
+};
+
 struct LevelData {
+    u32                      level_index    = 1;  // 1..10 distinct ChristmasLand worlds!
     LevelMode                mode           = LevelMode::OnFootFPS;
     u64                      seed           = 1225ULL;
     u32                      level_checksum = 0;
@@ -49,11 +57,22 @@ struct LevelData {
     std::vector<u32>         indices;
     std::vector<TargetSpawn> targets;
     std::vector<PickupSpawn> pickups;
+    std::vector<SecretZone>  secrets;
     Vec3                     map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                     has_map_piece  = false;
+    Vec3                     exit_pos       = {0.0f, 0.0f, 0.0f};
+    bool                     has_exit       = false;
 };
 
-// Generates strictly separated On-Foot FPS or Pure 6DoF Flight PBR worlds from an 8-byte seed.
+// Generates any of the 10 distinct 5-10 minute procedural ChristmasLand mega-maps (L1-L10)
+// with strict FPS / Pure 6DoF separation, 3 Secret Areas each, and visible physical boundaries!
+void generate_level_by_index(
+    u32 level_1_to_10,
+    u64 seed,
+    LevelData& out,
+    PickupRuleMode pickup_rules = PickupRuleMode::All7Standard);
+
+// Backwards-compatible helper (maps OnFootFPS -> L1, Flight6DoF -> L3).
 void generate_level(LevelMode mode, u64 seed, LevelData& out);
 
 }  // namespace cd

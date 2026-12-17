@@ -61,6 +61,7 @@ struct GameWorld {
     Dof6Controller            dof6;
     std::vector<TargetEntity> targets;
     std::vector<PickupEntity> pickups;
+    std::vector<bool>         secret_found;
     PulseTracer               last_pulse{};
     WeaponSlot                active_weapon = WeaponSlot::CandyThrower;
 
@@ -86,6 +87,7 @@ struct GameWorld {
     char pickup_banner[72]   = {};
 
     bool map_piece_collected = false;
+    bool exit_gate_reached   = false;
 
     // Fixed-tick interpolation state for silky 120-240+ FPS rendering.
     Vec3 prev_cam_pos{};
@@ -99,10 +101,12 @@ struct GameWorld {
     u64  tick_count    = 0;
 
     void load_level(LevelMode mode, u64 seed);
+    void load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules = PickupRuleMode::All7Standard);
     void step(const UnifiedInput& in, const Config& cfg);
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
 
     u32         allies_count() const;
+    u32         secrets_found_count() const;
     u16         pickup_active_bitmask() const;
     const char* active_weapon_name() const;
     Vec3        interpolated_cam_pos(f32 alpha) const { return lerp(prev_cam_pos, curr_cam_pos, alpha); }

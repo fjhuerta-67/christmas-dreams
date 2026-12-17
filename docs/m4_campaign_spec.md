@@ -7,20 +7,22 @@
 
 ---
 
-## 1. The 8-Level Campaign Arc (Strictly Separated Modes — Never Mixed!)
+## 1. The 10-Level Campaign Arc (Strictly Separated Modes — Every Level Unique!)
 
-Each level uses its own **deterministic 64-bit procedural seed**, its own **dedicated Hi-Fi procedural song**, and strictly **one** movement mode & lighting mood:
+Each of the **10 levels (`L1–L10`)** uses its own **deterministic 64-bit procedural seed**, its own **distinct architecture & C64/Amiga demoscene visual FX**, its own **dedicated 48 kHz Hi-Fi procedural song**, and strictly **one** movement mode (never mixed):
 
-| Lvl | Name | Mode *(Strict)* | Lighting Mood | Signature Song *(48 kHz Hi-Fi)* | Key Story Beat & Unlock |
-| :-: | :--- | :--- | :--- | :--- | :--- |
-| **L1** | **Border of the North Pole: Peppermint Outpost** | **On-Foot FPS** | Polar Blue/Cyan Aurora + Warm Fairy Lights | *Jingle Bells* *(High-Tempo Festive Groove)* | Start with **Christmas Flute**; unlock **CandyThrower**; make your first Candy Cane & Giggly Elf allies and open the Candy Gate. |
-| **L2** | **The Frozen Nest** | **On-Foot FPS** | Polar Aurora Amphitheater + Warm Lantern Bridges | *Deck the Halls* *(Playful Brass & Sleigh Bells)* | Unlock **Party Popper**; meet & **befriend the Giant Pterodactyl** (climactic befriending encounter!) who reveals the **Map to the North Pole** is split into 3 pieces across the moonlit peaks. |
-| **L3** | **Moonlit Frost Canyons** | **Pure 6DoF Flight** *(Pterodactyl)* | **Bright Snowy Moonlight + Blazing Gold/Cyan Halos** | *Silent Night / O Holy Night* *(Soaring Cinematic Flight)* | First pure 6DoF flight riding your Pterodactyl! Evade/pacify **Nasty Hungry Birds** using 3D spherical audio and recover **North Pole Map Piece #1**. |
-| **L4** | **Gingerbread Boulevard & Polar Bear Plaza** | **On-Foot FPS** | Crisp Cyan Polar Lights + Cozy Bakery Fairy Lights | *Dance of the Sugar Plum Fairy* *(Celesta + Deep Bass)* | Unlock the **Whipped Cream Launcher (BFG!)**; face charging **Reindeer** and lumbering **Polar Bears** across multi-tier gingerbread courtyards. |
-| **L5** | **Aurora Ice Spires & Glacial Tunnels** | **Pure 6DoF Flight** *(Pterodactyl)* | **Bright Moonlight + Mirror Ice + Blazing Prismatic Halos** | *Carol of the Bells* *(Thrilling Fast Flight Theme)* | Descent-style 360° vertical ice shafts & sky arches; swooping **Nasty Bird** flocks attacking from above & below guard **North Pole Map Piece #2**. |
-| **L6** | **SPECIAL: Clockwork Toy Carousel *(Madness Level)*** | **On-Foot FPS** | Kaleidoscopic Warm Fairy Lights + Spinning Peppermint Gears + Polar Skylights | *Clockwork Toy World Madness* *(Hypnotic Escalating Carousel Homage — Toyland/Jingle Bells)* | Comedic sensory mayhem! Relentless ticking glockenspiel/calliope music-box energy, waves of **hyper-giggly Elves** bursting from toy doors, sliding Penguins, and spinning candy bridges! |
-| **L7** | **The Midnight Starlight Trench** | **Pure 6DoF Flight** *(Pterodactyl)* | **Blazing Full Moonlight + Comet-Trail Halo Rings** | *We Wish You a Merry Christmas* *(Heroic Brass & Celesta)* | Ultimate 6DoF aerial gauntlet dodging dense **Nasty Bird** squadrons through towering crystal arches to claim **North Pole Map Piece #3** and unlock Santa's Gates! |
-| **L8** | **Santa's Grand Workshop *(Final Boss)*** | **On-Foot FPS** | Monumental Golden Workshop Fairy Lights under Panoramic Polar Aurora Glass Dome | *Joy to the World* *(Grand Hi-Fi Finale Symphony)* | **3-Phase Santa Final Boss!** Convince Santa you're a nice Gingerbread Man (not his Christmas Eve snack!) and trigger the North Pole Group Celebration! |
+| Lvl | Name | Mode *(Strict)* | Distinct Architecture & C64 Demoscene Eye Candy | Signature Song *(48 kHz Hi-Fi)* |
+| :-: | :--- | :---: | :--- | :--- |
+| **L1** | **Peppermint Outpost** *(North Pole Border)* | **On-Foot FPS** | Cozy Gingerbread Village, Snow Igloos, Pavilion Tree, Snowmen, Nutcrackers • **Polar Aurora + C64 Fairy-Light Chaser Rasterbars + 3D Snowfall** | *Jingle Bells* *(Festive Groove)* |
+| **L2** | **The Frozen Nest** *(Befriend Pterodactyl!)* | **On-Foot FPS** | Colossal Circular Glacial Ice Amphitheater, Towering Ice Pillars, Lantern Bridges • **Amiga Copper-Bar Horizon + Dancing RGB Crystal Caustics** | *Deck the Halls* *(Playful Brass)* |
+| **L3** | **Moonlit Frost Canyons** *(Map Piece #1)* | **Pure 6DoF Flight** | Vast Snowy Moonlit Gorge, Mirror-Ice & Candy-Cane Sky Arches, Floating Toy Islands • **22° Lunar Halo + Parallax Demoscene Starfield + Jewel Rings** | *Silent Night / O Holy Night* |
+| **L4** | **Gingerbread Candy Factory** | **On-Foot FPS** | Multi-tier Bakery Boulevard, Spinning Peppermint Gears, Chocolate Fountain • **Rotozooming Peppermint Floors + Floating 3D Whipped-Cream Metaballs** | *Dance of the Sugar Plum Fairy* |
+| **L5** | **Plasma Aurora Tunnel** *(Map Piece #2)* | **Pure 6DoF Flight** | Descent-style 360° Translucent Ice Shafts & Neon Candy-Glass Cathedrals • **Full-Sky C64 Psychedelic Sine-Wave Plasma + Color-Cycling Tunnel Rings** | *Carol of the Bells* *(Fast Flight)* |
+| **L6** | **SPECIAL: Clockwork Toy Carousel *(Madness)*** | **On-Foot FPS** | Surreal Spinning Toy-Box Arena, Giant ABC Block Towers, Lollipop Forests • **12-Way Spinning C64 Kaleidoscope Sky & Floor + Rainbow Checkers** | *Clockwork Toy World Madness* |
+| **L7** | **Polar Bear Glacier Palace** | **On-Foot FPS** | Monumental Carved Ice Fortress, Mirrored Throne Gallery, Frozen Waterfalls • **C64 Moiré Optical Crystal Rings + Vertical Kefrens-Bar Aurora** | *God Rest Ye Merry Gentlemen* |
+| **L8** | **Comet Starlight Trench** *(Map Piece #3)* | **Pure 6DoF Flight** | Arctic Stratosphere Canyon, Floating Crystal Comets & Inverted Snow Peaks • **Classic Amiga Warp Starfield + Prismatic Comet Trails + Copper Horizon** | *We Wish You a Merry Christmas* |
+| **L9** | **Neon Gift Vault** *(Pre-Boss Gauntlet)* | **On-Foot FPS** | Stacked Present Skyscrapers, Glowing Conveyor Bridges, Orbiting Ornament Chandeliers • **C64 Sine-Wave Color-Cycling Floor + Dancing Light Beams** | *Hark! The Herald Angels Sing* |
+| **L10** | **Santa's Grand Workshop *(Final Boss)*** | **On-Foot FPS** | Monumental Circular Toy-Story Workshop under Panoramic Glass Aurora Dome • **Dual-Layer Plasma Aurora + Golden Copper-Bars + HDR Fireworks!** | *Joy to the World* *(Grand Finale)* |
 
 ---
 

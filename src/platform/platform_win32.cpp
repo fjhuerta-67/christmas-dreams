@@ -130,6 +130,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_TAB)    g_w32.input->req_toggle_mode     = true;
                 if (wp == VK_F1)     g_w32.input->req_mode_fps        = true;
                 if (wp == VK_F2)     g_w32.input->req_mode_6dof       = true;
+                if (wp == VK_OEM_4)  g_w32.input->req_level_step      = -1;  // '[' Prev Level
+                if (wp == VK_OEM_6)  g_w32.input->req_level_step      =  1;  // ']' Next Level
                 if (wp == 'N')       g_w32.input->req_new_seed        = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -245,6 +247,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_toggle_mode = false;
     input.req_mode_fps    = false;
     input.req_mode_6dof   = false;
+    input.req_level_step  = 0;
     input.req_new_seed    = false;
     input.req_quit        = false;
 

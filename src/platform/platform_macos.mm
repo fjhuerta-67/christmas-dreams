@@ -99,6 +99,8 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x30: g_input->req_toggle_mode = true; break;  // Tab
         case 0x7A: g_input->req_mode_fps    = true; break;  // F1
         case 0x78: g_input->req_mode_6dof   = true; break;  // F2
+        case 0x21: g_input->req_level_step  = -1; break;    // '[' Previous Level (L1..L10)
+        case 0x1E: g_input->req_level_step  =  1; break;    // ']' Next Level (L1..L10)
         case 0x2D: g_input->req_new_seed    = true; break;  // N
         case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
         case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
@@ -338,6 +340,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_toggle_mode = false;
     input.req_mode_fps    = false;
     input.req_mode_6dof   = false;
+    input.req_level_step  = 0;
     input.req_new_seed    = false;
     input.req_quit        = false;
 

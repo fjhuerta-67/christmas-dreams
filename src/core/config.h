@@ -34,10 +34,23 @@ enum class GraphicsQuality : u8 {
     Ultra  = 3,  // Max Cinema VFX: Full RT + Dual-Ring Bloom + Boosted Flares & Diamond Sparkles
 };
 
+enum class DemosceneFxLevel : u8 {
+    Subtle          = 0,  // Calm Toy-Story photorealistic mood
+    ClassicC64      = 1,  // Classic C64/Amiga rasterbars, plasma, caustics & kaleidoscopes (Default!)
+    FullPsychedelic = 2,  // Hardcore C64 demoscene overdrive — vivid dancing colors & cycling skies!
+};
+
+enum class PickupRuleMode : u8 {
+    All7Standard    = 0,  // All 7 pickups incl. Ultimate Christmas Treat Jar!
+    ClassicAmmoOnly = 1,  // Candy, Confetti, Cream & Warm Milk only
+    ChaosDoubleJars = 2,  // Party Chaos: extra Treat Jars, Super Cocoa & Whipped Cream BFG!
+};
+
 enum class DeathmatchMode : u8 {
-    TimedJoyTag       = 0,  // Default (M2 locked)
+    TimedJoyTag       = 0,  // Default PartyMatch mode (M2 locked)
     LastSeriousCookie = 1,  // Cheer-Squad mode
 };
+using PartyMatchMode = DeathmatchMode;
 
 enum class HdrMode : u8 {
     Auto  = 0,
@@ -107,14 +120,17 @@ struct KeyBindings {
 };
 
 struct Config {
-    // 1. Difficulty Level (scales Treat Jar Invincibility duration & nibble intensity!)
-    DifficultyLevel difficulty = DifficultyLevel::FestiveBaker;
+    // 1. Difficulty Level & Active Campaign Level (1..10)
+    DifficultyLevel difficulty   = DifficultyLevel::FestiveBaker;
+    u32             active_level = 1;  // 1..10 (strictly separated On-Foot FPS & Pure 6DoF!)
 
-    // Deathmatch & Match
+    // PartyMatch (Multiplayer — formerly Deathmatch!)
     DeathmatchMode dm_mode           = DeathmatchMode::TimedJoyTag;
     u32            dm_max_players    = 16;
     u32            dm_time_limit_sec = 300;
     LevelMode      dm_arena_mode     = LevelMode::OnFootFPS;
+    u32            pm_arena_level    = 1;  // 1..10 selectable PartyMatch arena!
+    PickupRuleMode pm_pickup_rules   = PickupRuleMode::All7Standard;
     u64            dm_seed           = 0;  // 0 = random
 
     // 2. Controls (Keyboard/Mouse, Gamepad Controller, Touch Screen + Customizable Keybinds!)
@@ -139,6 +155,7 @@ struct Config {
     u32              window_width      = 1280;
     u32              window_height     = 720;
     GraphicsQuality  graphics_quality  = GraphicsQuality::High;
+    DemosceneFxLevel demoscene_fx      = DemosceneFxLevel::ClassicC64;
     HdrMode          hdr_mode          = HdrMode::Auto;
     u32              hdr_peak_nits     = 1000;
     RtTier           rt_tier           = RtTier::Auto;
@@ -161,6 +178,11 @@ const char* audio_mode_label(SpatialAudioMode m);
 const char* resolution_preset_label(ResolutionPreset p);
 void        resolution_preset_dims(ResolutionPreset p, u32& out_w, u32& out_h);
 const char* graphics_quality_label(GraphicsQuality q);
+const char* demoscene_fx_label(DemosceneFxLevel fx);
+const char* pickup_rule_label(PickupRuleMode r);
+LevelMode   level_mode_for_index(u32 level_1_to_10);
+const char* level_name_short(u32 level_1_to_10);
+const char* level_fx_tagline(u32 level_1_to_10);
 const char* key_code_label(KeyCode k);
 
 bool load_config(const char* path, Config& out_cfg);

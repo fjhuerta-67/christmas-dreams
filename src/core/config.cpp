@@ -90,6 +90,64 @@ const char* graphics_quality_label(GraphicsQuality q) {
     return "HIGH (RT + FLARES)";
 }
 
+const char* demoscene_fx_label(DemosceneFxLevel fx) {
+    switch (fx) {
+        case DemosceneFxLevel::Subtle:          return "SUBTLE (CALM PIXAR)";
+        case DemosceneFxLevel::ClassicC64:      return "CLASSIC C64 DEMOSCENE";
+        case DemosceneFxLevel::FullPsychedelic: return "FULL PSYCHEDELIC C64!";
+    }
+    return "CLASSIC C64 DEMOSCENE";
+}
+
+const char* pickup_rule_label(PickupRuleMode r) {
+    switch (r) {
+        case PickupRuleMode::All7Standard:    return "ALL 7 (INC. TREAT JAR)";
+        case PickupRuleMode::ClassicAmmoOnly: return "CLASSIC AMMO & MILK";
+        case PickupRuleMode::ChaosDoubleJars: return "PARTY CHAOS (2X JARS!)";
+    }
+    return "ALL 7 (INC. TREAT JAR)";
+}
+
+LevelMode level_mode_for_index(u32 level_1_to_10) {
+    // Strictly separated: L3, L5, L8 are Pure 6DoF Pterodactyl Flight; all others are On-Foot FPS!
+    if (level_1_to_10 == 3u || level_1_to_10 == 5u || level_1_to_10 == 8u) {
+        return LevelMode::Flight6DoF;
+    }
+    return LevelMode::OnFootFPS;
+}
+
+const char* level_name_short(u32 level_1_to_10) {
+    switch (level_1_to_10) {
+        case 1:  return "L1 PEPPERMINT OUTPOST";
+        case 2:  return "L2 THE FROZEN NEST";
+        case 3:  return "L3 MOONLIT CANYONS (6DOF)";
+        case 4:  return "L4 CANDY FACTORY";
+        case 5:  return "L5 PLASMA TUNNEL (6DOF)";
+        case 6:  return "L6 CLOCKWORK MADNESS";
+        case 7:  return "L7 GLACIER PALACE";
+        case 8:  return "L8 COMET TRENCH (6DOF)";
+        case 9:  return "L9 NEON GIFT VAULT";
+        case 10: return "L10 SANTAS WORKSHOP";
+        default: return "L1 PEPPERMINT OUTPOST";
+    }
+}
+
+const char* level_fx_tagline(u32 level_1_to_10) {
+    switch (level_1_to_10) {
+        case 1:  return "POLAR AURORA + C64 CHASER BARS";
+        case 2:  return "AMIGA COPPER BARS + RGB CAUSTICS";
+        case 3:  return "22-DEG LUNAR HALO + STARFIELD";
+        case 4:  return "ROTOZOOM FLOORS + 3D METABALLS";
+        case 5:  return "C64 SINE PLASMA + NEON TUNNEL";
+        case 6:  return "12-WAY KALEIDOSCOPE + CHECKERS";
+        case 7:  return "MOIRE CRYSTAL RINGS + KEFRENS";
+        case 8:  return "AMIGA WARP STARS + COMET TRAILS";
+        case 9:  return "C64 COLOR-CYCLE FLOOR + BEAMS";
+        case 10: return "DUAL PLASMA DOME + FIREWORKS";
+        default: return "POLAR AURORA";
+    }
+}
+
 const char* key_code_label(KeyCode k) {
     static const char* kNames[] = {
         "NONE",
@@ -169,6 +227,18 @@ void apply_kv(const char* key, const char* val, Config& c) {
         else if (eq(val, "medium")) c.graphics_quality = GraphicsQuality::Medium;
         else if (eq(val, "high")) c.graphics_quality = GraphicsQuality::High;
         else if (eq(val, "ultra")) c.graphics_quality = GraphicsQuality::Ultra;
+    } else if (eq(key, "demoscene_fx")) {
+        if (eq(val, "subtle")) c.demoscene_fx = DemosceneFxLevel::Subtle;
+        else if (eq(val, "classic_c64")) c.demoscene_fx = DemosceneFxLevel::ClassicC64;
+        else if (eq(val, "full_psychedelic")) c.demoscene_fx = DemosceneFxLevel::FullPsychedelic;
+    } else if (eq(key, "active_level")) {
+        c.active_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
+    } else if (eq(key, "pm_arena_level")) {
+        c.pm_arena_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
+    } else if (eq(key, "pm_pickup_rules")) {
+        if (eq(val, "all_7")) c.pm_pickup_rules = PickupRuleMode::All7Standard;
+        else if (eq(val, "classic_ammo")) c.pm_pickup_rules = PickupRuleMode::ClassicAmmoOnly;
+        else if (eq(val, "chaos_double")) c.pm_pickup_rules = PickupRuleMode::ChaosDoubleJars;
     } else if (eq(key, "dm_mode")) {
         if (eq(val, "timed_joy_tag")) c.dm_mode = DeathmatchMode::TimedJoyTag;
         else if (eq(val, "last_serious_cookie")) c.dm_mode = DeathmatchMode::LastSeriousCookie;
@@ -269,6 +339,16 @@ const char* qual_str(GraphicsQuality q) {
     if (q == GraphicsQuality::Ultra) return "ultra";
     return "high";
 }
+const char* demo_fx_str(DemosceneFxLevel fx) {
+    if (fx == DemosceneFxLevel::Subtle) return "subtle";
+    if (fx == DemosceneFxLevel::FullPsychedelic) return "full_psychedelic";
+    return "classic_c64";
+}
+const char* pickup_rule_str(PickupRuleMode r) {
+    if (r == PickupRuleMode::ClassicAmmoOnly) return "classic_ammo";
+    if (r == PickupRuleMode::ChaosDoubleJars) return "chaos_double";
+    return "all_7";
+}
 const char* dm_mode_str(DeathmatchMode m) {
     return m == DeathmatchMode::LastSeriousCookie ? "last_serious_cookie" : "timed_joy_tag";
 }
@@ -363,18 +443,22 @@ bool save_config(const char* path, const Config& c) {
     std::fprintf(f,
         "# Christmas Dreams - Config Options\n"
         "[game]\n"
-        "difficulty = %s\n\n"
-        "[deathmatch]\n"
+        "difficulty = %s\n"
+        "active_level = %u\n\n"
+        "[partymatch]\n"
         "dm_mode = %s\n"
         "dm_max_players = %u\n"
         "dm_time_limit_sec = %u\n"
         "dm_arena_mode = %s\n"
+        "pm_arena_level = %u\n"
+        "pm_pickup_rules = %s\n"
         "dm_seed = %llu\n\n"
         "[graphics]\n"
         "res_preset = %s\n"
         "window_width = %u\n"
         "window_height = %u\n"
         "graphics_quality = %s\n"
+        "demoscene_fx = %s\n"
         "hdr_mode = %s\n"
         "hdr_peak_nits = %u\n"
         "rt_tier = %s\n"
@@ -413,15 +497,19 @@ bool save_config(const char* path, const Config& c) {
         "net_max_kbps = %u\n"
         "udp_port = %u\n",
         diff_str(c.difficulty),
+        c.active_level,
         dm_mode_str(c.dm_mode),
         c.dm_max_players,
         c.dm_time_limit_sec,
         c.dm_arena_mode == LevelMode::Flight6DoF ? "6dof" : "fps",
+        c.pm_arena_level,
+        pickup_rule_str(c.pm_pickup_rules),
         static_cast<unsigned long long>(c.dm_seed),
         res_str(c.res_preset),
         c.window_width,
         c.window_height,
         qual_str(c.graphics_quality),
+        demo_fx_str(c.demoscene_fx),
         hdr_mode_str(c.hdr_mode),
         c.hdr_peak_nits,
         rt_tier_str(c.rt_tier),

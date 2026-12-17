@@ -195,7 +195,8 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 8;
     if (p == MenuPage::Controls) return 17;
-    return 14;  // Advanced: 4 Sound + 4 Video + 4 Quality/FOV + Apply + Back
+    if (p == MenuPage::PartyMatch) return 9;
+    return 15;  // Advanced: 4 Sound + 4 Video + 5 Quality/C64 FX/FOV + Apply + Back
 }
 
 void draw_gingerbread_face(UiBuilder& ui, f32 cx, f32 cy, f32 h, const GameWorld& w) {
@@ -374,26 +375,71 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         } else if (cursor == 1 && (dir != 0 || activate)) {
             int d = (static_cast<int>(cfg.difficulty) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.difficulty = static_cast<DifficultyLevel>(d);
-        } else if (cursor == 2 && activate) {
+        } else if (cursor == 2 && (dir != 0 || activate)) {
+            if (dir != 0) {
+                int lv = (static_cast<int>(cfg.active_level) - 1 + dir + 10) % 10 + 1;
+                cfg.active_level = static_cast<u32>(lv);
+            } else {
+                act.load_level_now = true;
+                act.target_level   = cfg.active_level;
+                menu_open          = false;
+                act.resume_game    = true;
+            }
+        } else if (cursor == 3 && activate) {
             page   = MenuPage::Controls;
             cursor = 0;
-        } else if (cursor == 3 && activate) {
+        } else if (cursor == 4 && activate) {
             page   = MenuPage::Advanced;
             cursor = 0;
-        } else if (cursor == 4 && (dir != 0 || activate)) {
-            cfg.dm_mode = (cfg.dm_mode == DeathmatchMode::TimedJoyTag)
-                              ? DeathmatchMode::LastSeriousCookie
-                              : DeathmatchMode::TimedJoyTag;
         } else if (cursor == 5 && activate) {
-            act.toggle_mode = true;
-            menu_open       = false;
-            act.resume_game = true;
+            page   = MenuPage::PartyMatch;
+            cursor = 0;
         } else if (cursor == 6 && activate) {
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CONFIG.INI SAVED!");
             saved_flash = 2.0f;
         } else if (cursor == 7 && activate) {
             act.quit_game = true;
+        }
+    } else if (page == MenuPage::PartyMatch) {
+        if (cursor == 0 && (dir != 0 || activate)) {
+            cfg.dm_mode = (cfg.dm_mode == DeathmatchMode::TimedJoyTag)
+                              ? DeathmatchMode::LastSeriousCookie
+                              : DeathmatchMode::TimedJoyTag;
+        } else if (cursor == 1 && (dir != 0 || activate)) {
+            int lv = (static_cast<int>(cfg.pm_arena_level) - 1 + (dir != 0 ? dir : 1) + 10) % 10 + 1;
+            cfg.pm_arena_level = static_cast<u32>(lv);
+            cfg.dm_arena_mode  = level_mode_for_index(cfg.pm_arena_level);
+        } else if (cursor == 2 && (dir != 0 || activate)) {
+            int np = static_cast<int>(cfg.dm_max_players) + (dir != 0 ? dir * 2 : 2);
+            if (np > 16) np = 2;
+            if (np < 2) np = 16;
+            cfg.dm_max_players = static_cast<u32>(np);
+        } else if (cursor == 3 && (dir != 0 || activate)) {
+            const u32 times[5] = {120, 180, 300, 600, 900};
+            int idx = 2;
+            for (int k = 0; k < 5; ++k) if (cfg.dm_time_limit_sec == times[k]) idx = k;
+            cfg.dm_time_limit_sec = times[(idx + (dir != 0 ? dir : 1) + 5) % 5];
+        } else if (cursor == 4 && (dir != 0 || activate)) {
+            int r = (static_cast<int>(cfg.pm_pickup_rules) + (dir != 0 ? dir : 1) + 3) % 3;
+            cfg.pm_pickup_rules = static_cast<PickupRuleMode>(r);
+        } else if (cursor == 5 && (dir != 0 || activate)) {
+            int np = (static_cast<int>(cfg.net_profile) + (dir != 0 ? dir : 1) + 3) % 3;
+            cfg.net_profile = static_cast<NetProfile>(np);
+        } else if (cursor == 6 && dir != 0) {
+            int p = static_cast<int>(cfg.udp_port) + dir;
+            cfg.udp_port = static_cast<u16>(clamp_val(p, 1024, 65535));
+        } else if (cursor == 7 && activate) {
+            cfg.active_level    = cfg.pm_arena_level;
+            act.load_level_now  = true;
+            act.target_level    = cfg.pm_arena_level;
+            act.save_config_now = true;
+            menu_open           = false;
+            act.resume_game     = true;
+        } else if (cursor == 8 && activate) {
+            act.save_config_now = true;
+            page   = MenuPage::Main;
+            cursor = 5;
         }
     } else if (page == MenuPage::Controls) {
         if (cursor == 0 && (dir != 0 || activate)) {
@@ -450,24 +496,27 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             int q = (static_cast<int>(cfg.graphics_quality) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.graphics_quality = static_cast<GraphicsQuality>(q);
         } else if (cursor == 9 && (dir != 0 || activate)) {
+            int fx = (static_cast<int>(cfg.demoscene_fx) + (dir != 0 ? dir : 1) + 3) % 3;
+            cfg.demoscene_fx = static_cast<DemosceneFxLevel>(fx);
+        } else if (cursor == 10 && (dir != 0 || activate)) {
             cfg.anamorphic_flares = !cfg.anamorphic_flares;
-        } else if (cursor == 10 && dir != 0) {
+        } else if (cursor == 11 && dir != 0) {
             cfg.fov_fps  = clamp_val(cfg.fov_fps  + static_cast<f32>(dir) * 5.0f, 75.0f, 120.0f);
             cfg.fov_6dof = clamp_val(cfg.fov_6dof + static_cast<f32>(dir) * 5.0f, 80.0f, 125.0f);
-        } else if (cursor == 11 && (dir != 0 || activate)) {
+        } else if (cursor == 12 && (dir != 0 || activate)) {
             const u32 caps[5] = {0, 60, 120, 144, 240};
             int idx = 0;
             for (int i = 0; i < 5; ++i) if (cfg.fps_cap == caps[i]) idx = i;
             cfg.fps_cap = caps[(idx + (dir != 0 ? dir : 1) + 5) % 5];
-        } else if (cursor == 12 && activate) {
+        } else if (cursor == 13 && activate) {
             act.apply_video_res = true;
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "APPLIED %uX%u & SAVED!", cfg.window_width, cfg.window_height);
             saved_flash = 2.2f;
-        } else if (cursor == 13 && activate) {
+        } else if (cursor == 14 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
-            cursor = 3;
+            cursor = 4;
         }
     }
     return act;
@@ -491,18 +540,26 @@ void build_hud_and_menu_ui(
     ui.quad(0.0f, 0.0f, 1.0f, 0.052f, 0.03f, 0.06f, 0.13f, 0.72f);
     ui.quad(0.0f, 0.052f, 1.0f, 0.003f, 0.96f, 0.76f, 0.22f, 0.85f);
 
-    if (is_6dof) {
-        ui.text_script(0.014f, 0.014f, 0.023f, "Moonlit 6DoF Flight", 0.38f, 0.96f, 1.00f, 1.0f, false);
-    } else {
-        ui.text_script(0.014f, 0.014f, 0.023f, "ChristmasLand FPS", 1.00f, 0.86f, 0.32f, 1.0f, false);
-    }
+    // Left: Current Level Name (1..10) in festive holiday calligraphic script!
+    ui.text_script(0.014f, 0.014f, 0.022f, level_name_short(world.level.level_index),
+                   is_6dof ? 0.38f : 1.00f, is_6dof ? 0.96f : 0.86f, is_6dof ? 1.00f : 0.32f, 1.0f, false);
 
-    // Center Objective (Allies in FPS, Map Piece Compass & Distance in 6DoF!)
+    // Center Objective: Allies + Secrets (X/3) + Exit Gate or Map Piece Compass!
     if (!is_6dof) {
-        std::snprintf(buf, sizeof(buf), "ALLIES: %u / %zu", world.allies_count(), world.targets.size());
-        ui.text_centered(0.50f, 0.015f, 0.024f, buf, 0.28f, 1.00f, 0.56f);
+        Vec3 to_ex = world.level.exit_pos - world.curr_cam_pos;
+        f32 dist   = length(to_ex);
+        Vec3 dir   = normalize_or(to_ex);
+        f32 side   = dot(dir, world.curr_cam_rot.right());
+        f32 fwd    = dot(dir, world.curr_cam_rot.forward());
+        const char* arrow = (fwd < 0.0f) ? "V" : (side < -0.25f ? "<<" : (side > 0.25f ? ">>" : "^"));
+        std::snprintf(buf, sizeof(buf), "ALLIES %u/%zu | SECRETS %u/%zu | EXIT %.0fM %s",
+                      world.allies_count(), world.targets.size(),
+                      world.secrets_found_count(), world.level.secrets.size(), dist, arrow);
+        ui.text_centered(0.51f, 0.017f, 0.020f, buf, 0.28f, 1.00f, 0.56f);
     } else if (world.map_piece_collected) {
-        ui.text_centered(0.50f, 0.015f, 0.024f, "MAP PIECE COLLECTED! FLY FREE!", 1.00f, 0.84f, 0.22f);
+        std::snprintf(buf, sizeof(buf), "MAP PIECE FOUND! | SECRETS %u/%zu | [ ] NEXT LVL",
+                      world.secrets_found_count(), world.level.secrets.size());
+        ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.84f, 0.22f);
     } else {
         Vec3 to_mp = world.level.map_piece_pos - world.curr_cam_pos;
         f32 dist   = length(to_mp);
@@ -510,8 +567,9 @@ void build_hud_and_menu_ui(
         f32 side   = dot(dir, world.curr_cam_rot.right());
         f32 fwd    = dot(dir, world.curr_cam_rot.forward());
         const char* arrow = (fwd < 0.0f) ? "BEHIND" : (side < -0.25f ? "<<<" : (side > 0.25f ? ">>>" : "^"));
-        std::snprintf(buf, sizeof(buf), "MAP PIECE: %.0FM %s", dist, arrow);
-        ui.text_centered(0.50f, 0.015f, 0.024f, buf, 1.00f, 0.45f, 0.92f);
+        std::snprintf(buf, sizeof(buf), "MAP PIECE %.0fM %s | SECRETS %u/%zu",
+                      dist, arrow, world.secrets_found_count(), world.level.secrets.size());
+        ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
     // Right FPS + Quality + Menu Hint
@@ -642,9 +700,10 @@ void build_hud_and_menu_ui(
     ui.quad(0.16f, 0.10f, 0.68f, 0.075f, 0.56f, 0.06f, 0.12f, 0.96f);
     ui.quad(0.16f, 0.175f, 0.68f, 0.004f, 0.96f, 0.76f, 0.22f, 1.0f);
 
-    const char* title = (ui_state.page == MenuPage::Main)     ? "Christmas Dreams - Config"
-                      : (ui_state.page == MenuPage::Controls) ? "Controls - Keys, Gamepad & Touch"
-                                                              : "Advanced - Sound, Video & Quality";
+    const char* title = (ui_state.page == MenuPage::Main)       ? "Christmas Dreams - Config"
+                      : (ui_state.page == MenuPage::Controls)   ? "Controls - Keys, Gamepad & Touch"
+                      : (ui_state.page == MenuPage::PartyMatch) ? "PartyMatch - 16P Arena Setup"
+                                                                : "Advanced - Sound, Video & C64 FX";
     ui.text_script_centered(0.50f, 0.120f, 0.030f, title, 1.0f, 0.94f, 0.72f, 1.0f, true);
 
     char rows[18][96];
@@ -653,14 +712,25 @@ void build_hud_and_menu_ui(
     if (ui_state.page == MenuPage::Main) {
         std::snprintf(rows[0], sizeof(rows[0]), "RESUME CHRISTMAS DREAMS");
         std::snprintf(rows[1], sizeof(rows[1]), "1. DIFFICULTY LEVEL : < %s >", difficulty_label(cfg.difficulty));
-        std::snprintf(rows[2], sizeof(rows[2]), "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
-        std::snprintf(rows[3], sizeof(rows[3]), "3. ADVANCED OPTIONS (SOUND / VIDEO / QUALITY) ->");
-        std::snprintf(rows[4], sizeof(rows[4]), "DEATHMATCH MODE     : < %s >",
-                      cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG" : "LAST SERIOUS COOKIE");
-        std::snprintf(rows[5], sizeof(rows[5]), "SWITCH PLAY MODE    : [ %s ]",
-                      is_6dof ? "SWITCH TO ON-FOOT FPS" : "SWITCH TO PURE 6DOF FLIGHT");
+        std::snprintf(rows[2], sizeof(rows[2]), "JUMP TO LEVEL (1-10): < %s > (ENTER)", level_name_short(cfg.active_level));
+        std::snprintf(rows[3], sizeof(rows[3]), "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
+        std::snprintf(rows[4], sizeof(rows[4]), "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
+        std::snprintf(rows[5], sizeof(rows[5]), "4. PARTYMATCH SETUP (16P ARENA / RULES / NET) ->");
         std::snprintf(rows[6], sizeof(rows[6]), "SAVE SETTINGS TO CONFIG.INI");
         std::snprintf(rows[7], sizeof(rows[7]), "QUIT TO DESKTOP");
+    } else if (ui_state.page == MenuPage::PartyMatch) {
+        std::snprintf(rows[0], sizeof(rows[0]), "PARTYMATCH MODE     : < %s >",
+                      cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG (DEFAULT)" : "LAST SERIOUS COOKIE");
+        std::snprintf(rows[1], sizeof(rows[1]), "PARTYMATCH ARENA    : < %s >", level_name_short(cfg.pm_arena_level));
+        std::snprintf(rows[2], sizeof(rows[2]), "MAX PLAYERS         : < %u PLAYERS >", cfg.dm_max_players);
+        std::snprintf(rows[3], sizeof(rows[3]), "MATCH TIME LIMIT    : < %u MIN >", cfg.dm_time_limit_sec / 60u);
+        std::snprintf(rows[4], sizeof(rows[4]), "BONUS PICKUP RULES  : < %s >", pickup_rule_label(cfg.pm_pickup_rules));
+        std::snprintf(rows[5], sizeof(rows[5]), "SLOW-NET PROFILE    : < %s >",
+                      cfg.net_profile == NetProfile::SlowNet20Hz ? "SLOW-NET 20HZ (<6.5KB/S)"
+                      : (cfg.net_profile == NetProfile::Normal30Hz ? "NORMAL 30HZ" : "AUTO ADAPTIVE"));
+        std::snprintf(rows[6], sizeof(rows[6]), "UDP PORT            : < %u >", static_cast<unsigned>(cfg.udp_port));
+        std::snprintf(rows[7], sizeof(rows[7]), "PLAY SELECTED PARTYMATCH ARENA NOW!");
+        std::snprintf(rows[8], sizeof(rows[8]), "<- BACK TO MAIN MENU");
     } else if (ui_state.page == MenuPage::Controls) {
         std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", control_device_label(cfg.control_device));
         std::snprintf(rows[1],  sizeof(rows[1]),  "TOUCH HUD OVERLAY   : < %s >", cfg.touch_hud_overlay ? "ON" : "OFF");
@@ -702,15 +772,16 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[7],  sizeof(rows[7]),  "   HDR OUTPUT       : < %s >",
                       cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR10 / EDR" : "AUTO"));
         std::snprintf(rows[8],  sizeof(rows[8]),  "C. GRAPHICS QUALITY : < %s >", graphics_quality_label(cfg.graphics_quality));
-        std::snprintf(rows[9],  sizeof(rows[9]),  "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
-        std::snprintf(rows[10], sizeof(rows[10]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
+        std::snprintf(rows[9],  sizeof(rows[9]),  "   DEMOSCENE C64 FX : < %s >", demoscene_fx_label(cfg.demoscene_fx));
+        std::snprintf(rows[10], sizeof(rows[10]), "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
+        std::snprintf(rows[11], sizeof(rows[11]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
         if (cfg.fps_cap == 0) {
-            std::snprintf(rows[11], sizeof(rows[11]), "   FPS CAP          : < UNCAPPED >");
+            std::snprintf(rows[12], sizeof(rows[12]), "   FPS CAP          : < UNCAPPED >");
         } else {
-            std::snprintf(rows[11], sizeof(rows[11]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
+            std::snprintf(rows[12], sizeof(rows[12]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
         }
-        std::snprintf(rows[12], sizeof(rows[12]), "APPLY RESOLUTION & SAVE CONFIG.INI");
-        std::snprintf(rows[13], sizeof(rows[13]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[13], sizeof(rows[13]), "APPLY RESOLUTION & SAVE CONFIG.INI");
+        std::snprintf(rows[14], sizeof(rows[14]), "<- BACK TO MAIN MENU");
     }
 
     const f32 list_top = 0.215f;

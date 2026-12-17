@@ -7,7 +7,11 @@
 namespace cd {
 
 void GameWorld::load_level(LevelMode mode, u64 seed) {
-    generate_level(mode, seed, level);
+    load_level_index(mode == LevelMode::Flight6DoF ? 3u : 1u, seed, PickupRuleMode::All7Standard);
+}
+
+void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules) {
+    generate_level_by_index(level_1_to_10, seed, level, rules);
 
     fps.reset(level.spawn_pos, 0.0f);
     dof6.reset(level.spawn_pos, level.spawn_rot);
@@ -36,6 +40,7 @@ void GameWorld::load_level(LevelMode mode, u64 seed) {
         p.active   = true;
         pickups.push_back(p);
     }
+    secret_found.assign(level.secrets.size(), false);
 
     last_pulse          = {};
     lives               = 3;
@@ -49,12 +54,13 @@ void GameWorld::load_level(LevelMode mode, u64 seed) {
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
     bleep_used_in_level = false;
-    face_happy_timer    = 0.0f;
+    face_happy_timer    = 1.2f;
     face_hurt_timer     = 0.0f;
     face_bleep_timer    = 0.0f;
-    pickup_banner_timer = 0.0f;
-    pickup_banner[0]    = '\0';
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s", level_name_short(level.level_index));
+    pickup_banner_timer = 2.8f;
     map_piece_collected = false;
+    exit_gate_reached   = false;
     sim_time            = 0.0f;
     fire_cooldown       = 0.0f;
     weapon_recoil       = 0.0f;
@@ -139,6 +145,25 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
 
     Vec3 player_pos = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+
+    // Discover Hidden Secret Areas (3 per mega-map!)
+    for (std::size_t s = 0; s < level.secrets.size() && s < secret_found.size(); ++s) {
+        if (!secret_found[s] && length(player_pos - level.secrets[s].center) <= level.secrets[s].radius) {
+            secret_found[s]     = true;
+            face_happy_timer    = 2.2f;
+            pickup_banner_timer = 3.4f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "SECRET (%u/%zu): %s",
+                          secrets_found_count(), level.secrets.size(), level.secrets[s].label);
+        }
+    }
+
+    // Detect reaching Exit Candy Gate in FPS mega-maps!
+    if (level.has_exit && !exit_gate_reached && length(player_pos - level.exit_pos) <= 4.5f) {
+        exit_gate_reached   = true;
+        face_happy_timer    = 2.5f;
+        pickup_banner_timer = 3.5f;
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
+    }
 
     // Collect & respawn floating procedural Bonus Pickups!
     const f32 collect_r = (level.mode == LevelMode::OnFootFPS) ? 1.75f : 3.2f;
@@ -337,6 +362,14 @@ u32 GameWorld::allies_count() const {
     return n;
 }
 
+u32 GameWorld::secrets_found_count() const {
+    u32 n = 0;
+    for (bool f : secret_found) {
+        if (f) ++n;
+    }
+    return n;
+}
+
 u16 GameWorld::pickup_active_bitmask() const {
     u16 mask = 0;
     for (std::size_t i = 0; i < pickups.size() && i < 16; ++i) {
@@ -470,9 +503,29 @@ void GameWorld::fill_scene_uniforms(
         (flip_y_for_vk ? (1u << 18u) : 0u) |
         (qual << 19u);
 
+    // Proximity Top-20 Light Selector (keeps 240x240m 6-district mega-maps locked at 120+ FPS!)
+    constexpr u32 kMaxStatic = 20u;
+    u32 best_l_idx[kMaxStatic];
+    f32 best_l_d2[kMaxStatic];
+    u32 best_l_cnt = 0;
+    for (u32 i = 0; i < static_cast<u32>(level.lights.size()); ++i) {
+        f32 d2 = length_sq(level.lights[i].pos - cam_pos);
+        if (best_l_cnt < kMaxStatic) {
+            best_l_idx[best_l_cnt] = i;
+            best_l_d2[best_l_cnt]  = d2;
+            ++best_l_cnt;
+        } else {
+            u32 worst = 0;
+            for (u32 k = 1; k < kMaxStatic; ++k) if (best_l_d2[k] > best_l_d2[worst]) worst = k;
+            if (d2 < best_l_d2[worst]) {
+                best_l_idx[worst] = i;
+                best_l_d2[worst]  = d2;
+            }
+        }
+    }
     u32 lc = 0;
-    for (const auto& l : level.lights) {
-        if (lc >= 20u) break;  // Evaluated per-vertex (Gouraud!) -> 20 rich village/lamp lights for free!
+    for (u32 k = 0; k < best_l_cnt; ++k) {
+        const auto& l = level.lights[best_l_idx[k]];
         u.light_pos_rad[lc] = Vec4(l.pos, l.radius);
         u.light_col_int[lc] = Vec4(l.color, l.intensity);
         ++lc;
@@ -491,19 +544,41 @@ void GameWorld::fill_scene_uniforms(
     }
     for (const auto& t : targets) {
         if (!t.is_ally || lc >= 24u) continue;
+        if (length_sq(t.pos - cam_pos) > 45.0f * 45.0f) continue;
         u.light_pos_rad[lc] = Vec4(t.pos + Vec3{0.0f, 1.5f, 0.0f}, 14.0f);
         u.light_col_int[lc] = Vec4({1.0f, 0.82f, 0.25f}, 16.0f);
         ++lc;
     }
 
-    u32 sc = min_val(static_cast<u32>(level.sdf_boxes.size()), 24u);
-    for (u32 i = 0; i < sc; ++i) {
-        u.sdf_center_mat[i]  = Vec4(level.sdf_boxes[i].center, static_cast<f32>(level.sdf_boxes[i].mat));
-        u.sdf_halfext_pad[i] = Vec4(level.sdf_boxes[i].half_ext, 0.0f);
+    // Proximity Top-24 RT Occluder Selector around the player!
+    constexpr u32 kMaxRt = 24u;
+    u32 best_s_idx[kMaxRt];
+    f32 best_s_d2[kMaxRt];
+    u32 sc = 0;
+    for (u32 i = 0; i < static_cast<u32>(level.sdf_boxes.size()); ++i) {
+        f32 d2 = length_sq(level.sdf_boxes[i].center - cam_pos);
+        if (sc < kMaxRt) {
+            best_s_idx[sc] = i;
+            best_s_d2[sc]  = d2;
+            ++sc;
+        } else {
+            u32 worst = 0;
+            for (u32 k = 1; k < kMaxRt; ++k) if (best_s_d2[k] > best_s_d2[worst]) worst = k;
+            if (d2 < best_s_d2[worst]) {
+                best_s_idx[worst] = i;
+                best_s_d2[worst]  = d2;
+            }
+        }
+    }
+    for (u32 k = 0; k < sc; ++k) {
+        const auto& b = level.sdf_boxes[best_s_idx[k]];
+        u.sdf_center_mat[k]  = Vec4(b.center, static_cast<f32>(b.mat));
+        u.sdf_halfext_pad[k] = Vec4(b.half_ext, 0.0f);
     }
     u.counts[0] = lc;
     u.counts[1] = sc;
     u.counts[2] = dyn_start;
+    u.counts[3] = (level.level_index & 0xFu) | ((static_cast<u32>(cfg.demoscene_fx) & 3u) << 4u);
 }
 
 }  // namespace cd
