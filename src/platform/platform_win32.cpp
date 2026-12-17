@@ -136,6 +136,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F6)     g_w32.input->req_fx_toggle       =  2;  // F6 -> Old CRT TV Mode!
                 if (wp == VK_F7)     g_w32.input->req_fx_toggle       =  3;  // F7 -> Hallucination Mode!
                 if (wp == VK_F8)     g_w32.input->req_fx_toggle       =  4;  // F8 -> Lower 3D Disco Ball!
+                if (wp == 'M')       g_w32.input->req_toggle_map      = true; // M -> Toggle Doom Automap!
                 if (wp == 'N')       g_w32.input->req_new_seed        = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -253,6 +254,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_6dof   = false;
     input.req_level_step  = 0;
     input.req_fx_toggle   = 0;
+    input.req_toggle_map  = false;
     input.req_new_seed    = false;
     input.req_quit        = false;
 

@@ -187,27 +187,29 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.10 (Interactive World Situations, 10 C64 Mega-Maps, PartyMatch & Dashboard)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.11 (Solid World Colliders, Toy-Story Gouraud Cast & Multi-Level Key-Door Mazes)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.10 (Interactive World Situations + All 10 C64 Demoscene Mega-Maps!):**
-          * **4 Interactive Duke-Nukem × C64 World Situations** (placed visibly in every level \`L1–L10\`, or instant-toggle/stack anytime with \`F5–F8\`!):
-            1. **Retro 8-Bit Mystery Gift (\`F5\`)** → Banner **"8-BIT MODE ACTIVATED!"** — snaps the entire 3D world to a chunky 320×180 grid with 4×4 Bayer dithering & authentic 16-color C64 hardware palette quantization!
-            2. **Low Crumb Energy (\`≤ 25%\` Crumbs, or \`F6\` preview)** → **Old-School CRT Television** — curved glass bezel corners, scanlines, RGB phosphor grille, VHS chroma bleed & rolling rabbit-ear antenna static snow (heals back to crisp HDR with a Warm Milk Mug!).
-            3. **Glowing Rainbow Sugar-Rush Plant (\`F7\`)** → **"HALLUCINATION MODE!"** — smooth liquid sine-wave screen ripple, continuous 360° RGB hue rotation & swirling prism aberration!
-            4. **North Pole Elf DJ Booth (\`F8\`)** → **"ELF DJ PARTY! DISCO BALL DEPLOYED!"** — physically lowers a spinning faceted **3D Chrome Mirror Disco Ball** on a ceiling cable, projects dozens of sweeping colored disco dots across all nearby houses/snow/walls, pulsing disco spotlights & makes characters dance at 124 BPM! *(8-Bit Disco Music + all 10 level songs coming next in Milestone 3!)*
-          * **All 10 Distinct 5–10 Minute Procedural Mega-Maps (\`L1–L10\`)** + **30 Hidden Secret Areas** + **100% Visible Physical 6DoF Boundaries** + **PartyMatch Setup Menu** (\`Esc → 4. PartyMatch Setup\`) + **Demoscene C64 FX Intensity**!
+          **What's New in M1.11 (Houston Fixes — Solid World, Silky Gouraud Cast & True Multi-Level Key Mazes!):**
+          * **100% Solid Object Colliders Everywhere:** Every gingerbread house, snow igloo, Christmas tree, wrapped present, giant candy cane, lollipop, snowman, nutcracker, toy stack, lamppost, and Elf DJ Booth now has an exact physical collider across all 10 levels!
+          * **Silky Toy-Story Gouraud Shading for Characters:** Elves, Penguins, Polar Bears, Candy Canes, Birds, Snowmen & Nutcrackers now render with smooth Pixar Gouraud shading, glossy eye catchlights & rosy cheeks (ZERO wrapping-paper stars or swimming textures on faces — crisp procedural PBR textures are saved strictly for world architecture & objects!).
+          * **Multi-Level Key-Door Mazes + Rolling Snow-Hills + Doom Automap (\`M\`):**
+            * **L1:** Winding gingerbread alleyways, stepped South Park 64 snow-hills, procedural 4×4 Candy-Cane Maze & elevated 2nd-story rooftop catwalk!
+            * **L2–L10 (FPS):** **3 Vertical Tiers** (sunken \`-3.6m\` crystal cellar, \`0m\` procedural 4×4 mazes & stepped snow-hills, \`+4.4m\` skybridges) + **2–3 Locked Holiday Key Doors** (\`Peppermint Red\`, \`Glacier Blue\`, \`Golden Star\`) with spinning 3D keys, physically sliding glowing doors & classic **Doom Key HUD slots**!
+            * **L3, L5, L8 (Pure 6DoF):** 2-story Descent cavern split pierced by **3 Vertical Elevator Flight Shafts** + **2–3 Locked Sky-Barrier Gates** & Floating Sky Keys!
+            * **Classic Doom Automap (\`M\`):** Toggle a live top-right map showing maze walls, locked doors, keys, exit & your heading!
+          * **Plus all 4 Interactive World Situations** (\`F5\` 8-Bit C64 Mode • \`F6\` / \`≤25%\` Crumbs Old CRT TV • \`F7\` Hallucination Mode • \`F8\` Lowering 3D Mirror Disco Ball)!
 
-          **Controls:** \`F5–F8\` Trigger/Stack 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
+          **Controls:** \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.10 Interactive FX & 10 Mega-Maps (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.11 Solid Key-Mazes & Gouraud Cast (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.10 Interactive FX & 10 Mega-Maps (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.11 Solid Key-Mazes & Gouraud Cast (Win $WIN_KB / macOS Metal)" --notes "$NOTES" --latest
           fi

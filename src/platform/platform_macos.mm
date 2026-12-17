@@ -105,6 +105,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x61: g_input->req_fx_toggle   =  2; break;    // F6 -> Old CRT TV Mode!
         case 0x62: g_input->req_fx_toggle   =  3; break;    // F7 -> Hallucination Mode!
         case 0x64: g_input->req_fx_toggle   =  4; break;    // F8 -> Lower 3D Disco Ball!
+        case 0x2E: g_input->req_toggle_map  = true; break;  // M -> Toggle Doom Automap!
         case 0x2D: g_input->req_new_seed    = true; break;  // N
         case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
         case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
@@ -346,6 +347,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_6dof   = false;
     input.req_level_step  = 0;
     input.req_fx_toggle   = 0;
+    input.req_toggle_map  = false;
     input.req_new_seed    = false;
     input.req_quit        = false;
 

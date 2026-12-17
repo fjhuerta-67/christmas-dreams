@@ -102,6 +102,31 @@ enum class SpecialPropKind : u8 {
     ElfDjBooth         = 2,  // Reach -> Lowers 3D Mirror Disco Ball + sweeping disco lights!
 };
 
+// Classic Doom-style Holiday Keys (starting from L2: 2-3 Locked Key Doors per level!)
+enum class KeyColor : u8 {
+    PeppermintRed = 0,
+    GlacierBlue   = 1,
+    GoldenStar    = 2,
+};
+
+Vec3        key_color_rgb(KeyColor kc);
+const char* key_color_name(KeyColor kc);
+
+void sculpt_holiday_key(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    KeyColor color,
+    const Vec3& pos,
+    f32 spin_rad);
+
+void sculpt_locked_door(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& mn,
+    const Vec3& mx,
+    KeyColor color,
+    f32 sim_time);
+
 void sculpt_special_prop(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,

@@ -472,92 +472,102 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     uint mat = min(uint(i.mat_id + 0.5), 7u);
     float micro_fade = saturate(1.0 - dist / 40.0);
 
-    // 1. Distortion-Free Face-Aligned Tangent UV (ZERO stretching on rotated gift boxes & houses at any angle!)
-    float2 world_uv;
-    float3 T;
-    float3 B;
-    if (abs(N_geom.y) > 0.72) {
-        world_uv = P.xz;
-        T = float3(1.0, 0.0, 0.0);
-        B = float3(0.0, 0.0, (N_geom.y >= 0.0) ? 1.0 : -1.0);
-    } else {
-        // Exact horizontal tangent along ANY rotated vertical face (0..360 deg!)
-        float2 horiz = float2(-N_geom.z, N_geom.x);
-        float hlen = max(length(horiz), 1e-4);
-        T = float3(horiz.x / hlen, 0.0, horiz.y / hlen);
-        B = normalize(cross(N_geom, T));
-        world_uv = float2(dot(P, T), dot(P, B));
-    }
-
-    // Per-material crisp tile density in world meters
-    float uv_scale = 0.50;
-    if (mat == 0u)      uv_scale = 0.36;  // Gingerbread bricks + sprinkles
-    else if (mat == 1u) uv_scale = 0.52;  // Royal icing swirls
-    else if (mat == 2u) uv_scale = 0.58;  // Diagonal candy-cane stripes
-    else if (mat == 3u) uv_scale = 0.18;  // Wind-rippled snow dunes
-    else if (mat == 4u) uv_scale = 0.34;  // Carved igloo ice blocks + Voronoi cracks
-    else if (mat == 5u) uv_scale = 0.72;  // Brushed brass + etched snowflakes
-    else if (mat == 6u) uv_scale = 0.80;  // Holiday crimson tartan velvet
-    else                uv_scale = 0.60;  // Clean festive satin gift wrap
-
-    float2 tile_uv = clamp(frac(world_uv * uv_scale), 0.008, 0.992);
-    float2 atlas_uv = (float2(float(mat & 3u), float((mat >> 2u) & 1u)) + tile_uv) * float2(0.25, 0.5);
-
-    // SampleLevel(..., 0.0) eliminates 1-px derivative seams at tile wrap boundaries!
-    float4 alb_sp = proc_albedo.SampleLevel(linear_samp, atlas_uv, 0.0);
-    float4 nrm_rc = proc_nrm_rgh.SampleLevel(linear_samp, atlas_uv, 0.0);
-
-    // Apply baked toroidal Sobel tangent normal map for rich 3D surface relief!
-    float bump_scale = (mat == 7u) ? 0.25 : 0.72;
-    float2 tn = (nrm_rc.xy * 2.0 - 1.0) * (bump_scale * micro_fade);
-    N = normalize(N_geom + T * tn.x + B * tn.y);
-
-    // 2. Material Decode from Baked Procedural Atlas
-    float3 albedo    = i.color * alb_sp.rgb;
-    float  roughness = (i.rough_h > 0.001) ? i.rough_h : max(nrm_rc.b, 0.04);
+    float3 albedo    = i.color;
+    float  roughness = 0.42;
     float  metallic  = (mat == 5u) ? 0.95 : 0.0;
-    float  clearcoat = (mat == 6u) ? 0.0 : nrm_rc.a;
-    float  sheen     = (mat == 6u) ? nrm_rc.a : 0.0;
+    float  clearcoat = 0.0;
+    float  sheen     = 0.0;
     float3 sss_col   = float3(0.0, 0.0, 0.0);
     float3 sparkle   = float3(0.0, 0.0, 0.0);
 
-    if (mat == 0u) {
-        // Gingerbread: toasted cookie bricks tinted by vertex color + crisp bright royal-icing mortar & sprinkles!
-        float icing_mask = smoothstep(0.32, 0.68, nrm_rc.a);
-        albedo = lerp(i.color * alb_sp.rgb * 1.48, alb_sp.rgb, icing_mask);
-        sss_col = float3(0.45, 0.20, 0.06);
-        sparkle = float3(1.0, 0.94, 0.78) * alb_sp.a * micro_fade * 2.2;
-    } else if (mat == 1u) {
-        sss_col = float3(0.48, 0.38, 0.28);
-        sparkle = float3(1.0, 0.98, 0.95) * alb_sp.a * micro_fade * 1.8;
-    } else if (mat == 2u) {
-        // Candy Cane: bold saturated baked peppermint stripes + slight tint!
-        albedo = alb_sp.rgb * lerp(float3(1.0, 1.0, 1.0), i.color, 0.22);
-        sss_col = float3(0.30, 0.04, 0.06);
-    } else if (mat == 3u) {
-        // Powder Snow: crisp wind ripples + view-sparkling diamond snow crystals (boosted on Ultra!)
-        sss_col = float3(0.16, 0.42, 0.68);
-        float glint = pow(saturate(dot(reflect(-V, N), normalize(float3(0.2, 0.85, -0.4)))), 14.0);
-        float sp_boost = (quality >= 3u) ? 1.55 : (quality == 0u ? 0.45 : 1.0);
-        sparkle = float3(0.92, 1.05, 1.30) * alb_sp.a * (0.35 + 4.8 * glint) * micro_fade * sp_boost;
-    } else if (mat == 4u) {
-        // Igloo / Glacial Ice: frosty seams & Voronoi cracks stay bright crisp frost while ice interior glows cyan!
-        albedo = lerp(alb_sp.rgb, alb_sp.rgb * i.color * 1.35, 0.55);
-        sss_col = float3(0.18, 0.62, 0.92);
-    } else if (mat == 5u) {
-        sparkle = i.color * alb_sp.a * micro_fade * 0.9;
-    } else if (mat == 6u) {
-        // Festive Velvet + woven gold tartan highlight threads!
-        albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.84, 0.30), alb_sp.a * 0.42);
-    } else {
-        // Toy Enamel / Crisp Satin Christmas Gift Wrap (clean golden stars + satin finish, zero flashing!)
-        if (i.rough_h > 0.001) {
-            albedo = i.color;
-            clearcoat = 0.35;
+    // Toy-Story Smooth Gouraud Character Mode (rough_h < -0.5): ZERO world-space texture swimming on faces/bodies!
+    if (i.rough_h < -0.5) {
+        N = N_geom;
+        if (i.rough_h < -1.5) {
+            // Glossy Pixar Toy-Enamel (Penguin tuxedo, button eyes, beaks, candy glaze!)
+            roughness = 0.14;
+            clearcoat = 0.72;
+            sss_col   = float3(0.14, 0.12, 0.14);
         } else {
-            albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.90, 0.42), alb_sp.a * 0.78);
-            roughness = 0.24;
-            clearcoat = 0.30;
+            // Silky Soft Skin / Plush Fur / Velvet Tunic (Elf face, Polar Bear, Snowman!)
+            roughness = 0.48;
+            sheen     = 0.36;
+            sss_col   = float3(0.30, 0.20, 0.16);
+        }
+    } else {
+        // 1. Distortion-Free Face-Aligned Tangent UV for Static World Architecture & Objects!
+        float2 world_uv;
+        float3 T;
+        float3 B;
+        if (abs(N_geom.y) > 0.72) {
+            world_uv = P.xz;
+            T = float3(1.0, 0.0, 0.0);
+            B = float3(0.0, 0.0, (N_geom.y >= 0.0) ? 1.0 : -1.0);
+        } else {
+            float2 horiz = float2(-N_geom.z, N_geom.x);
+            float hlen = max(length(horiz), 1e-4);
+            T = float3(horiz.x / hlen, 0.0, horiz.y / hlen);
+            B = normalize(cross(N_geom, T));
+            world_uv = float2(dot(P, T), dot(P, B));
+        }
+
+        float uv_scale = 0.50;
+        if (mat == 0u)      uv_scale = 0.36;  // Gingerbread bricks + sprinkles
+        else if (mat == 1u) uv_scale = 0.52;  // Royal icing swirls
+        else if (mat == 2u) uv_scale = 0.58;  // Diagonal candy-cane stripes
+        else if (mat == 3u) uv_scale = 0.18;  // Wind-rippled snow dunes
+        else if (mat == 4u) uv_scale = 0.34;  // Carved igloo ice blocks + Voronoi cracks
+        else if (mat == 5u) uv_scale = 0.72;  // Brushed brass + etched snowflakes
+        else if (mat == 6u) uv_scale = 0.80;  // Holiday crimson tartan velvet
+        else                uv_scale = 0.60;  // Clean festive satin gift wrap
+
+        float2 tile_uv = clamp(frac(world_uv * uv_scale), 0.008, 0.992);
+        float2 atlas_uv = (float2(float(mat & 3u), float((mat >> 2u) & 1u)) + tile_uv) * float2(0.25, 0.5);
+
+        float4 alb_sp = proc_albedo.SampleLevel(linear_samp, atlas_uv, 0.0);
+        float4 nrm_rc = proc_nrm_rgh.SampleLevel(linear_samp, atlas_uv, 0.0);
+
+        float bump_scale = (mat == 7u) ? 0.25 : 0.72;
+        float2 tn = (nrm_rc.xy * 2.0 - 1.0) * (bump_scale * micro_fade);
+        N = normalize(N_geom + T * tn.x + B * tn.y);
+
+        albedo    = i.color * alb_sp.rgb;
+        roughness = (i.rough_h > 0.001) ? i.rough_h : max(nrm_rc.b, 0.04);
+        clearcoat = (mat == 6u) ? 0.0 : nrm_rc.a;
+        sheen     = (mat == 6u) ? nrm_rc.a : 0.0;
+
+        if (mat == 0u) {
+            float icing_mask = smoothstep(0.32, 0.68, nrm_rc.a);
+            albedo = lerp(i.color * alb_sp.rgb * 1.48, alb_sp.rgb, icing_mask);
+            sss_col = float3(0.45, 0.20, 0.06);
+            sparkle = float3(1.0, 0.94, 0.78) * alb_sp.a * micro_fade * 2.2;
+        } else if (mat == 1u) {
+            sss_col = float3(0.48, 0.38, 0.28);
+            sparkle = float3(1.0, 0.98, 0.95) * alb_sp.a * micro_fade * 1.8;
+        } else if (mat == 2u) {
+            albedo = alb_sp.rgb * lerp(float3(1.0, 1.0, 1.0), i.color, 0.22);
+            sss_col = float3(0.30, 0.04, 0.06);
+        } else if (mat == 3u) {
+            sss_col = float3(0.16, 0.42, 0.68);
+            float glint = pow(saturate(dot(reflect(-V, N), normalize(float3(0.2, 0.85, -0.4)))), 14.0);
+            float sp_boost = (quality >= 3u) ? 1.55 : (quality == 0u ? 0.45 : 1.0);
+            sparkle = float3(0.92, 1.05, 1.30) * alb_sp.a * (0.35 + 4.8 * glint) * micro_fade * sp_boost;
+        } else if (mat == 4u) {
+            albedo = lerp(alb_sp.rgb, alb_sp.rgb * i.color * 1.35, 0.55);
+            sss_col = float3(0.18, 0.62, 0.92);
+        } else if (mat == 5u) {
+            sparkle = i.color * alb_sp.a * micro_fade * 0.9;
+        } else if (mat == 6u) {
+            albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.84, 0.30), alb_sp.a * 0.42);
+        } else {
+            if (i.rough_h > 0.001) {
+                albedo = i.color;
+                clearcoat = 0.35;
+            } else {
+                albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.90, 0.42), alb_sp.a * 0.78);
+                roughness = 0.24;
+                clearcoat = 0.30;
+            }
         }
     }
 

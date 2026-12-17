@@ -572,10 +572,10 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
-    // Right FPS + Quality + Menu Hint
-    std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | [ESC] MENU", fps, hdr_label ? hdr_label : "HDR");
-    f32 rw = ui.text_width(buf, 0.019f);
-    ui.text(0.986f - rw, 0.017f, 0.019f, buf, 0.90f, 0.96f, 1.00f);
+    // Right FPS + HDR + Automap + Menu Hint
+    std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | [M] MAP | [ESC]", fps, hdr_label ? hdr_label : "HDR");
+    f32 rw = ui.text_width(buf, 0.018f);
+    ui.text(0.986f - rw, 0.017f, 0.018f, buf, 0.90f, 0.96f, 1.00f);
 
     // ==================== 2. FLOATING EVENT BANNER & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
@@ -678,6 +678,30 @@ void build_hud_and_menu_ui(
         }
     }
 
+    // CLASSIC DOOM HOLIDAY KEY SLOTS (Between Crumb Bar & Gingerbread Portrait!)
+    {
+        ui.text(0.326f, dy + 0.018f, 0.016f, "KEYS", 1.0f, 0.86f, 0.32f);
+        const char* ktags[3] = {"RED", "BLU", "GLD"};
+        for (int k = 0; k < 3; ++k) {
+            KeyColor kc = static_cast<KeyColor>(k);
+            bool in_lvl = false;
+            for (const auto& ks : world.level.keys) if (ks.color == kc) in_lvl = true;
+            bool owned = world.has_key(kc);
+            Vec3 col = key_color_rgb(kc);
+            f32 ky = dy + 0.044f + static_cast<f32>(k) * 0.030f;
+            if (owned) {
+                ui.box_framed(0.324f, ky, 0.074f, 0.024f, 0.002f, 1.0f, 0.98f, 0.85f, 1.0f, col.x, col.y, col.z, 0.95f);
+                ui.text_centered(0.361f, ky + 0.005f, 0.014f, ktags[k], 0.05f, 0.05f, 0.06f);
+            } else if (in_lvl) {
+                ui.box_framed(0.324f, ky, 0.074f, 0.024f, 0.002f, col.x, col.y, col.z, 0.78f, 0.06f, 0.05f, 0.08f, 0.80f);
+                ui.text_centered(0.361f, ky + 0.005f, 0.014f, ktags[k], col.x * 0.7f, col.y * 0.7f, col.z * 0.7f);
+            } else {
+                ui.box_framed(0.324f, ky, 0.074f, 0.024f, 0.0015f, 0.28f, 0.26f, 0.28f, 0.40f, 0.04f, 0.04f, 0.05f, 0.55f);
+                ui.text_centered(0.361f, ky + 0.005f, 0.014f, "-", 0.40f, 0.40f, 0.45f);
+            }
+        }
+    }
+
     // CENTER MEDALLION: Animated Classic Doom Gingerbread Man Portrait!
     draw_gingerbread_face(ui, 0.50f, dy + 0.076f, 0.124f, world);
 
@@ -719,6 +743,68 @@ void build_hud_and_menu_ui(
 
         ui.box_framed(0.845f, 0.735f, 0.12f, 0.075f, 0.003f, 1.0f, 0.82f, 0.24f, 0.65f, 0.20f, 0.16f, 0.04f, 0.42f);
         ui.text_centered(0.905f, 0.762f, 0.018f, "JUMP", 1.0f, 0.96f, 0.82f, 0.90f);
+    }
+
+    // ==================== 4B. CLASSIC DOOM AUTOMAP OVERLAY ('M' TOGGLE) ====================
+    if (world.automap_open && !ui_state.menu_open) {
+        const f32 mx0 = 0.695f, my0 = 0.074f, mw = 0.288f, mh = 0.420f;
+        ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.03f, 0.07f, 0.14f, 0.84f);
+        ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f, "DOOM AUTOMAP [M]", 1.0f, 0.88f, 0.36f);
+
+        // Compute tight bounding box of the level in X/Z so every mega-map fills the automap cleanly!
+        f32 min_x = -110.0f, max_x = 110.0f, min_z = -115.0f, max_z = 105.0f;
+        if (world.level.level_index == 1u) { min_x = -110.0f; max_x = 110.0f; min_z = -210.0f; max_z = 38.0f; }
+        else if (is_6dof) { min_x = -136.0f; max_x = 136.0f; min_z = -186.0f; max_z = 186.0f; }
+
+        const f32 ix0 = mx0 + 0.012f, iy0 = my0 + 0.038f, iw = mw - 0.024f, ih = mh - 0.068f;
+        auto to_map = [&](f32 wx, f32 wz, f32& sx, f32& sy) {
+            sx = ix0 + clamp_val((wx - min_x) / (max_x - min_x), 0.0f, 1.0f) * iw;
+            sy = iy0 + clamp_val((wz - min_z) / (max_z - min_z), 0.0f, 1.0f) * ih;
+        };
+
+        // Draw walls, maze partitions & solid buildings!
+        for (const auto& b : world.level.colliders) {
+            f32 bh = b.max.y - b.min.y;
+            if (bh < 2.2f || (b.max.x - b.min.x > 160.0f && b.max.z - b.min.z > 160.0f)) continue;
+            f32 x0, y0, x1, y1;
+            to_map(b.min.x, b.min.z, x0, y0);
+            to_map(b.max.x, b.max.z, x1, y1);
+            f32 rw2 = max_val(x1 - x0, 0.0022f);
+            f32 rh2 = max_val(y1 - y0, 0.0022f);
+            ui.quad(x0, y0, rw2, rh2, 0.34f, 0.68f, 0.92f, 0.68f);
+        }
+        // Locked Holiday Doors (bright glowing color bars until unlocked!)
+        for (std::size_t d = 0; d < world.level.locked_doors.size() && d < world.door_open_t.size(); ++d) {
+            if (world.door_open_t[d] >= 0.72f) continue;
+            const auto& ld = world.level.locked_doors[d];
+            Vec3 col = key_color_rgb(ld.color);
+            f32 x0, y0, x1, y1;
+            to_map(ld.closed_box.min.x, ld.closed_box.min.z, x0, y0);
+            to_map(ld.closed_box.max.x, ld.closed_box.max.z, x1, y1);
+            ui.quad(x0 - 0.002f, y0 - 0.002f, max_val(x1 - x0, 0.006f) + 0.004f, max_val(y1 - y0, 0.006f) + 0.004f, col.x, col.y, col.z, 1.0f);
+        }
+        // Remaining Holiday Keys (pulsing dots!)
+        for (std::size_t k = 0; k < world.level.keys.size() && k < world.key_collected.size(); ++k) {
+            if (world.key_collected[k]) continue;
+            Vec3 col = key_color_rgb(world.level.keys[k].color);
+            f32 kx, ky;
+            to_map(world.level.keys[k].pos.x, world.level.keys[k].pos.z, kx, ky);
+            ui.dot(kx, ky, 0.008f, col.x, col.y, col.z, 1.0f);
+        }
+        // Exit Gate / North Pole Map Piece Star!
+        Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;
+        f32 gx, gy;
+        to_map(goal.x, goal.z, gx, gy);
+        ui.dot(gx, gy, 0.009f, 0.25f, 1.0f, 0.55f, 1.0f);
+        // Player Position + Facing Direction Dot!
+        Vec3 ppos = is_6dof ? world.dof6.pos : world.fps.pos;
+        Vec3 pfwd = world.curr_cam_rot.forward();
+        f32 px, py, fx, fy;
+        to_map(ppos.x, ppos.z, px, py);
+        to_map(ppos.x + pfwd.x * 14.0f, ppos.z + pfwd.z * 14.0f, fx, fy);
+        ui.dot(fx, fy, 0.0045f, 1.0f, 0.96f, 0.30f, 1.0f);
+        ui.dot(px, py, 0.0080f, 1.0f, 1.0f, 1.0f, 1.0f);
+        ui.text_centered(mx0 + mw * 0.5f, my0 + mh - 0.022f, 0.012f, "WHITE:YOU | GRN:EXIT | DOTS:KEYS", 0.78f, 0.90f, 1.0f);
     }
 
     // ==================== 5. INTERACTIVE PROCEDURAL CONFIG MENU (ESC / F10) ====================

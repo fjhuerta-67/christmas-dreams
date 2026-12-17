@@ -100,6 +100,15 @@ struct GameWorld {
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
 
+    // Classic Doom Holiday Keys, Sliding Locked Doors & Toggleable 'M' Automap!
+    u8                keys_owned_mask      = 0;  // bit0=Red, bit1=Blue, bit2=Gold
+    std::vector<bool> key_collected;
+    std::vector<bool> door_unlocked;
+    std::vector<f32>  door_open_t;
+    std::vector<Aabb> active_colliders;
+    f32               locked_hint_cooldown = 0.0f;
+    bool              automap_open         = false;
+
     // Fixed-tick interpolation state for silky 120-240+ FPS rendering.
     Vec3 prev_cam_pos{};
     Quat prev_cam_rot = Quat::identity();
@@ -117,6 +126,8 @@ struct GameWorld {
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
     void toggle_special_fx(u32 slot_1_to_4);  // F5=8-Bit, F6=CRT TV, F7=Hallucination, F8=Disco Ball!
     f32  current_crt_intensity() const;
+    void rebuild_active_colliders();
+    bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
 
     u32         allies_count() const;
     u32         secrets_found_count() const;

@@ -42,6 +42,12 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     secret_found.assign(level.secrets.size(), false);
     special_cooldown.assign(level.special_props.size(), 0.0f);
+    keys_owned_mask = 0;
+    key_collected.assign(level.keys.size(), false);
+    door_unlocked.assign(level.locked_doors.size(), false);
+    door_open_t.assign(level.locked_doors.size(), 0.0f);
+    locked_hint_cooldown = 0.0f;
+    rebuild_active_colliders();
 
     last_pulse          = {};
     lives               = 3;
@@ -122,7 +128,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     face_happy_timer    = max_val(0.0f, face_happy_timer - kSimDt);
     face_hurt_timer     = max_val(0.0f, face_hurt_timer - kSimDt);
     face_bleep_timer    = max_val(0.0f, face_bleep_timer - kSimDt);
-    pickup_banner_timer = max_val(0.0f, pickup_banner_timer - kSimDt);
+    pickup_banner_timer  = max_val(0.0f, pickup_banner_timer - kSimDt);
+    locked_hint_cooldown = max_val(0.0f, locked_hint_cooldown - kSimDt);
     for (f32& cd : special_cooldown) cd = max_val(0.0f, cd - kSimDt);
 
     if (in.select_weapon >= 0 && in.select_weapon <= 3) {
@@ -138,7 +145,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.look_dy    = cfg.invert_pitch_fps ? -in.look_dy : in.look_dy;
         fi.jump       = in.jump;
         fi.sprint     = in.sprint_boost || cocoa_boost;
-        fps.step(fi, level.colliders.data(), level.colliders.size(), kSimDt);
+        fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
         curr_cam_pos = fps.eye_position();
         curr_cam_rot = fps.camera_rotation();
     } else {
@@ -151,7 +158,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         di.look_dy       = cfg.invert_pitch_6dof ? -in.look_dy : in.look_dy;
         di.boost         = in.sprint_boost || cocoa_boost;
         di.level_horizon = in.level_horizon;
-        dof6.step(di, cfg.dof6_horizon_assist, level.colliders.data(), level.colliders.size(), kSimDt);
+        dof6.step(di, cfg.dof6_horizon_assist, active_colliders.data(), active_colliders.size(), kSimDt);
         curr_cam_pos = dof6.eye_position();
         curr_cam_rot = dof6.camera_rotation();
 
@@ -185,6 +192,50 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         pickup_banner_timer = 3.5f;
         std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
     }
+
+    // Classic Doom Holiday Key Collection (Peppermint Red, Glacier Blue, Golden Star)!
+    const f32 key_r = (level.mode == LevelMode::OnFootFPS) ? 2.6f : 6.0f;
+    for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
+        if (key_collected[k]) continue;
+        if (length(player_pos - level.keys[k].pos) <= key_r) {
+            key_collected[k]     = true;
+            keys_owned_mask     |= static_cast<u8>(1u << static_cast<u8>(level.keys[k].color));
+            face_happy_timer     = 2.2f;
+            pickup_banner_timer  = 3.4f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "GOT THE %s!", key_color_name(level.keys[k].color));
+        }
+    }
+
+    // Locked Holiday Key Doors: slide smoothly upward when player approaches with matching key!
+    bool doors_changed = false;
+    const f32 door_trigger = (level.mode == LevelMode::OnFootFPS) ? 6.5f : 18.0f;
+    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_unlocked.size(); ++d) {
+        const auto& ld = level.locked_doors[d];
+        if (!door_unlocked[d]) {
+            Vec3 closest{
+                clamp_val(player_pos.x, ld.closed_box.min.x, ld.closed_box.max.x),
+                clamp_val(player_pos.y, ld.closed_box.min.y, ld.closed_box.max.y),
+                clamp_val(player_pos.z, ld.closed_box.min.z, ld.closed_box.max.z)
+            };
+            if (length(player_pos - closest) <= door_trigger) {
+                if (has_key(ld.color)) {
+                    door_unlocked[d]    = true;
+                    face_happy_timer    = 2.0f;
+                    pickup_banner_timer = 3.2f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s DOOR UNLOCKED!", key_color_name(ld.color));
+                } else if (locked_hint_cooldown <= 0.0f) {
+                    locked_hint_cooldown = 2.4f;
+                    pickup_banner_timer  = 2.6f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "LOCKED! FIND THE %s!", key_color_name(ld.color));
+                }
+            }
+        } else if (door_open_t[d] < 1.0f) {
+            f32 prev_t = door_open_t[d];
+            door_open_t[d] = min_val(1.0f, door_open_t[d] + kSimDt * 0.90f);
+            if (prev_t < 0.72f && door_open_t[d] >= 0.72f) doors_changed = true;
+        }
+    }
+    if (doors_changed) rebuild_active_colliders();
 
     // Situation #1, #3, #4: Touch Sculpted Interactive World Situations (8-Bit Gift, Rainbow Plant, Elf DJ Booth)!
     for (std::size_t i = 0; i < level.special_props.size() && i < special_cooldown.size(); ++i) {
@@ -345,7 +396,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         Vec3 dir    = curr_cam_rot.forward();
         f32 best_t  = 150.0f;
 
-        for (const auto& box : level.colliders) {
+        for (const auto& box : active_colliders) {
             f32 t = 0.0f;
             if (ray_vs_aabb(origin, dir, best_t, box, t)) best_t = t;
         }
@@ -424,6 +475,15 @@ f32 GameWorld::current_crt_intensity() const {
         return 0.42f + 0.58f * t;
     }
     return 0.0f;
+}
+
+void GameWorld::rebuild_active_colliders() {
+    active_colliders = level.colliders;
+    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+        if (door_open_t[d] < 0.72f) {
+            active_colliders.push_back(level.locked_doors[d].closed_box);
+        }
+    }
 }
 
 void GameWorld::toggle_special_fx(u32 slot_1_to_4) {
@@ -536,6 +596,19 @@ void GameWorld::build_dynamic_mesh(
     if (disco_drop_t > 0.02f) {
         f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
         sculpt_disco_ball(verts, indices, disco_anchor_pos, disco_ball_pos, sim_time * 1.95f, beat);
+    }
+
+    // 1D. Spinning Ornate 3D Holiday Keys & Physically Sliding Locked Holiday Doors!
+    for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
+        if (key_collected[k]) continue;
+        f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
+        sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f);
+    }
+    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+        if (door_open_t[d] >= 0.99f) continue;
+        const auto& ld = level.locked_doors[d];
+        Vec3 lift{0.0f, door_open_t[d] * ld.open_height, 0.0f};
+        sculpt_locked_door(verts, indices, ld.closed_box.min + lift, ld.closed_box.max + lift, ld.color, sim_time);
     }
 
     // 2. Signature High-Contrast Weapon FX (distinct per Friendship Arsenal slot!).

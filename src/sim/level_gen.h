@@ -50,6 +50,17 @@ struct SpecialPropSpawn {
     f32             disco_anchor_y = 14.0f;  // Ceiling/sky height for lowering 3D Mirror Disco Ball!
 };
 
+struct KeySpawn {
+    KeyColor color = KeyColor::PeppermintRed;
+    Vec3     pos;
+};
+
+struct LockedDoorSpawn {
+    KeyColor color = KeyColor::PeppermintRed;
+    Aabb     closed_box;
+    f32      open_height = 8.5f;
+};
+
 struct LevelData {
     u32                           level_index    = 1;  // 1..10 distinct ChristmasLand worlds!
     LevelMode                     mode           = LevelMode::OnFootFPS;
@@ -66,6 +77,8 @@ struct LevelData {
     std::vector<PickupSpawn>      pickups;
     std::vector<SecretZone>       secrets;
     std::vector<SpecialPropSpawn> special_props;
+    std::vector<KeySpawn>         keys;
+    std::vector<LockedDoorSpawn>  locked_doors;
     Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                          has_map_piece  = false;
     Vec3                          exit_pos       = {0.0f, 0.0f, 0.0f};

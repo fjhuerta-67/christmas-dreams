@@ -98,6 +98,9 @@ int main() {
         }
 
         if (!ui_state.menu_open) {
+            if (pin.req_toggle_map) {
+                world.automap_open = !world.automap_open;
+            }
             if (pin.req_fx_toggle != 0u) {
                 world.toggle_special_fx(pin.req_fx_toggle);
             }

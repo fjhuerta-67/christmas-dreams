@@ -343,6 +343,49 @@ void test_dashboard_config_menu_and_treat_jar() {
     SceneUniforms fxu{};
     fxw.fill_scene_uniforms(cfg, fxw.curr_cam_pos, fxw.curr_cam_rot, 16.0f / 9.0f, false, 2, fxu);
     CHECK(fxu.fx_weights.x > 0.9f && fxu.fx_weights.y > 0.5f && fxu.fx_weights.z > 0.9f && fxu.fx_weights.w > 0.5f);
+
+    // 6. Verify M1.11 Fixes: Solid Prop Colliders, Smooth Gouraud Characters, Locked Key Doors & Doom Automap!
+    CHECK(fxw.level.colliders.size() >= 100u);  // Houses, igloos, trees, presents, lamps & maze walls are ALL solid!
+    // Sprint straight into the L1 SW Gingerbread House at (-20.5, 0, 15.0) -> MUST stop outside the house!
+    fxw.fps.reset({-12.0f, 1.2f, 15.0f}, 0.0f);
+    UnifiedInput push_house{};
+    push_house.move_right   = -1.0f;
+    push_house.sprint_boost = true;
+    for (int i = 0; i < 120; ++i) fxw.step(push_house, cfg);
+    CHECK(fxw.fps.pos.x > -18.5f);  // Physically blocked by solid gingerbread house collider!
+
+    // Smooth Toy-Story Gouraud characters emit rough_hint < -0.5f (zero texture swimming on faces!).
+    std::vector<PbrVertex> cv;
+    std::vector<u32> ci;
+    sculpt_character(cv, ci, CastKind::GigglyElf, {0, 1, 0}, 0.0f, 0.0f, 0.0f, false);
+    bool has_gouraud_v = false;
+    for (const auto& vert : cv) if (vert.rough_hint < -0.5f) has_gouraud_v = true;
+    CHECK(has_gouraud_v);
+
+    // Verify 2-3 Locked Holiday Key Doors starting from L2 + physical unlock & Automap rendering!
+    GameWorld kw{};
+    kw.load_level_index(6u, 20261225ULL);
+    CHECK(kw.level.keys.size() == 3u && kw.level.locked_doors.size() == 3u);
+    std::size_t col_before = kw.active_colliders.size();
+    // Approach Red Door WITHOUT Red Key -> stays locked!
+    kw.fps.reset({42.0f, 1.2f, 0.0f}, 0.0f);
+    kw.step(idle, cfg);
+    CHECK(!kw.door_unlocked[0]);
+    // Grab Peppermint Red Key in the -3.6m sunken cellar -> approach Red Door -> slides open & clears collider!
+    kw.fps.reset(kw.level.keys[0].pos, 0.0f);
+    kw.step(idle, cfg);
+    CHECK(kw.has_key(KeyColor::PeppermintRed));
+    kw.fps.reset({42.0f, 1.2f, 0.0f}, 0.0f);
+    for (int i = 0; i < 90; ++i) kw.step(idle, cfg);
+    CHECK(kw.door_unlocked[0] && kw.door_open_t[0] >= 0.95f);
+    CHECK(kw.active_colliders.size() == col_before - 1u);
+    UiState ui_closed{};
+    std::vector<UiVertex> hud_verts, am_verts;
+    kw.automap_open = false;
+    build_hud_and_menu_ui(kw, cfg, ui_closed, 16.0f / 9.0f, 120.0f, "HDR-EDR", hud_verts);
+    kw.automap_open = true;
+    build_hud_and_menu_ui(kw, cfg, ui_closed, 16.0f / 9.0f, 120.0f, "HDR-EDR", am_verts);
+    CHECK(am_verts.size() > hud_verts.size() + 100u);
 }
 
 }  // namespace
