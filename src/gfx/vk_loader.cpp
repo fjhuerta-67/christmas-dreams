@@ -82,6 +82,15 @@ bool vk_load_device(VkApi& api, VkDevice device) {
     CD_LOAD_DEV(DestroyShaderModule);
     CD_LOAD_DEV(CreatePipelineLayout);
     CD_LOAD_DEV(DestroyPipelineLayout);
+    CD_LOAD_DEV(CreateDescriptorSetLayout);
+    CD_LOAD_DEV(DestroyDescriptorSetLayout);
+    CD_LOAD_DEV(CreateDescriptorPool);
+    CD_LOAD_DEV(DestroyDescriptorPool);
+    CD_LOAD_DEV(AllocateDescriptorSets);
+    CD_LOAD_DEV(UpdateDescriptorSets);
+    CD_LOAD_DEV(CmdBindDescriptorSets);
+    CD_LOAD_DEV(CreateSampler);
+    CD_LOAD_DEV(DestroySampler);
     CD_LOAD_DEV(CreateGraphicsPipelines);
     CD_LOAD_DEV(DestroyPipeline);
     CD_LOAD_DEV(CreateCommandPool);
@@ -98,6 +107,7 @@ bool vk_load_device(VkApi& api, VkDevice device) {
     CD_LOAD_DEV(CmdPushConstants);
     CD_LOAD_DEV(CmdBindVertexBuffers);
     CD_LOAD_DEV(CmdBindIndexBuffer);
+    CD_LOAD_DEV(CmdDraw);
     CD_LOAD_DEV(CmdDrawIndexed);
     CD_LOAD_DEV(QueueSubmit);
     CD_LOAD_DEV(CreateSemaphore);

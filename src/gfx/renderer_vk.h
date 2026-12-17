@@ -3,9 +3,9 @@
 #include <vector>
 #include "core/config.h"
 #include "core/math.h"
+#include "gfx/gpu_types.h"
 #include "gfx/vk_loader.h"
 #include "platform/platform.h"
-#include "sim/level_gen.h"
 
 namespace cd {
 
@@ -39,15 +39,27 @@ struct RendererVk {
     VkExtent2D                 extent           = {1280, 720};
     std::vector<VkImage>       swap_images;
     std::vector<VkImageView>   swap_views;
-    std::vector<VkFramebuffer> framebuffers;
+    std::vector<VkFramebuffer> post_fbs;
 
+    // Offscreen Linear 16-bit HDR scene target + Reverse-Z depth!
+    VkImage        hdr_image   = VK_NULL_HANDLE;
+    VkDeviceMemory hdr_mem     = VK_NULL_HANDLE;
+    VkImageView    hdr_view    = VK_NULL_HANDLE;
     VkImage        depth_image = VK_NULL_HANDLE;
     VkDeviceMemory depth_mem   = VK_NULL_HANDLE;
     VkImageView    depth_view  = VK_NULL_HANDLE;
+    VkFramebuffer  hdr_fb      = VK_NULL_HANDLE;
+    VkSampler      linear_samp = VK_NULL_HANDLE;
 
-    VkRenderPass     render_pass     = VK_NULL_HANDLE;
-    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    VkPipeline       pipeline        = VK_NULL_HANDLE;
+    VkRenderPass          hdr_render_pass  = VK_NULL_HANDLE;
+    VkRenderPass          post_render_pass = VK_NULL_HANDLE;
+    VkDescriptorSetLayout desc_layout      = VK_NULL_HANDLE;
+    VkDescriptorPool      desc_pool        = VK_NULL_HANDLE;
+    VkDescriptorSet       desc_sets[kMaxFramesInFlight]{};
+    VkPipelineLayout      pipeline_layout  = VK_NULL_HANDLE;
+    VkPipeline            sky_pipeline     = VK_NULL_HANDLE;
+    VkPipeline            pbr_pipeline     = VK_NULL_HANDLE;
+    VkPipeline            post_pipeline    = VK_NULL_HANDLE;
 
     VkCommandPool   cmd_pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd_bufs[kMaxFramesInFlight]{};
@@ -62,19 +74,17 @@ struct RendererVk {
 
     GpuBuffer dyn_vb[kMaxFramesInFlight]{};
     GpuBuffer dyn_ib[kMaxFramesInFlight]{};
+    GpuBuffer ubo_buf[kMaxFramesInFlight]{};
 
     bool init(const PlatformWindow& win, const Config& cfg);
     void shutdown();
 
-    bool upload_static_level(const std::vector<GreyboxVertex>& verts, const std::vector<u32>& indices);
+    bool upload_static_level(const std::vector<PbrVertex>& verts, const std::vector<u32>& indices);
     bool draw_frame(
         const PlatformWindow& win,
         const Config& cfg,
-        LevelMode mode,
-        const Vec3& cam_pos,
-        const Quat& cam_rot,
-        f32 sim_time,
-        const std::vector<GreyboxVertex>& dyn_verts,
+        const SceneUniforms& uniforms,
+        const std::vector<PbrVertex>& dyn_verts,
         const std::vector<u32>& dyn_indices);
 
     const char* output_mode_label() const;
@@ -82,7 +92,8 @@ struct RendererVk {
   private:
     bool create_swapchain_and_targets(u32 width, u32 height, const Config& cfg);
     void destroy_swapchain_and_targets();
-    bool create_pipeline();
+    void update_descriptors();
+    bool create_pipelines();
     u32  find_memory_type(u32 type_bits, VkMemoryPropertyFlags props) const;
     bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, GpuBuffer& out, bool map);
     void destroy_buffer(GpuBuffer& buf);

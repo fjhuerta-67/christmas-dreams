@@ -78,9 +78,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_KEYDOWN:
             if (g_w32.input && ((lp & (1 << 30)) == 0)) {
-                if (wp == '1') g_w32.input->req_mode_fps  = true;
-                if (wp == '2') g_w32.input->req_mode_6dof = true;
-                if (wp == 'N') g_w32.input->req_new_seed  = true;
+                if (wp == '1') g_w32.input->req_weapon      = 0;
+                if (wp == '2') g_w32.input->req_weapon      = 1;
+                if (wp == '3') g_w32.input->req_weapon      = 2;
+                if (wp == '4') g_w32.input->req_weapon      = 3;
+                if (wp == VK_TAB) g_w32.input->req_toggle_mode = true;
+                if (wp == VK_F1)  g_w32.input->req_mode_fps    = true;
+                if (wp == VK_F2)  g_w32.input->req_mode_6dof   = true;
+                if (wp == 'N')    g_w32.input->req_new_seed    = true;
                 if (wp == VK_ESCAPE) {
                     if (g_w32.input->mouse_locked) {
                         set_mouse_lock(hwnd, false);
@@ -172,12 +177,14 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_w32.win   = &win;
     g_w32.input = &input;
 
-    input.raw_mouse_dx  = 0.0f;
-    input.raw_mouse_dy  = 0.0f;
-    input.req_mode_fps  = false;
-    input.req_mode_6dof = false;
-    input.req_new_seed  = false;
-    input.req_quit      = false;
+    input.raw_mouse_dx    = 0.0f;
+    input.raw_mouse_dy    = 0.0f;
+    input.req_weapon      = -1;
+    input.req_toggle_mode = false;
+    input.req_mode_fps    = false;
+    input.req_mode_6dof   = false;
+    input.req_new_seed    = false;
+    input.req_quit        = false;
 
     MSG msg{};
     while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {

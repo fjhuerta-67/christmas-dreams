@@ -257,6 +257,19 @@ struct Mat4 {
         p.m[14] = near_z;
         return p;
     }
+
+    // Builds world-space ray matrix mapping NDC (x, y, 0, 1) -> world ray direction for procedural skybox.
+    static Mat4 sky_ray_matrix(const Quat& rot, f32 fov_y_deg, f32 aspect, bool flip_y_for_vk) {
+        f32 tan_half = std::tan(fov_y_deg * kDeg2Rad * 0.5f);
+        Vec3 r = rot.right() * (tan_half * aspect);
+        Vec3 u = rot.up() * (flip_y_for_vk ? -tan_half : tan_half);
+        Vec3 f = rot.forward();
+        Mat4 res = identity();
+        res.m[0] = r.x; res.m[1] = r.y; res.m[2]  = r.z; res.m[3]  = 0.0f;
+        res.m[4] = u.x; res.m[5] = u.y; res.m[6]  = u.z; res.m[7]  = 0.0f;
+        res.m[8] = f.x; res.m[9] = f.y; res.m[10] = f.z; res.m[11] = 0.0f;
+        return res;
+    }
 };
 
 }  // namespace cd

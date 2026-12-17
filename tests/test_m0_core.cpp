@@ -224,6 +224,22 @@ void test_friendship_conversion_and_rare_bleep() {
     CHECK(w.record_nibble(7, 15.0f));   // Second nibble <2s from same attacker -> "F—(BLEEEP!)"!
     CHECK(!w.record_nibble(7, 15.0f));  // Rate-limited: max once per level!
     CHECK(w.bleep_trigger_count == 1);
+
+    // M1 checks: all 4 sculpted weapons, Whipped Cream BFG splash & SceneUniforms PBR/RT data!
+    UnifiedInput sel{};
+    sel.select_weapon = 3;  // Whipped Cream Launcher (BFG!)
+    w.step(sel, cfg);
+    CHECK(w.active_weapon == WeaponSlot::WhippedCreamLauncher);
+
+    std::vector<PbrVertex> dv;
+    std::vector<u32> di;
+    w.build_dynamic_mesh(w.curr_cam_pos, w.curr_cam_rot, dv, di);
+    CHECK(dv.size() > 500 && di.size() > 1000);  // Sculpted Toy-Story cast + weapon viewmodel!
+
+    SceneUniforms u{};
+    w.fill_scene_uniforms(cfg, w.curr_cam_pos, w.curr_cam_rot, 16.0f / 9.0f, false, 2, u);
+    CHECK(u.counts[0] >= 8);   // Live warm fairy lights + golden ally lights populated!
+    CHECK(u.counts[1] >= 4);   // SDF RT occluder boxes populated!
 }
 
 }  // namespace
@@ -237,7 +253,7 @@ int main() {
     test_friendship_conversion_and_rare_bleep();
 
     if (g_failed == 0) {
-        std::printf("ALL CHRISTMAS DREAMS M0 CORE TESTS PASSED!\n");
+        std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");
         return 0;
     }
     std::printf("FAILED: %d check(s)\n", g_failed);

@@ -20,14 +20,14 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target test_m0_core -j
 
-      - name: Run deterministic FPS & 6DoF core test suite
+      - name: Run deterministic FPS, 6DoF & M1 PBR/Cast test suite
         run: ./build/test_m0_core
 
       - name: Check headless test binary size
-        run: python3 tools/check_size.py ./build/test_m0_core 153600
+        run: python3 tools/check_size.py ./build/test_m0_core 460800
 
-  windows-m0-build:
-    name: Windows x64 M0 Build (Dynamic Vulkan + Slang + <=150 KB Gate)
+  windows-m1-build:
+    name: Windows x64 M1 Build (Vulkan HDR10 + Procedural PBR & RT + <=450 KB Gate)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -46,13 +46,17 @@ jobs:
           Expand-Archive -Path slang.zip -DestinationPath deps/slang -Force
           echo "$PWD\deps\slang\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Compile Slang shaders -> SPIR-V & embed into C++ header
+      - name: Compile M1 Slang shaders (6 entry points) -> SPIR-V & embed
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
-          slangc shaders/m0_greybox.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry vs_main -stage vertex -o build/m0_vs.spv
-          slangc shaders/m0_greybox.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry fs_main -stage fragment -o build/m0_fs.spv
-          python tools/embed_spv.py build/m0_vs.spv build/m0_fs.spv src/gfx/m0_shaders_spv.h
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_vs  -stage vertex   -o build/m1_sky_vs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_fs  -stage fragment -o build/m1_sky_fs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_vs  -stage vertex   -o build/m1_pbr_vs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_fs  -stage fragment -o build/m1_pbr_fs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_vs -stage vertex   -o build/m1_post_vs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_fs -stage fragment -o build/m1_post_fs.spv
+          python tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build/m1_sky_vs.spv kM1SkyFsSpv build/m1_sky_fs.spv kM1PbrVsSpv build/m1_pbr_vs.spv kM1PbrFsSpv build/m1_pbr_fs.spv kM1PostVsSpv build/m1_post_vs.spv kM1PostFsSpv build/m1_post_fs.spv
 
       - name: Configure & build Release ChristmasDreams.exe (MSVC /O1 /LTCG)
         shell: pwsh
@@ -64,9 +68,9 @@ jobs:
         shell: pwsh
         run: .\build\Release\test_m0_core.exe
 
-      - name: Enforce M0 Binary Size Gate (<= 150 KB)
+      - name: Enforce M1 Binary Size Gate (<= 450 KB)
         shell: pwsh
-        run: python tools/check_size.py build/Release/ChristmasDreams.exe 153600
+        run: python tools/check_size.py build/Release/ChristmasDreams.exe 460800
 
       - name: Stage flat distribution (ChristmasDreams.exe at root)
         shell: pwsh
@@ -76,14 +80,14 @@ jobs:
           Copy-Item README.md dist_win/README.md
           Copy-Item -Recurse docs dist_win/docs
 
-      - name: Upload ChristmasDreams-win64-M0 playable artifact
+      - name: Upload ChristmasDreams-win64-M1 playable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChristmasDreams-win64-M0
+          name: ChristmasDreams-win64-M1
           path: dist_win/
 
-  macos-m0-build:
-    name: macOS Apple Silicon M0 Build (Native Metal + EDR/HDR + Slang + <=150 KB Gate)
+  macos-m1-build:
+    name: macOS Apple Silicon M1 Build (Metal EDR/HDR + Procedural PBR & RT + <=450 KB Gate)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -96,12 +100,14 @@ jobs:
           unzip -q slang.zip -d deps/slang
           echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
 
-      - name: Compile Slang shaders -> Metal Shading Language, validate with Apple metal compiler & embed
+      - name: Compile M1 Slang shaders -> Metal Shading Language, validate with Apple metal compiler & embed
         run: |
           mkdir -p build
-          slangc shaders/m0_greybox.slang -target metal -matrix-layout-column-major -entry vs_main -entry fs_main -o build/m0_greybox.metal
-          xcrun -sdk macosx metal -c build/m0_greybox.metal -o build/m0_greybox.air
-          python3 tools/embed_metal.py build/m0_greybox.metal src/gfx/m0_shaders_metal.h
+          slangc shaders/m1_christmas.slang -target metal -matrix-layout-column-major \
+            -entry sky_vs -entry sky_fs -entry pbr_vs -entry pbr_fs -entry post_vs -entry post_fs \
+            -o build/m1_christmas.metal
+          xcrun -sdk macosx metal -c build/m1_christmas.metal -o build/m1_christmas.air
+          python3 tools/embed_metal.py build/m1_christmas.metal src/gfx/m1_shaders_metal.h
 
       - name: Configure & build Release ChristmasDreams (Apple Silicon arm64)
         run: |
@@ -112,8 +118,8 @@ jobs:
       - name: Run macOS deterministic core tests
         run: ./build/test_m0_core
 
-      - name: Enforce M0 Binary Size Gate (<= 150 KB)
-        run: python3 tools/check_size.py build/ChristmasDreams 153600
+      - name: Enforce M1 Binary Size Gate (<= 450 KB)
+        run: python3 tools/check_size.py build/ChristmasDreams 460800
 
       - name: Package native ChristmasDreams.app bundle
         run: |
@@ -126,9 +132,9 @@ jobs:
           <dict>
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
-            <key>CFBundleIdentifier</key><string>com.christmasdreams.m0</string>
-            <key>CFBundleVersion</key><string>0.1.0</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleIdentifier</key><string>com.christmasdreams.m1</string>
+            <key>CFBundleVersion</key><string>0.2.0</string>
+            <key>CFBundleShortVersionString</key><string>0.2.0</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -139,16 +145,16 @@ jobs:
           codesign --force --deep --sign - dist_mac/ChristmasDreams.app
           (cd dist_mac && zip -qr ../ChristmasDreams-macos-arm64.zip ChristmasDreams.app)
 
-      - name: Upload ChristmasDreams-macos-arm64-M0 playable artifact
+      - name: Upload ChristmasDreams-macos-arm64-M1 playable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChristmasDreams-macos-arm64-M0
+          name: ChristmasDreams-macos-arm64-M1
           path: ChristmasDreams-macos-arm64.zip
 
   publish-release:
-    name: Publish Windows & macOS Builds to Front Page Releases
+    name: Publish Windows & macOS M1 Builds to Front Page Releases
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [ linux-core-tests, windows-m0-build, macos-m0-build ]
+    needs: [ linux-core-tests, windows-m1-build, macos-m1-build ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -162,27 +168,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          WIN_EXE="release_assets/ChristmasDreams-win64-M0/ChristmasDreams.exe"
-          MAC_ZIP="release_assets/ChristmasDreams-macos-arm64-M0/ChristmasDreams-macos-arm64.zip"
+          WIN_EXE="release_assets/ChristmasDreams-win64-M1/ChristmasDreams.exe"
+          MAC_ZIP="release_assets/ChristmasDreams-macos-arm64-M1/ChristmasDreams-macos-arm64.zip"
           WIN_SZ=$(stat -c%s "$WIN_EXE")
           WIN_KB=$(python3 -c "print(f'{$WIN_SZ/1024:.1f}')")
           MAC_SZ=$(stat -c%s "$MAC_ZIP")
           MAC_KB=$(python3 -c "print(f'{$MAC_SZ/1024:.1f}')")
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams** M0 builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1 (Toy-Story Procedural PBR, HDR10/EDR & Hybrid Raytracing)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (Native Vulkan + HDR10 — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB KB** uncompressed, zero external DLLs)
-          * **macOS Apple Silicon (Native Metal + EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB KB** zipped \`ChristmasDreams.app\`)
-            * *First launch on macOS:* Right-click \`ChristmasDreams.app\` → **Open** (or run \`xattr -dr com.apple.quarantine ChristmasDreams.app\`) since it is ad-hoc signed.
+          * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB KB** zipped \`ChristmasDreams.app\`)
+            * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **Controls:** \`1\` = On-Foot FPS • \`2\` = Pure 6DoF Flight • Click = Lock mouse & fire Friendship Pulse • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` (Roll), \`Shift\` (Sprint/Boost), \`R\` (Horizon Assist), \`N\` (New Seed), \`Esc\` (Unlock/Quit)
+          **What's New in M1:**
+          * Live **Polar Blue/Cyan Aurora Borealis** sky + warm golden fairy-light garlands (On-Foot FPS)
+          * **Bright Snowy Moonlight + 22° Ice-Crystal Lunar Halo** + blazing 3D flight halo rings (Pure 6DoF)
+          * **8 Procedural PBR Materials** (baked gingerbread pores, glossy candy cane, sparkling HDR snow micro-glints, parallax mirror ice, brushed ornaments, Charlie-sheen velvet, Toy-Story enamel)
+          * **Real-Time SDF Raytraced Soft Shadows & Mirror Reflections** + **HDR Bloom, Anamorphic Lens Flares & AgX Tone Mapping**
+          * **Toy-Story Sculpted Cast** (Candy Canes, Giggly Elves, Penguins, Polar Bears, flapping Nasty Birds) + **All 4 Friendship Weapons!**
+
+          **Controls:** \`1\` Christmas Flute • \`2\` CandyThrower • \`3\` Party Popper • \`4\` Whipped Cream BFG • **\`Tab\`** (or \`F1/F2\`) switch On-Foot FPS ↔ Pure 6DoF Flight • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed, \`Esc\` Unlock/Quit
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "$WIN_EXE" "$MAC_ZIP" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — Latest Build (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1 PBR & HDR (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
           else
-            gh release create latest "$WIN_EXE" "$MAC_ZIP" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — Latest Build (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
+            gh release create latest "$WIN_EXE" "$MAC_ZIP" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1 PBR & HDR (Win $WIN_KB KB / macOS Metal)" --notes "$NOTES" --latest
           fi

@@ -24,21 +24,26 @@ You are a brave **Gingerbread Man** starting at the **Border of the North Pole**
 
 ---
 
-## Current Status: Milestone 0 — Greybox Movement Toys
+## Current Status: Milestone 1 — Toy-Story Procedural PBR, HDR10/EDR & Hybrid Raytracing
 
-Proves our **90/10 Portable Core + Thin Native HAL** architecture, both strictly separated movement toys (**On-Foot FPS** and **Pure 6DoF Flight**), deterministic seed-based procedural greybox arenas, `config.ini`, dynamic Vulkan (`vulkan-1.dll`, zero linked SDK libs, HDR10-ready swapchain), and automated **≤ 150 KB** binary size enforcement.
+Upgrades M0 with **0 external textures or 3D models**:
+* **8 Analytical Procedural PBR Materials** (baked gingerbread pores & sugar glints, piped royal icing/whipped cream SSS, helical glazed candy cane, sparkling HDR snow micro-glints, parallax mirror glacial ice, brushed metallic ornaments, Charlie-sheen velvet, Toy-Story glossy enamel).
+* **Dual Procedural HDR Skies:** Animated **Polar Blue/Cyan Aurora Borealis** + happy warm golden fairy lights (On-Foot FPS), and **Bright Snowy Moonlight + 22° Ice-Crystal Lunar Halo** + blazing 3D flight halo rings (Pure 6DoF).
+* **Real-Time SDF Raytraced Soft Shadows & Mirror Reflections** + **Linear 16-bit `RGBA16F` Offscreen HDR**, multi-radius bloom, procedural **Anamorphic Lens Flares**, radial chromatic ghosts, and **AgX → HDR10 PQ / Apple EDR**.
+* **Toy-Story Sculpted Cast & All 4 Friendship Weapons**!
 
-### Controls (M0 Test Bench)
-| Input | On-Foot FPS Mode (`1`) | Pure 6DoF Flight Mode (`2`) |
+### Controls (M1)
+| Input | On-Foot FPS Mode | Pure 6DoF Flight Mode |
 | :--- | :--- | :--- |
+| `1 / 2 / 3 / 4` | Select **Christmas Flute / CandyThrower / Party Popper / Whipped Cream BFG** | Same 4 Friendship Weapons |
+| `Tab` (or `F1` / `F2`) | Switch strictly between **On-Foot FPS** and **Pure 6DoF Flight** (full reset) | Same |
 | `W / A / S / D` | Fast Doom-style move / strafe | Forward/Back & Left/Right thrust |
 | `Space / Ctrl` | Jump | Up / Down vertical thrust |
 | `Q / E` | — | Roll / Bank (Pterodactyl 6DoF) |
 | `Mouse` | Raw yaw & pitch | Free quaternion pitch & yaw (zero gimbal lock) |
 | `Shift` | Gingerbread Sprint | Boost Thrust |
 | `R` | — | Gentle Horizon-Leveling Assist |
-| `Left Click` | Fire Friendship Pulse (turns red hungry blocks into bouncing golden Allies!) | Fire Friendship Pulse |
-| `1` / `2` | Switch strictly to **On-Foot FPS** level (full reset) | Switch strictly to **Pure 6DoF Flight** level (full reset) |
+| `Left Click` | Fire active Friendship Weapon! | Fire active Friendship Weapon! |
 | `N` | Generate new random 64-bit level seed | Generate new random 64-bit level seed |
 | `Esc` | Release mouse cursor / Quit | Release mouse cursor / Quit |
 

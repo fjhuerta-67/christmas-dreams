@@ -70,6 +70,15 @@ struct VkApi {
     PFN_vkDestroyShaderModule       DestroyShaderModule       = nullptr;
     PFN_vkCreatePipelineLayout      CreatePipelineLayout      = nullptr;
     PFN_vkDestroyPipelineLayout     DestroyPipelineLayout     = nullptr;
+    PFN_vkCreateDescriptorSetLayout CreateDescriptorSetLayout = nullptr;
+    PFN_vkDestroyDescriptorSetLayout DestroyDescriptorSetLayout = nullptr;
+    PFN_vkCreateDescriptorPool      CreateDescriptorPool      = nullptr;
+    PFN_vkDestroyDescriptorPool     DestroyDescriptorPool     = nullptr;
+    PFN_vkAllocateDescriptorSets    AllocateDescriptorSets    = nullptr;
+    PFN_vkUpdateDescriptorSets      UpdateDescriptorSets      = nullptr;
+    PFN_vkCmdBindDescriptorSets     CmdBindDescriptorSets     = nullptr;
+    PFN_vkCreateSampler             CreateSampler             = nullptr;
+    PFN_vkDestroySampler            DestroySampler            = nullptr;
     PFN_vkCreateGraphicsPipelines   CreateGraphicsPipelines   = nullptr;
     PFN_vkDestroyPipeline           DestroyPipeline           = nullptr;
     PFN_vkCreateCommandPool         CreateCommandPool         = nullptr;
@@ -86,6 +95,7 @@ struct VkApi {
     PFN_vkCmdPushConstants          CmdPushConstants          = nullptr;
     PFN_vkCmdBindVertexBuffers      CmdBindVertexBuffers      = nullptr;
     PFN_vkCmdBindIndexBuffer        CmdBindIndexBuffer        = nullptr;
+    PFN_vkCmdDraw                   CmdDraw                   = nullptr;
     PFN_vkCmdDrawIndexed            CmdDrawIndexed            = nullptr;
     PFN_vkQueueSubmit               QueueSubmit               = nullptr;
     PFN_vkCreateSemaphore           CreateSemaphore           = nullptr;

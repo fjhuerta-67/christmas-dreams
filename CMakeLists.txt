@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(cd_core STATIC
     src/core/config.cpp
     src/sim/collision.cpp
+    src/sim/proc_mesh.cpp
     src/sim/level_gen.cpp
     src/sim/fps_controller.cpp
     src/sim/dof6_controller.cpp

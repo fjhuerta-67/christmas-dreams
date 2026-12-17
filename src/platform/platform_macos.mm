@@ -45,9 +45,14 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x0E: g_input->key_e     = down; break;  // E
         case 0x0F: g_input->key_r     = down; break;  // R
         case 0x31: g_input->key_space = down; break;  // Space
-        case 0x12: if (down && !is_repeat) g_input->req_mode_fps  = true; break;  // 1
-        case 0x13: if (down && !is_repeat) g_input->req_mode_6dof = true; break;  // 2
-        case 0x2D: if (down && !is_repeat) g_input->req_new_seed  = true; break;  // N
+        case 0x12: if (down && !is_repeat) g_input->req_weapon      = 0; break;  // 1: Flute
+        case 0x13: if (down && !is_repeat) g_input->req_weapon      = 1; break;  // 2: CandyThrower
+        case 0x14: if (down && !is_repeat) g_input->req_weapon      = 2; break;  // 3: Party Popper
+        case 0x15: if (down && !is_repeat) g_input->req_weapon      = 3; break;  // 4: Whipped Cream BFG
+        case 0x30: if (down && !is_repeat) g_input->req_toggle_mode = true; break;  // Tab: FPS <-> 6DoF
+        case 0x7A: if (down && !is_repeat) g_input->req_mode_fps    = true; break;  // F1: FPS
+        case 0x78: if (down && !is_repeat) g_input->req_mode_6dof   = true; break;  // F2: 6DoF
+        case 0x2D: if (down && !is_repeat) g_input->req_new_seed    = true; break;  // N: New Seed
         case 0x35:  // Escape
             if (down && !is_repeat) {
                 if (g_input->mouse_locked) {
@@ -219,12 +224,14 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_win   = &win;
     g_input = &input;
 
-    input.raw_mouse_dx  = 0.0f;
-    input.raw_mouse_dy  = 0.0f;
-    input.req_mode_fps  = false;
-    input.req_mode_6dof = false;
-    input.req_new_seed  = false;
-    input.req_quit      = false;
+    input.raw_mouse_dx    = 0.0f;
+    input.raw_mouse_dy    = 0.0f;
+    input.req_weapon      = -1;
+    input.req_toggle_mode = false;
+    input.req_mode_fps    = false;
+    input.req_mode_6dof   = false;
+    input.req_new_seed    = false;
+    input.req_quit        = false;
 
     @autoreleasepool {
         NSEvent* event = nil;

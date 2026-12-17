@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs compiled SPIR-V binaries into a tiny zero-overhead C++ header."""
+"""Packs multiple compiled SPIR-V binaries into a single zero-overhead C++ header."""
 
 import struct
 import sys
@@ -23,31 +23,32 @@ def format_array(name: str, words: list[int]) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) != 4:
-        raise SystemExit("Usage: embed_spv.py <vs.spv> <fs.spv> <out_header.h>")
+    if len(sys.argv) < 4 or ((len(sys.argv) - 2) % 2) != 0:
+        raise SystemExit("Usage: embed_spv.py <out_header.h> <SymbolName1> <file1.spv> [<SymbolName2> <file2.spv> ...]")
 
-    vs_path = Path(sys.argv[1])
-    fs_path = Path(sys.argv[2])
-    out_path = Path(sys.argv[3])
+    out_path = Path(sys.argv[1])
+    pairs = [(sys.argv[i], Path(sys.argv[i + 1])) for i in range(2, len(sys.argv), 2)]
 
-    vs_words = read_u32_words(vs_path)
-    fs_words = read_u32_words(fs_path)
-
-    header = "\n".join([
+    parts = [
         "#pragma once",
-        "// Auto-generated from shaders/m0_greybox.slang by tools/embed_spv.py",
+        "// Auto-generated from shaders/m1_christmas.slang by tools/embed_spv.py",
         "",
         "namespace cd {",
-        format_array("kM0GreyboxVsSpv", vs_words),
-        "",
-        format_array("kM0GreyboxFsSpv", fs_words),
-        "}  // namespace cd",
-        "",
-    ])
+    ]
+    total = 0
+    summary = []
+    for sym, path in pairs:
+        words = read_u32_words(path)
+        parts.append(format_array(sym, words))
+        parts.append("")
+        total += len(words) * 4
+        summary.append(f"{sym}={len(words)*4} B")
+
+    parts.append("}  // namespace cd")
+    parts.append("")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(header, encoding="utf-8")
-    total = (len(vs_words) + len(fs_words)) * 4
-    print(f"Embedded SPIR-V shaders -> {out_path} (VS={len(vs_words)*4} B, FS={len(fs_words)*4} B, Total={total} B)")
+    out_path.write_text("\n".join(parts), encoding="utf-8")
+    print(f"Embedded SPIR-V shaders -> {out_path} ({', '.join(summary)}, Total={total} B)")
 
 
 if __name__ == "__main__":

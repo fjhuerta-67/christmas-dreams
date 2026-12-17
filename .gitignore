@@ -14,6 +14,8 @@ dist/
 *.air
 src/gfx/m0_shaders_spv.h
 src/gfx/m0_shaders_metal.h
+src/gfx/m1_shaders_spv.h
+src/gfx/m1_shaders_metal.h
 
 # IDE / OS
 .vs/

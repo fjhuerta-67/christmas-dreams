@@ -21,7 +21,7 @@ int main() {
     }
 
     PlatformWindow win{};
-    if (!platform_create_window(win, "Christmas Dreams - M0 Greybox", cfg.window_width, cfg.window_height)) {
+    if (!platform_create_window(win, "Christmas Dreams - M1 HDR10 PBR", cfg.window_width, cfg.window_height)) {
         MessageBoxA(nullptr, "Failed to create Win32 window.", "Christmas Dreams", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -42,10 +42,10 @@ int main() {
     renderer.upload_static_level(world.level.vertices, world.level.indices);
 
     PlatformInputState pin{};
-    std::vector<GreyboxVertex> dyn_verts;
+    std::vector<PbrVertex> dyn_verts;
     std::vector<u32> dyn_indices;
-    dyn_verts.reserve(1024);
-    dyn_indices.reserve(1536);
+    dyn_verts.reserve(16384);
+    dyn_indices.reserve(32768);
 
     const u64 exe_kb = platform_exe_size_bytes() / 1024ULL;
     f64 prev_t       = platform_time_sec();
@@ -57,7 +57,12 @@ int main() {
         platform_poll_events(win, pin);
         if (pin.req_quit) break;
 
-        if (pin.req_mode_fps) {
+        if (pin.req_toggle_mode) {
+            LevelMode next = (world.level.mode == LevelMode::OnFootFPS) ? LevelMode::Flight6DoF : LevelMode::OnFootFPS;
+            world.load_level(next, current_seed);
+            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            accum = 0.0;
+        } else if (pin.req_mode_fps) {
             world.load_level(LevelMode::OnFootFPS, current_seed);
             renderer.upload_static_level(world.level.vertices, world.level.indices);
             accum = 0.0;
@@ -77,7 +82,6 @@ int main() {
         prev_t  = now;
         accum  += dt;
 
-        // Build per-frame input scaled by mode-specific sensitivity.
         f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
         UnifiedInput uin{};
         uin.move_right    = (pin.key_d ? 1.0f : 0.0f) - (pin.key_a ? 1.0f : 0.0f);
@@ -90,26 +94,30 @@ int main() {
         uin.sprint_boost  = pin.key_shift;
         uin.level_horizon = pin.key_r;
         uin.fire_pulse    = pin.mouse_left;
+        uin.select_weapon = pin.req_weapon;
 
-        // Deterministic 60 Hz simulation ticks (distribute raw mouse delta on first tick only).
         bool applied_mouse = false;
         while (accum >= static_cast<f64>(kSimDt)) {
             UnifiedInput step_in = uin;
             if (applied_mouse) {
-                step_in.look_dx = 0.0f;
-                step_in.look_dy = 0.0f;
+                step_in.look_dx       = 0.0f;
+                step_in.look_dy       = 0.0f;
+                step_in.select_weapon = -1;
             }
             world.step(step_in, cfg);
             applied_mouse = true;
             accum -= static_cast<f64>(kSimDt);
         }
 
-        f32 alpha = static_cast<f32>(accum / static_cast<f64>(kSimDt));
+        f32 alpha    = static_cast<f32>(accum / static_cast<f64>(kSimDt));
         Vec3 cam_pos = world.interpolated_cam_pos(alpha);
         Quat cam_rot = world.interpolated_cam_rot(alpha);
+        f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
 
+        SceneUniforms uniforms{};
+        world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);
         world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices);
-        renderer.draw_frame(win, cfg, world.level.mode, cam_pos, cam_rot, world.sim_time, dyn_verts, dyn_indices);
+        renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices);
         win.resized = false;
 
         ++fps_frames;
@@ -120,12 +128,12 @@ int main() {
             char title[256];
             std::snprintf(
                 title, sizeof(title),
-                "Christmas Dreams M0 [%s] | %.0f FPS (%.2f ms) | %s | Allies %u/%zu | Spd %.1f | %llu KB | [1:FPS 2:6DoF N:Seed Click:Lock]",
-                world.level.mode == LevelMode::OnFootFPS ? "On-Foot FPS" : "Pure 6DoF Flight",
+                "Christmas Dreams M1 [%s] | %s | %.0f FPS (%.1f ms) | %s | Allies %u/%zu | %llu KB | [1-4:Weapons Tab:FPS/6DoF N:Seed]",
+                world.level.mode == LevelMode::OnFootFPS ? "On-Foot FPS" : "Pure 6DoF",
+                world.active_weapon_name(),
                 fps, ms,
                 renderer.output_mode_label(),
                 world.allies_count(), world.targets.size(),
-                world.current_speed(),
                 static_cast<unsigned long long>(exe_kb));
             platform_set_title(win, title);
             fps_frames = 0;

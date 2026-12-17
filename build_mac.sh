@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== Christmas Dreams - M0 Native Apple Silicon (Metal + EDR/HDR) Build ==="
+echo "=== Christmas Dreams - M1 Native Apple Silicon (Metal + EDR/HDR + Procedural PBR & RT) ==="
 mkdir -p build deps/slang
 
 if [ ! -x "deps/slang/bin/slangc" ]; then
@@ -11,22 +11,24 @@ if [ ! -x "deps/slang/bin/slangc" ]; then
     rm -f deps/slang.zip
 fi
 
-echo "[2/5] Compiling shaders/m0_greybox.slang -> Metal Shading Language..."
-./deps/slang/bin/slangc shaders/m0_greybox.slang -target metal -matrix-layout-column-major -entry vs_main -entry fs_main -o build/m0_greybox.metal
-python3 tools/embed_metal.py build/m0_greybox.metal src/gfx/m0_shaders_metal.h
+echo "[2/5] Compiling shaders/m1_christmas.slang -> Metal Shading Language..."
+./deps/slang/bin/slangc shaders/m1_christmas.slang -target metal -matrix-layout-column-major \
+    -entry sky_vs -entry sky_fs -entry pbr_vs -entry pbr_fs -entry post_vs -entry post_fs \
+    -o build/m1_christmas.metal
+python3 tools/embed_metal.py build/m1_christmas.metal src/gfx/m1_shaders_metal.h
 
 echo "[3/5] Compiling ChristmasDreams (Apple Silicon arm64, size-optimized)..."
 clang++ -std=c++20 -Os -fno-exceptions -fno-rtti -Wall -Wextra -Isrc \
     -fobjc-arc -Wl,-dead_strip \
-    src/core/config.cpp src/sim/collision.cpp src/sim/level_gen.cpp \
+    src/core/config.cpp src/sim/collision.cpp src/sim/proc_mesh.cpp src/sim/level_gen.cpp \
     src/sim/fps_controller.cpp src/sim/dof6_controller.cpp src/game/world.cpp \
     src/main_macos.mm src/platform/platform_macos.mm src/gfx/renderer_metal.mm \
     -framework Cocoa -framework Metal -framework QuartzCore \
     -o build/ChristmasDreams
 strip -x build/ChristmasDreams
 
-echo "[4/5] Enforcing M0 150 KB Byte Budget..."
-python3 tools/check_size.py build/ChristmasDreams 153600
+echo "[4/5] Enforcing M1 450 KB Byte Budget..."
+python3 tools/check_size.py build/ChristmasDreams 460800
 
 echo "[5/5] Packaging ChristmasDreams.app..."
 mkdir -p ChristmasDreams.app/Contents/MacOS
@@ -38,9 +40,9 @@ cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
 <dict>
   <key>CFBundleName</key><string>Christmas Dreams</string>
   <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
-  <key>CFBundleIdentifier</key><string>com.christmasdreams.m0</string>
-  <key>CFBundleVersion</key><string>0.1.0</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleIdentifier</key><string>com.christmasdreams.m1</string>
+  <key>CFBundleVersion</key><string>0.2.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>CFBundleExecutable</key><string>ChristmasDreams</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>NSHighResolutionCapable</key><true/>

@@ -22,16 +22,18 @@ struct PlatformInputState {
     f32 raw_mouse_dy = 0.0f;
 
     // Edge-triggered actions.
-    bool req_mode_fps  = false;  // Key '1'
-    bool req_mode_6dof = false;  // Key '2'
-    bool req_new_seed  = false;  // Key 'N'
-    bool req_quit      = false;
-    bool mouse_locked  = false;
+    i32  req_weapon      = -1;     // Keys '1'..'4' -> 0..3 Friendship Arsenal
+    bool req_toggle_mode = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
+    bool req_mode_fps    = false;  // Key 'F1'
+    bool req_mode_6dof   = false;  // Key 'F2'
+    bool req_new_seed    = false;  // Key 'N'
+    bool req_quit        = false;
+    bool mouse_locked    = false;
 };
 
 struct PlatformWindow {
-    void* native_handle   = nullptr;  // HWND on Windows
-    void* native_instance = nullptr;  // HINSTANCE on Windows
+    void* native_handle   = nullptr;  // HWND on Windows, CAMetalLayer* on macOS
+    void* native_instance = nullptr;  // HINSTANCE on Windows, NSWindow* on macOS
     u32   width           = 1280;
     u32   height          = 720;
     bool  resized         = false;
