@@ -146,6 +146,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F8)     g_w32.input->req_fx_toggle         =  4;  // F8 -> Lower 3D Disco Ball!
                 if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
                 if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
+                if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
                 if (wp == 'N')       g_w32.input->req_new_seed          = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -303,6 +304,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_level_step  = 0;
     input.req_fx_toggle   = 0;
     input.req_toggle_map        = false;
+    input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
     input.req_new_seed          = false;
     input.req_quit        = false;

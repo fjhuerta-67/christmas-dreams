@@ -196,7 +196,7 @@ i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 8;
     if (p == MenuPage::Controls) return 17;
     if (p == MenuPage::PartyMatch) return 9;
-    return 16;  // Advanced: 4 Sound + 5 Video (incl. Fullscreen!) + 5 Quality/C64 FX/FOV + Apply + Back
+    return 17;  // Advanced: 4 Sound + 5 Video + 6 Quality/C64 FX/FOV/Cap/Camera + Apply + Back
 }
 
 void draw_gingerbread_face(UiBuilder& ui, f32 cx, f32 cy, f32 h, const GameWorld& w) {
@@ -514,13 +514,18 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             int idx = 0;
             for (int i = 0; i < 5; ++i) if (cfg.fps_cap == caps[i]) idx = i;
             cfg.fps_cap = caps[(idx + (dir != 0 ? dir : 1) + 5) % 5];
-        } else if (cursor == 14 && activate) {
+        } else if (cursor == 14 && (dir != 0 || activate)) {
+            cfg.third_person = !cfg.third_person;
+            act.save_config_now = true;
+            std::snprintf(status_msg, sizeof(status_msg), "CAMERA: %s!", cfg.third_person ? "3RD-PERSON" : "1ST-PERSON");
+            saved_flash = 1.8f;
+        } else if (cursor == 15 && activate) {
             act.apply_video_res = true;
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u & SAVED!",
                           cfg.fullscreen ? "FULLSCREEN" : "WINDOWED", cfg.window_width, cfg.window_height);
             saved_flash = 2.2f;
-        } else if (cursor == 15 && activate) {
+        } else if (cursor == 16 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
             cursor = 4;
@@ -579,10 +584,11 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
-    // Right FPS + HDR + Automap + Menu Hint
-    std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | [M] MAP | [ESC]", fps, hdr_label ? hdr_label : "HDR");
-    f32 rw = ui.text_width(buf, 0.018f);
-    ui.text(0.986f - rw, 0.017f, 0.018f, buf, 0.90f, 0.96f, 1.00f);
+    // Right FPS + HDR + Camera Mode + Automap + Menu Hint
+    std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | [V] %s | [M] MAP | [ESC]",
+                  fps, hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
+    f32 rw = ui.text_width(buf, 0.017f);
+    ui.text(0.986f - rw, 0.017f, 0.017f, buf, 0.90f, 0.96f, 1.00f);
 
     // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
@@ -930,8 +936,10 @@ void build_hud_and_menu_ui(
         } else {
             std::snprintf(rows[13], sizeof(rows[13]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
         }
-        std::snprintf(rows[14], sizeof(rows[14]), "APPLY VIDEO & SAVE CONFIG.INI");
-        std::snprintf(rows[15], sizeof(rows[15]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[14], sizeof(rows[14]), "   CAMERA VIEW      : < %s > [V]",
+                      cfg.third_person ? "3RD-PERSON" : "1ST-PERSON");
+        std::snprintf(rows[15], sizeof(rows[15]), "APPLY VIDEO & SAVE CONFIG.INI");
+        std::snprintf(rows[16], sizeof(rows[16]), "<- BACK TO MAIN MENU");
     }
 
     const f32 list_top = 0.215f;

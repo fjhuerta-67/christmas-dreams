@@ -129,11 +129,16 @@ struct GameWorld {
     f32               locked_hint_cooldown = 0.0f;
     bool              automap_open         = false;
 
-    // Fixed-tick interpolation state for silky 120-240+ FPS rendering.
+    // Fixed-tick interpolation state for silky 120-240+ FPS rendering + 1st/3rd Person Camera ('V')!
+    bool third_person   = false;
+    f32  prev_tp_t      = 0.0f;
+    f32  curr_tp_t      = 0.0f;
     Vec3 prev_cam_pos{};
-    Quat prev_cam_rot = Quat::identity();
+    Quat prev_cam_rot   = Quat::identity();
     Vec3 curr_cam_pos{};
-    Quat curr_cam_rot = Quat::identity();
+    Quat curr_cam_rot   = Quat::identity();
+    Vec3 prev_body_pos{};
+    Vec3 curr_body_pos{};
 
     f32  sim_time      = 0.0f;
     f32  fire_cooldown = 0.0f;
@@ -154,16 +159,20 @@ struct GameWorld {
     u32         secrets_found_count() const;
     u16         pickup_active_bitmask() const;
     const char* active_weapon_name() const;
-    Vec3        interpolated_cam_pos(f32 alpha) const { return lerp(prev_cam_pos, curr_cam_pos, alpha); }
-    Quat        interpolated_cam_rot(f32 alpha) const { return Quat::slerp(prev_cam_rot, curr_cam_rot, alpha); }
-    f32         current_speed() const;
+    void set_third_person(bool enable, bool show_banner = true);
+    Vec3 interpolated_cam_pos(f32 alpha) const { return lerp(prev_cam_pos, curr_cam_pos, alpha); }
+    Quat interpolated_cam_rot(f32 alpha) const { return Quat::slerp(prev_cam_rot, curr_cam_rot, alpha); }
+    Vec3 interpolated_body_pos(f32 alpha) const { return lerp(prev_body_pos, curr_body_pos, alpha); }
+    Vec3 interpolated_view_pos(f32 alpha) const;  // Spring-arm wall-safe 1st/3rd person render camera!
+    f32  current_speed() const;
 
-    // Builds Toy-Story sculpted cast, weapon viewmodel, high-contrast crosshair, and signature weapon FX.
+    // Builds Toy-Story sculpted cast, 1P/3P hero/weapon viewmodel, crosshair, and signature weapon FX.
     void build_dynamic_mesh(
         const Vec3& cam_pos,
         const Quat& cam_rot,
         std::vector<PbrVertex>& verts,
-        std::vector<u32>& indices) const;
+        std::vector<u32>& indices,
+        f32 interp_alpha = 1.0f) const;
 
     // Populates universal SceneUniforms (lights + SDF RT occluders + HDR/sky matrices) for Vulkan & Metal!
     void fill_scene_uniforms(

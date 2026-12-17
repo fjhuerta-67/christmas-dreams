@@ -35,6 +35,7 @@ struct PlatformInputState {
     i32  req_level_step  = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
     u32  req_fx_toggle   = 0;      // Keys F5=1 (8-Bit), F6=2 (CRT TV), F7=3 (Hallucination), F8=4 (Disco Ball)!
     bool req_toggle_map        = false;  // Key 'M' -> toggle Doom-style Automap!
+    bool req_toggle_camera     = false;  // Key 'V' -> toggle 1st-Person <-> 3rd-Person camera (FPS & 6DoF)!
     bool req_toggle_fullscreen = false;  // Key 'F11' or Alt+Enter -> toggle Fullscreen / Windowed!
     bool req_new_seed          = false;  // Key 'N'
     bool req_quit        = false;

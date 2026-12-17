@@ -56,6 +56,7 @@ void test_config_roundtrip() {
     src.dm_arena_mode       = LevelMode::Flight6DoF;
     src.dm_seed             = 123456789ULL;
     src.fullscreen          = true;
+    src.third_person        = true;
     src.hdr_mode            = HdrMode::Hdr10;
     src.hdr_peak_nits       = 1400;
     src.dof6_horizon_assist = HorizonAssist::Strong;
@@ -76,6 +77,7 @@ void test_config_roundtrip() {
     CHECK(dst.dm_arena_mode == LevelMode::Flight6DoF);
     CHECK(dst.dm_seed == 123456789ULL);
     CHECK(dst.fullscreen == true);
+    CHECK(dst.third_person == true);
     CHECK(dst.hdr_mode == HdrMode::Hdr10);
     CHECK(dst.hdr_peak_nits == 1400);
     CHECK(dst.dof6_horizon_assist == HorizonAssist::Strong);
@@ -518,6 +520,39 @@ void test_dashboard_config_menu_and_treat_jar() {
         fw.level.special_props.clear();
         fw.build_dynamic_mesh(fw.curr_cam_pos, fw.curr_cam_rot, fv, fi);
         CHECK(fv.size() > 400u);  // Weapon viewmodel + flapping Pterodactyl Mount cockpit wings!
+
+        // 10. Verify M1.15 Instant 'V' 1st <-> 3rd Person Camera Toggle (FPS Gingerbread Hero, 6DoF Pterodactyl Rider, Spring-Arm Wall Clamp & Aim Convergence!)
+        GameWorld tpw{};
+        tpw.load_level_index(1u, 20261225ULL);
+        tpw.set_third_person(true, true);
+        for (int i = 0; i < 45; ++i) tpw.step(idle, cfg);
+        Vec3 vp_open = tpw.interpolated_view_pos(1.0f);
+        CHECK(length(vp_open - tpw.curr_cam_pos) > 2.5f);  // Smoothly trailed behind right shoulder!
+
+        // Spring-Arm Wall Collision: back up right against South wall -> camera clamps forward & NEVER clips behind wall!
+        tpw.fps.reset({0.0f, 0.55f, 30.8f}, 0.0f);  // Wall at z=32.0 directly behind camera (+Z)!
+        tpw.step(idle, cfg);
+        Vec3 vp_wall = tpw.interpolated_view_pos(1.0f);
+        CHECK(vp_wall.z < 31.85f);  // Clamped safely inside the room!
+
+        // 3rd-Person FPS renders the playable sculpted Gingerbread Man hero!
+        std::vector<PbrVertex> hero_v;
+        std::vector<u32> hero_i;
+        tpw.targets.clear();
+        tpw.pickups.clear();
+        tpw.level.special_props.clear();
+        tpw.build_dynamic_mesh(vp_wall, tpw.curr_cam_rot, hero_v, hero_i, 1.0f);
+        CHECK(hero_v.size() > 500u);  // Sculpted Gingerbread Man + held weapon + crosshair!
+
+        // 3rd-Person 6DoF Chase Camera pulls behind full Pterodactyl Rider!
+        fw.set_third_person(true, true);
+        for (int i = 0; i < 45; ++i) fw.step(idle, cfg);
+        Vec3 vp_6dof = fw.interpolated_view_pos(1.0f);
+        CHECK(length(vp_6dof - fw.curr_cam_pos) > 6.5f);
+        std::vector<PbrVertex> rider_v;
+        std::vector<u32> rider_i;
+        fw.build_dynamic_mesh(vp_6dof, fw.curr_cam_rot, rider_v, rider_i, 1.0f);
+        CHECK(rider_v.size() > 500u);  // Full 6m Pterodactyl + Gingerbread Rider!
     }
 }
 

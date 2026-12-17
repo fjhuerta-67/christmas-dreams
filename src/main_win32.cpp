@@ -42,6 +42,7 @@ int main() {
     Rng seed_rng(current_seed);
 
     GameWorld world{};
+    world.third_person = cfg.third_person;
     auto load_current_level = [&](u32 lvl_idx) {
         cfg.active_level = clamp_val(lvl_idx, 1u, 10u);
         world.load_level_index(cfg.active_level, current_seed, cfg.pm_pickup_rules);
@@ -88,6 +89,9 @@ int main() {
             platform_set_mouse_lock(win, pin, false);
         }
         if (mact.quit_game) break;
+        if (world.third_person != cfg.third_person) {
+            world.set_third_person(cfg.third_person, false);
+        }
         if (mact.save_config_now) save_config("config.ini", cfg);
         if (mact.apply_video_res) {
             platform_set_fullscreen(win, cfg.fullscreen);
@@ -116,6 +120,11 @@ int main() {
         if (!ui_state.menu_open) {
             if (pin.req_toggle_map) {
                 world.automap_open = !world.automap_open;
+            }
+            if (pin.req_toggle_camera) {
+                cfg.third_person = !cfg.third_person;
+                world.set_third_person(cfg.third_person, true);
+                save_config("config.ini", cfg);
             }
             if (pin.req_fx_toggle != 0u) {
                 world.toggle_special_fx(pin.req_fx_toggle);
@@ -171,13 +180,13 @@ int main() {
         }
 
         f32 alpha    = ui_state.menu_open ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
-        Vec3 cam_pos = world.interpolated_cam_pos(alpha);
+        Vec3 cam_pos = world.interpolated_view_pos(alpha);
         Quat cam_rot = world.interpolated_cam_rot(alpha);
         f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
 
         SceneUniforms uniforms{};
         world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);
-        world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices);
+        world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices, alpha);
         build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts);
         renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices, ui_verts);
         win.resized = false;

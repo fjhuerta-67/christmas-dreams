@@ -120,9 +120,10 @@ struct KeyBindings {
 };
 
 struct Config {
-    // 1. Difficulty Level & Active Campaign Level (1..10)
+    // 1. Difficulty Level, Active Campaign Level (1..10) & Camera View (1st/3rd Person!)
     DifficultyLevel difficulty   = DifficultyLevel::FestiveBaker;
-    u32             active_level = 1;  // 1..10 (strictly separated On-Foot FPS & Pure 6DoF!)
+    u32             active_level = 1;      // 1..10 (strictly separated On-Foot FPS & Pure 6DoF!)
+    bool            third_person = false;  // 'V' key toggles 1st-Person <-> 3rd-Person in BOTH FPS & 6DoF!
 
     // PartyMatch (Multiplayer — formerly Deathmatch!)
     DeathmatchMode dm_mode           = DeathmatchMode::TimedJoyTag;

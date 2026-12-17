@@ -574,7 +574,8 @@ void sculpt_weapon_viewmodel(
     const Vec3& cam_pos,
     const Quat& cam_rot,
     f32 sim_time,
-    f32 recoil) {
+    f32 recoil,
+    bool draw_gun) {
     Vec3 cam_r = cam_rot.right();
     Vec3 cam_u = cam_rot.up();
     Vec3 cam_f = cam_rot.forward();
@@ -586,7 +587,7 @@ void sculpt_weapon_viewmodel(
     f32 sway_y    = std::cos(sim_time * 5.2f) * 0.004f;
     Vec3 base     = cam_pos + cam_r * (0.31f + sway_x) + cam_u * (-0.24f + sway_y + kick_up) + cam_f * (0.58f - kick_back);
 
-    switch (slot) {
+    if (draw_gun) switch (slot) {
         case WeaponSlot::ChristmasFlute: {
             // Gleaming gold & silver concert Christmas Flute with tone keys & glowing musical ring!
             Vec3 p0 = base - cam_f * 0.22f - cam_r * 0.04f;
@@ -1577,6 +1578,195 @@ void sculpt_pterodactyl_cockpit(
         mesh_add_oriented_box(verts, indices, outer, r, u, b, {0.40f, 0.020f, 0.18f}, teal, MAT_TOY_ENAMEL, 0.25f, -2.0f);
         // Gleaming festive golden wingtip stars!
         mesh_add_sphere(verts, indices, outer + r * (s * 0.38f), {0.045f, 0.045f, 0.045f}, 6, 4, gold, MAT_ORNAMENT_BRASS, 2.8f, -2.0f);
+    }
+}
+
+namespace {
+
+void add_held_weapon_3p(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    WeaponSlot slot,
+    const Vec3& grip,
+    const Vec3& fwd,
+    const Vec3& right,
+    const Vec3& up,
+    f32 recoil) {
+    Vec3 p0 = grip - fwd * (0.14f + recoil * 0.08f);
+    Vec3 p1 = grip + fwd * (0.56f - recoil * 0.08f);
+    if (slot == WeaponSlot::ChristmasFlute) {
+        mesh_add_cylinder(verts, indices, p0, p1, 0.032f, 0.028f, 8, {1.0f, 0.84f, 0.30f}, MAT_ORNAMENT_BRASS, 0.45f, -2.0f);
+    } else if (slot == WeaponSlot::CandyThrower) {
+        mesh_add_cylinder(verts, indices, p0, p1, 0.068f, 0.060f, 9, {1.0f, 0.14f, 0.24f}, MAT_TOY_ENAMEL, 0.25f, -2.0f);
+        mesh_add_sphere(verts, indices, grip + up * 0.10f, {0.075f, 0.068f, 0.085f}, 7, 5, {0.98f, 0.96f, 0.96f}, MAT_ICING_CREAM, 0.25f, -1.0f);
+    } else if (slot == WeaponSlot::PartyPopper) {
+        mesh_add_cylinder(verts, indices, p0, p1, 0.055f, 0.125f, 10, {0.88f, 0.12f, 0.42f}, MAT_VELVET_WOOL, 0.25f, -1.0f);
+        mesh_add_torus_ring(verts, indices, p1, right, up, 0.125f, 0.022f, 10, 4, {1.0f, 0.82f, 0.20f}, MAT_ORNAMENT_BRASS, 0.8f);
+    } else {
+        mesh_add_cylinder(verts, indices, p0, p1, 0.095f, 0.070f, 10, {0.92f, 0.96f, 1.00f}, MAT_ORNAMENT_BRASS, 0.30f, -2.0f);
+        mesh_add_sphere(verts, indices, grip + up * 0.12f, {0.10f, 0.09f, 0.14f}, 8, 6, {1.0f, 0.98f, 0.94f}, MAT_ICING_CREAM, 0.75f, -1.0f);
+    }
+    if (recoil > 0.25f) {
+        mesh_add_sphere(verts, indices, p1 + fwd * 0.06f, {0.10f * recoil, 0.10f * recoil, 0.10f * recoil}, 6, 4, {1.0f, 0.84f, 0.24f}, MAT_ORNAMENT_BRASS, 5.2f, -2.0f);
+    }
+}
+
+}  // namespace
+
+void sculpt_gingerbread_hero(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& feet_pos,
+    f32 yaw_rad,
+    f32 pitch_rad,
+    f32 stride_phase,
+    f32 speed,
+    f32 crouch_t,
+    WeaponSlot weapon,
+    f32 recoil,
+    f32 sim_time,
+    bool invincible) {
+    // Player forward matches FpsController: (-sin(yaw), 0, -cos(yaw))
+    Vec3 fwd{-std::sin(yaw_rad), 0.0f, -std::cos(yaw_rad)};
+    Vec3 right{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 back = -fwd;
+
+    const Vec3 cookie{0.70f, 0.35f, 0.14f};
+    const Vec3 icing{0.99f, 0.98f, 0.96f};
+    const Vec3 red{0.94f, 0.08f, 0.16f};
+    const Vec3 green{0.14f, 0.86f, 0.36f};
+    const Vec3 gold{1.00f, 0.82f, 0.20f};
+
+    f32 move_f  = clamp_val(speed / 10.0f, 0.0f, 1.0f);
+    f32 swing   = std::sin(stride_phase) * 0.24f * move_f;
+    f32 bounce  = std::fabs(std::cos(stride_phase)) * 0.06f * move_f * (1.0f - crouch_t * 0.5f);
+    f32 duck_y  = crouch_t * 0.44f;  // Smoothly drops entire Gingerbread Man behind 1.20m Snowball Forts!
+    f32 lean_f  = crouch_t * 0.14f;
+    f32 inv_em  = invincible ? (0.45f + 0.25f * std::sin(sim_time * 9.0f)) : 0.0f;
+
+    Vec3 hip_c = feet_pos + u * (0.52f - duck_y * 0.60f + bounce);
+    // Swinging Cookie Legs + White Royal-Icing Ankle Squiggle Rings!
+    for (int side = -1; side <= 1; side += 2) {
+        f32 fs = static_cast<f32>(side);
+        f32 leg_sw = (side < 0) ? swing : -swing;
+        Vec3 hip  = hip_c + right * (fs * 0.17f);
+        Vec3 foot = feet_pos + right * (fs * 0.18f) + fwd * leg_sw + u * (0.07f + max_val(0.0f, leg_sw) * 0.22f);
+        mesh_add_cylinder(verts, indices, foot, hip, 0.115f, 0.125f, 9, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+        mesh_add_sphere(verts, indices, foot, {0.12f, 0.09f, 0.15f}, 7, 5, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+        mesh_add_torus_ring(verts, indices, lerp(foot, hip, 0.30f), right, back, 0.125f, 0.028f, 9, 4, icing, MAT_ICING_CREAM, 0.15f);
+    }
+
+    // Baked Cookie Torso + Festive Red Bow Tie + 3 Glowing Gumdrop Buttons!
+    Vec3 torso_c = feet_pos + u * (0.86f - duck_y * 0.82f + bounce) + fwd * lean_f;
+    mesh_add_sphere(verts, indices, torso_c, {0.32f, 0.36f, 0.20f}, 11, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    // Frosted Royal Icing Waist Sash (looks super sharp from behind in 3rd-person!)
+    mesh_add_torus_ring(verts, indices, torso_c - u * 0.14f, right, back, 0.28f, 0.036f, 12, 4, icing, MAT_ICING_CREAM, 0.18f);
+    // Cute Candy Gumdrop Buttons on front & little frosted Santa backpack/sash star on back!
+    const Vec3 gums[3] = {red, green, gold};
+    for (int g = 0; g < 3; ++g) {
+        Vec3 gp = torso_c + u * (0.14f - static_cast<f32>(g) * 0.13f) + fwd * 0.18f;
+        mesh_add_sphere(verts, indices, gp, {0.055f, 0.055f, 0.045f}, 6, 4, gums[g], MAT_TOY_ENAMEL, 0.6f, -2.0f);
+    }
+    // Festive Red Velvet Cape/Scarf Tail fluttering behind his shoulders!
+    f32 flutter = std::sin(sim_time * 8.0f + stride_phase) * (0.04f + 0.06f * move_f);
+    Vec3 collar = torso_c + u * 0.28f;
+    mesh_add_torus_ring(verts, indices, collar, right, back, 0.22f, 0.052f, 12, 5, red, MAT_VELVET_WOOL, 0.20f);
+    mesh_add_oriented_box(verts, indices, collar + back * (0.20f + flutter * 0.5f) - u * 0.16f,
+                          right, u, back, {0.11f, 0.20f, 0.03f}, red, MAT_VELVET_WOOL, 0.22f, -1.0f);
+
+    // Expressive Baked Gingerbread Head + Scalloped Royal-Icing Hairline + Glossy Pixar Eyes & Rosy Cheeks!
+    Vec3 head_c = torso_c + u * 0.54f + fwd * (lean_f * 0.4f);
+    mesh_add_sphere(verts, indices, head_c, {0.29f, 0.28f, 0.24f}, 11, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    mesh_add_torus_ring(verts, indices, head_c + u * 0.17f, right, back, 0.22f, 0.040f, 12, 5, icing, MAT_ICING_CREAM, 0.25f);
+    // Jaunty little festive Holiday Elf/Santa pom-pom beret tilted on his head!
+    mesh_add_cylinder(verts, indices, head_c + u * 0.22f, head_c + u * 0.48f + back * 0.10f - right * 0.06f, 0.22f, 0.04f, 9, red, MAT_VELVET_WOOL, 0.20f, -1.0f);
+    mesh_add_sphere(verts, indices, head_c + u * 0.50f + back * 0.12f - right * 0.06f, {0.075f, 0.075f, 0.075f}, 7, 5, icing, MAT_POWDER_SNOW, 0.8f, -1.0f);
+    add_toy_eyes(verts, indices, head_c + fwd * 0.21f + u * 0.02f, fwd, right, 0.10f, 0.055f, false);
+
+    // Left Swinging Cookie Arm + Right Aiming Arm Holding Equipped Friendship Weapon!
+    Vec3 l_sh = torso_c + u * 0.20f - right * 0.30f;
+    Vec3 l_hd = l_sh - u * 0.30f - right * 0.08f + fwd * (0.10f - swing * 0.8f);
+    mesh_add_cylinder(verts, indices, l_sh, l_hd, 0.095f, 0.088f, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    mesh_add_sphere(verts, indices, l_hd, {0.095f, 0.095f, 0.095f}, 7, 5, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    mesh_add_torus_ring(verts, indices, lerp(l_sh, l_hd, 0.72f), right, back, 0.095f, 0.024f, 8, 4, icing, MAT_ICING_CREAM, 0.15f);
+
+    Vec3 aim_dir = normalize_or(fwd * std::cos(pitch_rad) + u * std::sin(pitch_rad), fwd);
+    Vec3 aim_up  = normalize_or(cross(right, aim_dir), u);
+    Vec3 r_sh = torso_c + u * 0.20f + right * 0.30f;
+    Vec3 r_hd = r_sh + right * 0.08f + aim_dir * 0.34f - u * 0.06f;
+    mesh_add_cylinder(verts, indices, r_sh, r_hd, 0.095f, 0.088f, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    mesh_add_sphere(verts, indices, r_hd, {0.095f, 0.095f, 0.095f}, 7, 5, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
+    add_held_weapon_3p(verts, indices, weapon, r_hd + aim_dir * 0.08f, aim_dir, right, aim_up, recoil);
+
+    // Ultimate Christmas Treat Jar Shimmering Rainbow Invincibility Aura Rings!
+    if (invincible) {
+        f32 a = sim_time * 4.5f;
+        Vec3 ar{std::cos(a), 0.0f, -std::sin(a)};
+        Vec3 rb{0.6f + 0.4f * std::sin(a), 0.6f + 0.4f * std::sin(a + 2.1f), 0.6f + 0.4f * std::sin(a + 4.2f)};
+        mesh_add_torus_ring(verts, indices, torso_c + u * 0.12f, ar, u, 0.92f, 0.045f, 16, 4, rb, MAT_ORNAMENT_BRASS, 5.5f);
+        mesh_add_torus_ring(verts, indices, torso_c + u * 0.12f, right, fwd, 0.85f, 0.040f, 16, 4, gold, MAT_ORNAMENT_BRASS, 5.0f);
+    }
+}
+
+void sculpt_pterodactyl_rider(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center_pos,
+    const Quat& rot,
+    f32 sim_time,
+    f32 speed,
+    WeaponSlot weapon,
+    f32 recoil,
+    bool invincible) {
+    Vec3 r = rot.right();
+    Vec3 u = rot.up();
+    Vec3 f = rot.forward();
+    Vec3 b = -f;
+
+    const Vec3 teal{0.12f, 0.74f, 0.84f};
+    const Vec3 coral{0.95f, 0.24f, 0.36f};
+    const Vec3 gold{1.00f, 0.82f, 0.22f};
+    const Vec3 cookie{0.70f, 0.35f, 0.14f};
+    const Vec3 icing{0.99f, 0.98f, 0.96f};
+    const Vec3 red{0.92f, 0.08f, 0.16f};
+
+    f32 flap_freq = 3.6f + clamp_val(speed * 0.10f, 0.0f, 4.0f);
+    f32 flap = std::sin(sim_time * flap_freq) * 0.95f;
+    f32 boost_em = (speed > 26.0f ? 1.8f : 0.35f) + (invincible ? 1.2f : 0.0f);
+
+    // Full 360-deg Oriented Toy-Story Giant Friendly Pterodactyl Body, Tail, Crest & Beak!
+    mesh_add_oriented_box(verts, indices, center_pos, r, u, b, {0.58f, 0.44f, 1.35f}, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
+    mesh_add_cylinder(verts, indices, center_pos - f * 1.15f, center_pos - f * 2.55f + u * 0.18f, 0.28f, 0.05f, 8, coral, MAT_TOY_ENAMEL, 0.22f, -2.0f);
+    Vec3 head = center_pos + f * 1.85f + u * 0.32f;
+    mesh_add_cylinder(verts, indices, center_pos + f * 1.05f, head, 0.28f, 0.22f, 8, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
+    mesh_add_sphere(verts, indices, head, {0.34f, 0.30f, 0.46f}, 9, 6, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
+    mesh_add_cylinder(verts, indices, head + f * 0.32f, head + f * 1.35f - u * 0.10f, 0.18f, 0.03f, 8, gold, MAT_ORNAMENT_BRASS, 0.65f, -2.0f);
+    mesh_add_cylinder(verts, indices, head - f * 0.12f + u * 0.15f, head - f * 1.15f + u * 0.56f, 0.18f, 0.03f, 7, coral, MAT_TOY_ENAMEL, 0.45f, -2.0f);
+
+    // Sweeping Articulated 6m Wings flapping smoothly with velocity + Blazing Wingtip Star Trails!
+    for (f32 s : {-1.0f, 1.0f}) {
+        Vec3 w1 = center_pos + r * (s * 1.48f) + u * (flap * 0.42f);
+        Vec3 w2 = center_pos + r * (s * 2.85f) + u * flap - f * 0.22f;
+        mesh_add_oriented_box(verts, indices, w1, r, u, b, {0.98f, 0.08f, 0.68f}, coral, MAT_TOY_ENAMEL, 0.25f, -2.0f);
+        mesh_add_oriented_box(verts, indices, w2, r, u, b, {0.86f, 0.06f, 0.48f}, teal,  MAT_TOY_ENAMEL, 0.28f, -2.0f);
+        mesh_add_sphere(verts, indices, w2 + r * (s * 0.85f), {0.16f, 0.16f, 0.16f}, 6, 4, gold, MAT_ORNAMENT_BRASS, 3.2f + boost_em, -2.0f);
+    }
+
+    // Crimson & Gold Saddle + Adorable Little Gingerbread Man Rider perched proudly on top!
+    Vec3 sad = center_pos + u * 0.50f + f * 0.10f;
+    mesh_add_oriented_box(verts, indices, sad, r, u, b, {0.42f, 0.14f, 0.52f}, red, MAT_VELVET_WOOL, 0.25f, -1.0f);
+    Vec3 g_torso = sad + u * 0.48f;
+    mesh_add_sphere(verts, indices, g_torso, {0.26f, 0.30f, 0.20f}, 9, 6, cookie, MAT_GINGERBREAD, 0.15f, -1.0f);
+    mesh_add_torus_ring(verts, indices, g_torso + u * 0.22f, r, f, 0.20f, 0.045f, 10, 4, red, MAT_VELVET_WOOL, 0.35f);
+    Vec3 g_head = g_torso + u * 0.46f;
+    mesh_add_sphere(verts, indices, g_head, {0.24f, 0.24f, 0.22f}, 9, 6, cookie, MAT_GINGERBREAD, 0.15f, -1.0f);
+    mesh_add_torus_ring(verts, indices, g_head + u * 0.14f, r, f, 0.18f, 0.035f, 10, 4, icing, MAT_ICING_CREAM, 0.35f);
+    mesh_add_cylinder(verts, indices, g_head + u * 0.18f, g_head + u * 0.42f - f * 0.14f, 0.18f, 0.03f, 8, red, MAT_VELVET_WOOL, 0.30f, -1.0f);
+    add_held_weapon_3p(verts, indices, weapon, g_torso + r * 0.30f + f * 0.26f, f, r, u, recoil);
+
+    if (invincible) {
+        mesh_add_torus_ring(verts, indices, center_pos, r, u, 2.6f, 0.10f, 18, 5, gold, MAT_ORNAMENT_BRASS, 5.5f);
     }
 }
 

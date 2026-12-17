@@ -123,14 +123,19 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     tick_count          = 0;
 
     if (level.mode == LevelMode::OnFootFPS) {
-        curr_cam_pos = fps.eye_position();
-        curr_cam_rot = fps.camera_rotation();
+        curr_cam_pos  = fps.eye_position();
+        curr_cam_rot  = fps.camera_rotation();
+        curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
     } else {
-        curr_cam_pos = dof6.eye_position();
-        curr_cam_rot = dof6.camera_rotation();
+        curr_cam_pos  = dof6.eye_position();
+        curr_cam_rot  = dof6.camera_rotation();
+        curr_body_pos = dof6.pos;
     }
-    prev_cam_pos = curr_cam_pos;
-    prev_cam_rot = curr_cam_rot;
+    prev_cam_pos  = curr_cam_pos;
+    prev_cam_rot  = curr_cam_rot;
+    prev_body_pos = curr_body_pos;
+    curr_tp_t     = third_person ? 1.0f : 0.0f;
+    prev_tp_t     = curr_tp_t;
 }
 
 const char* GameWorld::active_weapon_name() const {
@@ -144,8 +149,11 @@ const char* GameWorld::active_weapon_name() const {
 }
 
 void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
-    prev_cam_pos = curr_cam_pos;
-    prev_cam_rot = curr_cam_rot;
+    prev_cam_pos  = curr_cam_pos;
+    prev_cam_rot  = curr_cam_rot;
+    prev_body_pos = curr_body_pos;
+    prev_tp_t     = curr_tp_t;
+    curr_tp_t     = lerp_val(curr_tp_t, third_person ? 1.0f : 0.0f, clamp_val(kSimDt * 11.0f, 0.0f, 1.0f));
 
     sim_time += kSimDt;
     ++tick_count;
@@ -181,8 +189,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.crouch     = in.crouch;
         fi.sprint     = in.sprint_boost || cocoa_boost;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
-        curr_cam_pos = fps.eye_position();
-        curr_cam_rot = fps.camera_rotation();
+        curr_cam_pos  = fps.eye_position();
+        curr_cam_rot  = fps.camera_rotation();
+        curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
     } else {
         Dof6Input di{};
         di.thrust_right  = in.move_right;
@@ -194,8 +203,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         di.boost         = in.sprint_boost || cocoa_boost;
         di.level_horizon = in.level_horizon;
         dof6.step(di, cfg.dof6_horizon_assist, active_colliders.data(), active_colliders.size(), kSimDt);
-        curr_cam_pos = dof6.eye_position();
-        curr_cam_rot = dof6.camera_rotation();
+        curr_cam_pos  = dof6.eye_position();
+        curr_cam_rot  = dof6.camera_rotation();
+        curr_body_pos = dof6.pos;
 
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
@@ -741,9 +751,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (cocoa_boost) joy_dmg *= 2.0f;
         fire_cooldown = cd_sec;
 
-        Vec3 origin = curr_cam_pos;
-        Vec3 dir    = curr_cam_rot.forward();
-        f32 best_t  = 150.0f;
+        // Exact Crosshair Aim Convergence: cast from live 1P/3P camera crosshair, skipping geometry behind the hero!
+        Vec3 dir     = curr_cam_rot.forward();
+        Vec3 cam_eye = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
+        f32  skip_t  = (curr_tp_t > 0.15f) ? max_val(0.0f, dot(curr_cam_pos - cam_eye, dir) + 0.35f) : 0.0f;
+        Vec3 origin  = cam_eye + dir * skip_t;
+        f32 best_t   = 150.0f;
 
         for (const auto& box : active_colliders) {
             f32 t = 0.0f;
@@ -777,7 +790,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
 
-        Vec3 muzzle = origin + curr_cam_rot.right() * 0.30f - curr_cam_rot.up() * 0.21f + dir * 0.85f;
+        // Visual muzzle emanates from 1P viewmodel OR directly from the Gingerbread Hero / Pterodactyl Rider's held gun!
+        Vec3 muzzle = (curr_tp_t > 0.18f)
+                          ? (level.mode == LevelMode::OnFootFPS
+                                 ? (curr_body_pos + Vec3{0.0f, 1.05f - fps.crouch_t * 0.36f, 0.0f} + curr_cam_rot.right() * 0.38f + dir * 0.85f)
+                                 : (curr_body_pos + curr_cam_rot.up() * 0.95f + curr_cam_rot.right() * 0.30f + dir * 0.95f))
+                          : (curr_cam_pos + curr_cam_rot.right() * 0.30f - curr_cam_rot.up() * 0.21f + dir * 0.85f);
         last_pulse.start      = muzzle;
         last_pulse.end        = impact;
         last_pulse.weapon     = active_weapon;
@@ -899,6 +917,48 @@ u16 GameWorld::pickup_active_bitmask() const {
     return mask;
 }
 
+void GameWorld::set_third_person(bool enable, bool show_banner) {
+    third_person = enable;
+    if (show_banner) {
+        pickup_banner_timer = 2.2f;
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                      enable ? (level.mode == LevelMode::Flight6DoF ? "3RD-PERSON CHASE CAM! [V]" : "3RD-PERSON GINGERBREAD CAM! [V]")
+                             : "1ST-PERSON COCKPIT CAM! [V]");
+    }
+}
+
+Vec3 GameWorld::interpolated_view_pos(f32 alpha) const {
+    Vec3 eye = interpolated_cam_pos(alpha);
+    f32  tp  = lerp_val(prev_tp_t, curr_tp_t, alpha);
+    if (tp < 0.005f) return eye;
+
+    Quat rot = interpolated_cam_rot(alpha);
+    Vec3 f   = rot.forward();
+    Vec3 r   = rot.right();
+    Vec3 u   = rot.up();
+
+    // Over-the-shoulder FPS camera OR Panoramic Star-Fox 6DoF Chase Camera!
+    Vec3 want = (level.mode == LevelMode::OnFootFPS)
+                    ? (eye - f * (3.35f * tp) + r * (0.62f * tp) + u * (0.34f * tp))
+                    : (eye - f * (8.20f * tp) + u * (2.25f * tp));
+
+    // Spring-Arm Wall-Clipping Raycast: glides cleanly forward in tight maze corridors -> NEVER clips walls!
+    Vec3 delta = want - eye;
+    f32  dist  = length(delta);
+    if (dist < 0.02f) return want;
+    Vec3 ray_dir = delta * (1.0f / dist);
+    f32  best_t  = dist;
+    for (const auto& box : active_colliders) {
+        f32 t = 0.0f;
+        if (ray_vs_aabb(eye, ray_dir, best_t, box, t)) {
+            best_t = t;
+        }
+    }
+    f32 pad = (level.mode == LevelMode::OnFootFPS) ? 0.30f : 0.55f;
+    f32 clamped_t = (best_t < dist) ? max_val(best_t - pad, 0.15f) : dist;
+    return eye + ray_dir * clamped_t;
+}
+
 f32 GameWorld::current_speed() const {
     return level.mode == LevelMode::OnFootFPS ? length(fps.vel) : length(dof6.vel);
 }
@@ -907,7 +967,8 @@ void GameWorld::build_dynamic_mesh(
     const Vec3& cam_pos,
     const Quat& cam_rot,
     std::vector<PbrVertex>& verts,
-    std::vector<u32>& indices) const {
+    std::vector<u32>& indices,
+    f32 interp_alpha) const {
     verts.clear();
     indices.clear();
 
@@ -1064,9 +1125,21 @@ void GameWorld::build_dynamic_mesh(
         }
     }
 
-    // 3. Sculpted First-Person Friendship Arsenal Viewmodel + Friendly Pterodactyl Wings in 6DoF Flight!
-    sculpt_weapon_viewmodel(verts, indices, active_weapon, cam_pos, cam_rot, sim_time, weapon_recoil);
-    if (level.mode == LevelMode::Flight6DoF) {
+    // 3. 1st-Person Weapon/Cockpit OR 3rd-Person Playable Gingerbread Man / Full Pterodactyl Rider!
+    f32 tp = lerp_val(prev_tp_t, curr_tp_t, interp_alpha);
+    bool is_3p = (tp > 0.18f);
+    sculpt_weapon_viewmodel(verts, indices, active_weapon, cam_pos, cam_rot, sim_time, weapon_recoil, !is_3p);
+    if (is_3p) {
+        Vec3 body_p = interpolated_body_pos(interp_alpha);
+        if (level.mode == LevelMode::OnFootFPS) {
+            sculpt_gingerbread_hero(verts, indices, body_p, fps.yaw, fps.pitch, fps.bob_phase,
+                                    current_speed(), fps.crouch_t, active_weapon, weapon_recoil,
+                                    sim_time, invincible_timer > 0.0f);
+        } else {
+            sculpt_pterodactyl_rider(verts, indices, body_p, cam_rot, sim_time, current_speed(),
+                                     active_weapon, weapon_recoil, invincible_timer > 0.0f);
+        }
+    } else if (level.mode == LevelMode::Flight6DoF) {
         sculpt_pterodactyl_cockpit(verts, indices, cam_pos, cam_rot, sim_time, current_speed());
     }
 }

@@ -207,7 +207,34 @@ void sculpt_weapon_viewmodel(
     const Vec3& cam_pos,
     const Quat& cam_rot,
     f32 sim_time,
-    f32 recoil);
+    f32 recoil,
+    bool draw_gun = true);
+
+// Playable 3rd-Person Toy-Story Hero Avatars ('V' key toggles 1st-Person <-> 3rd-Person in BOTH modes!).
+void sculpt_gingerbread_hero(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& feet_pos,
+    f32 yaw_rad,
+    f32 pitch_rad,
+    f32 stride_phase,
+    f32 speed,
+    f32 crouch_t,
+    WeaponSlot weapon,
+    f32 recoil,
+    f32 sim_time,
+    bool invincible);
+
+void sculpt_pterodactyl_rider(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center_pos,
+    const Quat& rot,
+    f32 sim_time,
+    f32 speed,
+    WeaponSlot weapon,
+    f32 recoil,
+    bool invincible);
 
 // Iconic Toy-Story ChristmasLand architectural props (0 external models!).
 void prop_add_gingerbread_house(

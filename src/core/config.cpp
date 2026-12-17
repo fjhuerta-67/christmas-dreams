@@ -216,6 +216,8 @@ void apply_kv(const char* key, const char* val, Config& c) {
     } else if (eq(key, "bind_mode")) { c.binds.toggle_mode = parse_key(val, c.binds.toggle_mode);
     } else if (eq(key, "fullscreen")) {
         c.fullscreen = parse_bool(val, c.fullscreen);
+    } else if (eq(key, "third_person")) {
+        c.third_person = parse_bool(val, c.third_person);
     } else if (eq(key, "res_preset")) {
         if (eq(val, "720p")) c.res_preset = ResolutionPreset::P720;
         else if (eq(val, "1080p")) c.res_preset = ResolutionPreset::P1080;
@@ -446,7 +448,8 @@ bool save_config(const char* path, const Config& c) {
         "# Christmas Dreams - Config Options\n"
         "[game]\n"
         "difficulty = %s\n"
-        "active_level = %u\n\n"
+        "active_level = %u\n"
+        "third_person = %s\n\n"
         "[partymatch]\n"
         "dm_mode = %s\n"
         "dm_max_players = %u\n"
@@ -501,6 +504,7 @@ bool save_config(const char* path, const Config& c) {
         "udp_port = %u\n",
         diff_str(c.difficulty),
         c.active_level,
+        c.third_person ? "on" : "off",
         dm_mode_str(c.dm_mode),
         c.dm_max_players,
         c.dm_time_limit_sec,
