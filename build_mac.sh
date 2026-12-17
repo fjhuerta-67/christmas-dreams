@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "=== Christmas Dreams - M0 Native Apple Silicon (Metal + EDR/HDR) Build ==="
-mkdir -p build deps
+mkdir -p build deps/slang
 
 if [ ! -x "deps/slang/bin/slangc" ]; then
     echo "[1/5] Downloading Shader Slang v2026.24.1 (macos-aarch64)..."

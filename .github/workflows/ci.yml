@@ -91,6 +91,7 @@ jobs:
 
       - name: Fetch Shader Slang compiler v2026.24.1 (macos-aarch64)
         run: |
+          mkdir -p deps/slang
           curl -sSfL "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-macos-aarch64.zip" -o slang.zip
           unzip -q slang.zip -d deps/slang
           echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
