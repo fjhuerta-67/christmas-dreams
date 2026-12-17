@@ -38,14 +38,11 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.3.296 https://github.com/KhronosGroup/Vulkan-Headers.git deps/Vulkan-Headers
 
-      - name: Fetch latest Shader Slang compiler (slangc)
+      - name: Fetch Shader Slang compiler v2026.24.1 (windows-x86_64)
         shell: pwsh
         run: |
-          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shader-slang/slang/releases/latest" -Headers @{ "User-Agent" = "ChristmasDreamsCI" }
-          $asset = $rel.assets | Where-Object { $_.name -match "^slang-.*-windows-x86_64\.zip$" } | Select-Object -First 1
-          if (-not $asset) { throw "Could not find Windows x86_64 Slang release zip" }
-          Write-Host "Downloading $($asset.name)..."
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile slang.zip
+          $url = "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-windows-x86_64.zip"
+          Invoke-WebRequest -Uri $url -OutFile slang.zip
           Expand-Archive -Path slang.zip -DestinationPath deps/slang -Force
           echo "$PWD\deps\slang\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
@@ -92,11 +89,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch latest Shader Slang compiler (macos-aarch64)
+      - name: Fetch Shader Slang compiler v2026.24.1 (macos-aarch64)
         run: |
-          URL=$(curl -sSfL -H "User-Agent: ChristmasDreamsCI" https://api.github.com/repos/shader-slang/slang/releases/latest | python3 -c 'import json, re, sys; assets = json.load(sys.stdin)["assets"]; print(next(a["browser_download_url"] for a in assets if re.match(r"^slang-.*-macos-aarch64\.zip$", a["name"])))')
-          echo "Downloading $URL"
-          curl -sSfL "$URL" -o slang.zip
+          curl -sSfL "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-macos-aarch64.zip" -o slang.zip
           unzip -q slang.zip -d deps/slang
           echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
 
