@@ -22,6 +22,7 @@ struct MetalImpl {
     id<MTLRenderPipelineState> sky_pipeline    = nil;
     id<MTLRenderPipelineState> pbr_pipeline    = nil;
     id<MTLRenderPipelineState> post_pipeline   = nil;
+    id<MTLRenderPipelineState> ui_pipeline     = nil;
     id<MTLDepthStencilState>   depth_none      = nil;
     id<MTLDepthStencilState>   depth_revz      = nil;
     id<MTLSamplerState>        linear_sampler  = nil;
@@ -39,6 +40,7 @@ struct MetalImpl {
 
     id<MTLBuffer> dyn_vb[kMaxFramesInFlight] = {};
     id<MTLBuffer> dyn_ib[kMaxFramesInFlight] = {};
+    id<MTLBuffer> ui_vb[kMaxFramesInFlight]  = {};
     dispatch_semaphore_t inflight_sem = nil;
     u32 frame_idx = 0;
 };
@@ -137,7 +139,9 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     id<MTLFunction> pbr_fs  = [lib newFunctionWithName:@"pbr_fs"];
     id<MTLFunction> post_vs = [lib newFunctionWithName:@"post_vs"];
     id<MTLFunction> post_fs = [lib newFunctionWithName:@"post_fs"];
-    if (!sky_vs || !sky_fs || !pbr_vs || !pbr_fs || !post_vs || !post_fs) {
+    id<MTLFunction> ui_vs   = [lib newFunctionWithName:@"ui_vs"];
+    id<MTLFunction> ui_fs   = [lib newFunctionWithName:@"ui_fs"];
+    if (!sky_vs || !sky_fs || !pbr_vs || !pbr_fs || !post_vs || !post_fs || !ui_vs || !ui_fs) {
         return fail("Missing M1 entry point(s) in compiled Metal library.");
     }
 
@@ -190,6 +194,37 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
         if (!m->post_pipeline) return fail(err ? err.localizedDescription.UTF8String : "Post pipeline failed.");
     }
 
+    // Pipeline 4: Alpha-Blended 2D Procedural Dashboard HUD & Config Menu -> Swapchain
+    {
+        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+        vd.attributes[0].format      = MTLVertexFormatFloat4;
+        vd.attributes[0].offset      = 0;
+        vd.attributes[0].bufferIndex = kM1MetalVertBufIndex;
+
+        vd.attributes[1].format      = MTLVertexFormatFloat4;
+        vd.attributes[1].offset      = 16;
+        vd.attributes[1].bufferIndex = kM1MetalVertBufIndex;
+
+        vd.layouts[kM1MetalVertBufIndex].stride       = sizeof(UiVertex);
+        vd.layouts[kM1MetalVertBufIndex].stepFunction = MTLVertexStepFunctionPerVertex;
+
+        MTLRenderPipelineDescriptor* rpd = [[MTLRenderPipelineDescriptor alloc] init];
+        rpd.vertexFunction                  = ui_vs;
+        rpd.fragmentFunction                = ui_fs;
+        rpd.vertexDescriptor                = vd;
+        MTLRenderPipelineColorAttachmentDescriptor* ca = rpd.colorAttachments[0];
+        ca.pixelFormat                 = m->layer.pixelFormat;
+        ca.blendingEnabled             = YES;
+        ca.sourceRGBBlendFactor        = MTLBlendFactorSourceAlpha;
+        ca.destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
+        ca.rgbBlendOperation           = MTLBlendOperationAdd;
+        ca.sourceAlphaBlendFactor      = MTLBlendFactorOne;
+        ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        ca.alphaBlendOperation         = MTLBlendOperationAdd;
+        m->ui_pipeline = [m->device newRenderPipelineStateWithDescriptor:rpd error:&err];
+        if (!m->ui_pipeline) return fail(err ? err.localizedDescription.UTF8String : "UI pipeline failed.");
+    }
+
     MTLDepthStencilDescriptor* ds_none = [[MTLDepthStencilDescriptor alloc] init];
     ds_none.depthCompareFunction = MTLCompareFunctionAlways;
     ds_none.depthWriteEnabled    = NO;
@@ -211,6 +246,7 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
         m->dyn_vb[i] = [m->device newBufferWithLength:4 * 1024 * 1024 options:MTLResourceStorageModeShared];
         m->dyn_ib[i] = [m->device newBufferWithLength:1 * 1024 * 1024 options:MTLResourceStorageModeShared];
+        m->ui_vb[i]  = [m->device newBufferWithLength:2 * 1024 * 1024 options:MTLResourceStorageModeShared];
     }
 
     // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all M-series cores!).
@@ -256,9 +292,11 @@ bool RendererMetal::upload_static_level(const std::vector<PbrVertex>& verts, con
 
 bool RendererMetal::draw_frame(
     const PlatformWindow& win,
+    const Config& cfg,
     const SceneUniforms& uniforms,
     const std::vector<PbrVertex>& dyn_verts,
-    const std::vector<u32>& dyn_indices) {
+    const std::vector<u32>& dyn_indices,
+    const std::vector<UiVertex>& ui_verts) {
     auto* m = static_cast<MetalImpl*>(impl);
     if (!m || win.width == 0 || win.height == 0) return true;
 
@@ -271,18 +309,25 @@ bool RendererMetal::draw_frame(
             return true;
         }
 
-        u32 dw = static_cast<u32>(drawable.texture.width);
-        u32 dh = static_cast<u32>(drawable.texture.height);
-        ensure_render_targets(m, dw, dh);
+        // Render 3D HDR scene at configured Video Resolution (720p/1080p/QHD/4K/5120x1440/Custom),
+        // while Pass 2 composites + draws the 2D Dashboard & Config Menu at 100% razor-sharp native Retina!
+        u32 rt_w = clamp_val(cfg.window_width, 640u, 5120u);
+        u32 rt_h = clamp_val(cfg.window_height, 360u, 2880u);
+        ensure_render_targets(m, rt_w, rt_h);
 
         u32 fi = m->frame_idx;
         u32 dyn_icount = 0;
+        u32 ui_vcount  = 0;
         {
             std::size_t vsz = min_val(dyn_verts.size() * sizeof(PbrVertex), static_cast<std::size_t>(m->dyn_vb[fi].length));
             std::size_t isz = min_val(dyn_indices.size() * sizeof(u32), static_cast<std::size_t>(m->dyn_ib[fi].length));
             if (vsz > 0) std::memcpy(m->dyn_vb[fi].contents, dyn_verts.data(), vsz);
             if (isz > 0) std::memcpy(m->dyn_ib[fi].contents, dyn_indices.data(), isz);
             dyn_icount = static_cast<u32>(isz / sizeof(u32));
+
+            std::size_t usz = min_val(ui_verts.size() * sizeof(UiVertex), static_cast<std::size_t>(m->ui_vb[fi].length));
+            if (usz > 0) std::memcpy(m->ui_vb[fi].contents, ui_verts.data(), usz);
+            ui_vcount = static_cast<u32>(usz / sizeof(UiVertex));
         }
 
         id<MTLCommandBuffer> cmd = [m->queue commandBuffer];
@@ -356,6 +401,13 @@ bool RendererMetal::draw_frame(
             [enc setFragmentTexture:m->hdr_tex atIndex:kM1MetalPostHdrTexIndex];
             [enc setFragmentSamplerState:m->linear_sampler atIndex:kM1MetalPostSamplerIndex];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+
+            // 2B: Procedural 2D Dashboard HUD & Config Menu at full native Retina sharpness!
+            if (ui_vcount > 0) {
+                [enc setRenderPipelineState:m->ui_pipeline];
+                [enc setVertexBuffer:m->ui_vb[fi] offset:0 atIndex:kM1MetalVertBufIndex];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:ui_vcount];
+            }
             [enc endEncoding];
         }
 

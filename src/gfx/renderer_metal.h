@@ -20,9 +20,11 @@ struct RendererMetal {
     bool upload_static_level(const std::vector<PbrVertex>& verts, const std::vector<u32>& indices);
     bool draw_frame(
         const PlatformWindow& win,
+        const Config& cfg,
         const SceneUniforms& uniforms,
         const std::vector<PbrVertex>& dyn_verts,
-        const std::vector<u32>& dyn_indices);
+        const std::vector<u32>& dyn_indices,
+        const std::vector<UiVertex>& ui_verts);
 
     const char* output_mode_label() const;
 };

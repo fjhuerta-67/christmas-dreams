@@ -74,7 +74,9 @@ Server diffs current world state against the **last snapshot `seq` acknowledged 
   * `pos_xyz`: Quantized `1 cm` fixed-point across `655 m` arena (`48b` full, or **`21–27b` signed delta** while moving)
   * `vel_xyz`: `3×10b` (sent only when velocity changes beyond threshold)
   * `orientation`: `22b` (FPS) or `29b` (6DoF Smallest-Three Quaternion)
-  * `joy_meter` (7b: `0–100`) + `weapon_id` (2b) + `state_flags` (3b: `COMPETING`, `LAUGHING_ALLY`, `FIRING`, `WING_FLAP`)
+  * `joy_meter` (7b: `0–100`) + `weapon_id` (2b) + `state_flags` (4b: `COMPETING`, `LAUGHING_ALLY`, `FIRING`, `INVINCIBLE_OR_FLAP`)
+* **Bonus Pickup State Bitmask (`2 bytes = 16 bits` per snapshot):**
+  * Compact 16-bit mask of active floating pickups in the arena (Peppermint Jars, Confetti Boxes, Whipped Cream Tanks, Warm Milk Mugs, Super Hot Cocoa, and the skill-scaled **Ultimate Christmas Treat Jar** of Invincibility) — zero per-pickup overhead!
 * **Event-Driven Projectiles & FX (Zero Per-Frame Projectile Spam!):**
   * CandyThrower pellets, Whipped Cream globs, Party Popper bursts, and Christmas Flute beams are sent **once on spawn** (~10 bytes: `origin + dir_octahedral_16b + spawn_tick + weapon_id`) and deterministically simulated on every client!
 

@@ -21,6 +21,7 @@ add_library(cd_core STATIC
     src/sim/fps_controller.cpp
     src/sim/dof6_controller.cpp
     src/game/world.cpp
+    src/ui/hud_menu.cpp
 )
 target_include_directories(cd_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(cd_core PUBLIC Threads::Threads)

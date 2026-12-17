@@ -1,10 +1,16 @@
 #pragma once
 
+#include "core/config.h"
 #include "core/types.h"
+#include "ui/hud_menu.h"
 
 namespace cd {
 
 struct PlatformInputState {
+    // Full portable key table indexed by KeyCode (powers customizable controls on Mac & PC!).
+    bool key_down[static_cast<u32>(KeyCode::Count)] = {};
+
+    // Convenience aliases kept updated automatically alongside key_down[].
     bool key_w      = false;
     bool key_a      = false;
     bool key_s      = false;
@@ -29,6 +35,14 @@ struct PlatformInputState {
     bool req_new_seed    = false;  // Key 'N'
     bool req_quit        = false;
     bool mouse_locked    = false;
+
+    // Menu navigation, custom key-rebinding & custom-resolution typing events!
+    MenuEvents menu_ev{};
+
+    bool is_bound_down(KeyCode k) const {
+        u32 idx = static_cast<u32>(k);
+        return (idx > 0u && idx < static_cast<u32>(KeyCode::Count)) ? key_down[idx] : false;
+    }
 };
 
 struct PlatformWindow {
@@ -43,6 +57,8 @@ struct PlatformWindow {
 bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u32 height);
 void platform_destroy_window(PlatformWindow& win);
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input);
+void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, bool lock);
+void platform_resize_window(PlatformWindow& win, u32 width, u32 height);
 void platform_set_title(PlatformWindow& win, const char* title);
 f64  platform_time_sec();
 u64  platform_exe_size_bytes();

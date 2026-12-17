@@ -1,0 +1,65 @@
+#pragma once
+
+#include <vector>
+#include "core/config.h"
+#include "game/world.h"
+#include "gfx/gpu_types.h"
+
+namespace cd {
+
+enum class MenuPage : u8 {
+    Main     = 0,
+    Controls = 1,
+    Advanced = 2,
+};
+
+struct MenuActions {
+    bool resume_game     = false;
+    bool quit_game       = false;
+    bool toggle_mode     = false;
+    bool save_config_now = false;
+    bool apply_video_res = false;
+};
+
+struct MenuEvents {
+    bool    toggle_menu = false;  // Esc / F10
+    bool    nav_up      = false;
+    bool    nav_down    = false;
+    bool    nav_left    = false;
+    bool    nav_right   = false;
+    bool    nav_enter   = false;
+    bool    nav_back    = false;
+    bool    backspace   = false;
+    char    typed_digit = 0;      // '0'..'9' for Custom Resolution typing
+    KeyCode any_key     = KeyCode::None;  // For interactive Control Key Rebinding!
+    f32     mouse_x_01  = -1.0f;  // Normalized [0..1] cursor position when unlocked
+    f32     mouse_y_01  = -1.0f;
+    bool    mouse_click = false;
+};
+
+struct UiState {
+    bool     menu_open      = false;
+    MenuPage page           = MenuPage::Main;
+    i32      cursor         = 0;
+    i32      rebinding_slot = -1;  // 0..9 while waiting for user to press a key to bind
+    i32      typing_field   = 0;   // 0=none, 1=custom_width, 2=custom_height
+    char     edit_buf[8]    = {};
+    f32      saved_flash    = 0.0f;
+    char     status_msg[64] = {};
+
+    // Updates menu state from keyboard/mouse events; returns actions for the host shell.
+    MenuActions handle_menu(const MenuEvents& ev, Config& cfg, f32 dt);
+};
+
+// Builds crisp Procedural 2D Vector Dashboard (Doom-style Gingerbread Face, Crumb Bar, Lives,
+// Ammo, Buff Timers, 6DoF Telemetry, Touch Overlay) + Interactive Config Menu into UiVertex quads!
+void build_hud_and_menu_ui(
+    const GameWorld& world,
+    const Config& cfg,
+    const UiState& ui,
+    f32 aspect,
+    f32 fps,
+    const char* hdr_label,
+    std::vector<UiVertex>& out_verts);
+
+}  // namespace cd

@@ -39,6 +39,13 @@ struct TargetEntity {
     bool     is_ally      = false;
 };
 
+struct PickupEntity {
+    PickupKind kind          = PickupKind::PeppermintCandyJar;
+    Vec3       base_pos;
+    bool       active        = true;
+    f32        respawn_timer = 0.0f;
+};
+
 struct PulseTracer {
     Vec3       start;
     Vec3       end;
@@ -53,15 +60,30 @@ struct GameWorld {
     FpsController             fps;
     Dof6Controller            dof6;
     std::vector<TargetEntity> targets;
+    std::vector<PickupEntity> pickups;
     PulseTracer               last_pulse{};
     WeaponSlot                active_weapon = WeaponSlot::CandyThrower;
 
-    // Non-violent Cookie Crispness ("Crumb Meter") & rare "F—(BLEEEP!)" Easter Egg state.
+    // Dashboard Ammo, Lives, Non-violent Cookie Crispness & Active Buff Timers!
+    i32  lives               = 3;
+    i32  ammo_candy          = 60;   // Max 120 (CandyThrower)
+    i32  ammo_confetti       = 16;   // Max 40  (Party Popper)
+    i32  ammo_cream          = 4;    // Max 12  (Whipped Cream BFG)
     f32  crumb_meter         = 100.0f;
+    f32  invincible_timer    = 0.0f; // Ultimate Christmas Treat Jar (20s / 15s / 10s / 6s!)
+    f32  super_cocoa_timer   = 0.0f; // 10s Turbo Speed + Double Joy Power!
+    f32  nibble_cooldown     = 0.0f;
     f32  last_nibble_time    = -99.0f;
     i32  last_nibble_source  = -1;
     bool bleep_used_in_level = false;
     u32  bleep_trigger_count = 0;
+
+    // Animated Classic-Doom Gingerbread Man Face & HUD Banner State!
+    f32  face_happy_timer    = 0.0f;
+    f32  face_hurt_timer     = 0.0f;
+    f32  face_bleep_timer    = 0.0f;
+    f32  pickup_banner_timer = 0.0f;
+    char pickup_banner[72]   = {};
 
     bool map_piece_collected = false;
 
@@ -81,6 +103,7 @@ struct GameWorld {
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
 
     u32         allies_count() const;
+    u16         pickup_active_bitmask() const;
     const char* active_weapon_name() const;
     Vec3        interpolated_cam_pos(f32 alpha) const { return lerp(prev_cam_pos, curr_cam_pos, alpha); }
     Quat        interpolated_cam_rot(f32 alpha) const { return Quat::slerp(prev_cam_rot, curr_cam_rot, alpha); }

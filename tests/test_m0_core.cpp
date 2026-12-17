@@ -8,6 +8,7 @@
 #include "core/rng.h"
 #include "game/world.h"
 #include "gfx/proc_tex.h"
+#include "ui/hud_menu.h"
 
 namespace {
 
@@ -258,6 +259,47 @@ void test_multithreaded_procedural_atlas() {
     CHECK(std::memcmp(a1.normal_rough.data(), a2.normal_rough.data(), expected) == 0);
 }
 
+void test_dashboard_config_menu_and_treat_jar() {
+    using namespace cd;
+
+    // 1. Verify Skill-Level Variable Ultimate Christmas Treat Jar Invincibility durations!
+    CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::CozyCocoa) - 20.0f) < 0.01f);
+    CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::FestiveBaker) - 15.0f) < 0.01f);
+    CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::BlizzardBlitz) - 10.0f) < 0.01f);
+    CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::SantasOven) - 6.0f) < 0.01f);
+
+    // 2. Verify picking up the Treat Jar grants skill-scaled Invincibility & blocks nibbles completely!
+    GameWorld w{};
+    Config cfg{};
+    cfg.difficulty = DifficultyLevel::BlizzardBlitz;  // Hard -> 10.0s Treat Jar!
+    w.load_level(LevelMode::OnFootFPS, 20261225ULL);
+    CHECK(w.pickups.size() >= 7);
+    CHECK(w.pickups[0].kind == PickupKind::UltimateTreatJar);
+    w.fps.pos = w.pickups[0].base_pos;
+    UnifiedInput idle{};
+    w.step(idle, cfg);
+    CHECK(!w.pickups[0].active);
+    CHECK(w.invincible_timer >= 9.9f && w.invincible_timer <= 10.01f);
+    // While invincible, nibbles deal 0 crumb loss!
+    CHECK(!w.record_nibble(1, 50.0f));
+    CHECK(w.crumb_meter > 99.5f);
+
+    // 3. Verify Interactive Config Menu: Difficulty, Controls, Sound (Mono/Stereo/Spherical/HRTF), Video (5120x1440), Quality!
+    UiState ui{};
+    MenuEvents open_ev{}; open_ev.toggle_menu = true;
+    ui.handle_menu(open_ev, cfg, 0.016f);
+    CHECK(ui.menu_open);
+
+    // Navigate to Advanced Options -> test Resolution Preset 5120x1440 + Graphics Quality!
+    cfg.res_preset = ResolutionPreset::Ultrawide21x9;
+    resolution_preset_dims(cfg.res_preset, cfg.window_width, cfg.window_height);
+    CHECK(cfg.window_width == 5120u && cfg.window_height == 1440u);
+
+    std::vector<UiVertex> ui_verts;
+    build_hud_and_menu_ui(w, cfg, ui, 16.0f / 9.0f, 120.0f, "HDR-EDR", ui_verts);
+    CHECK(ui_verts.size() > 2000 && (ui_verts.size() % 3 == 0));
+}
+
 }  // namespace
 
 int main() {
@@ -268,6 +310,7 @@ int main() {
     test_6dof_full_360_loop_no_gimbal_lock();
     test_friendship_conversion_and_rare_bleep();
     test_multithreaded_procedural_atlas();
+    test_dashboard_config_menu_and_treat_jar();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

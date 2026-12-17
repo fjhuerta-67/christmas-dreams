@@ -40,7 +40,7 @@ def main() -> None:
     out_path = Path(sys.argv[2])
     src = msl_path.read_text(encoding="utf-8")
 
-    required = ["sky_vs", "sky_fs", "pbr_vs", "pbr_fs", "post_vs", "post_fs"]
+    required = ["sky_vs", "sky_fs", "pbr_vs", "pbr_fs", "post_vs", "post_fs", "ui_vs", "ui_fs"]
     for fn in required:
         if fn not in src:
             raise SystemExit(f"ERROR: Missing expected Metal entry point '{fn}'!")
@@ -60,7 +60,7 @@ def main() -> None:
 
     print("=== Generated M1 Metal Signatures ===")
     for line in src.splitlines():
-        if any(tok in line for tok in ("sky_vs(", "sky_fs(", "pbr_vs(", "pbr_fs(", "post_vs(", "post_fs(", "[[buffer(", "[[texture(", "[[sampler(", "[[attribute(")):
+        if any(tok in line for tok in ("sky_vs(", "sky_fs(", "pbr_vs(", "pbr_fs(", "post_vs(", "post_fs(", "ui_vs(", "ui_fs(", "[[buffer(", "[[texture(", "[[sampler(", "[[attribute(")):
             print("  ", line.strip())
 
     header = "\n".join([

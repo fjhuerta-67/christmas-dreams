@@ -56,7 +56,9 @@ jobs:
           slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_fs  -stage fragment -o build/m1_pbr_fs.spv
           slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_vs -stage vertex   -o build/m1_post_vs.spv
           slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_fs -stage fragment -o build/m1_post_fs.spv
-          python tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build/m1_sky_vs.spv kM1SkyFsSpv build/m1_sky_fs.spv kM1PbrVsSpv build/m1_pbr_vs.spv kM1PbrFsSpv build/m1_pbr_fs.spv kM1PostVsSpv build/m1_post_vs.spv kM1PostFsSpv build/m1_post_fs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_vs   -stage vertex   -o build/m1_ui_vs.spv
+          slangc shaders/m1_christmas.slang -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_fs   -stage fragment -o build/m1_ui_fs.spv
+          python tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build/m1_sky_vs.spv kM1SkyFsSpv build/m1_sky_fs.spv kM1PbrVsSpv build/m1_pbr_vs.spv kM1PbrFsSpv build/m1_pbr_fs.spv kM1PostVsSpv build/m1_post_vs.spv kM1PostFsSpv build/m1_post_fs.spv kM1UiVsSpv build/m1_ui_vs.spv kM1UiFsSpv build/m1_ui_fs.spv
 
       - name: Configure & build Release ChristmasDreams.exe (MSVC /O1 /LTCG)
         shell: pwsh
@@ -104,7 +106,7 @@ jobs:
         run: |
           mkdir -p build
           slangc shaders/m1_christmas.slang -target metal -matrix-layout-column-major \
-            -entry sky_vs -entry sky_fs -entry pbr_vs -entry pbr_fs -entry post_vs -entry post_fs \
+            -entry sky_vs -entry sky_fs -entry pbr_vs -entry pbr_fs -entry post_vs -entry post_fs -entry ui_vs -entry ui_fs \
             -o build/m1_christmas.metal
           xcrun -sdk macosx metal -c build/m1_christmas.metal -o build/m1_christmas.air
           python3 tools/embed_metal.py build/m1_christmas.metal src/gfx/m1_shaders_metal.h
@@ -182,12 +184,14 @@ jobs:
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.5 (Turbo FPS + Christmas Wonderland):**
-          * **Hybrid Gouraud + Specular PBR:** 24 village fairy/house/igloo/lamp lights evaluated per-vertex (~100x faster on M3 Retina!) + crisp per-pixel GGX specular, 1-pass analytic raytraced soft shadows & mirror reflections
-          * **Multi-Threaded Procedural PBR Texture Atlas (0 bytes on disk!):** 8 seamless 128x128 tiles (baked gingerbread cookie bricks + sprinkles, Voronoi glacial ice blocks, peppermint candy stripes, diamond snow, tartan-gold velvet ribbons, snowflake gift wrap) with Sobel normal maps baked across all CPU cores in ~2 ms
-          * **Multi-Threaded Procedural ChristmasLand Everywhere:** Joyful gingerbread houses with glowing windows, snow igloos, giant candy canes with crimson bows, decorated Christmas trees, snowmen, toy nutcrackers, swirled lollipops, ABC toy blocks, mirror ornament baubles, North Pole lampposts & dozens of scattered presents
-          * **Refined 6DoF Flight Halos:** Calmer, crisp 22° moonlit ice-crystal halo & jewel-like flight rings without blinding washout
-          * **Toy-Story Sculpted Cast** (Candy Canes, Giggly Elves, Penguins, Polar Bears, flapping Nasty Birds) + **All 4 Friendship Weapons!**
+          **What's New in M1.8 (Dashboard HUD + Interactive Config Menu + 7 Bonus Pickups + Turbo M3 FPS):**
+          * **Classic Doom × ChristmasLand Dashboard HUD:** Animated Gingerbread Man face (smiles, grins on allies, winces on nibbles, golden rainbow aura on Invincibility, wide-eyed `"BLEEP!"`), Crumb Energy bar, Golden Cookie Lives, 4-Weapon Ammo Cards (`1 Flute ∞ / 2 Candy / 3 Popper / 4 Cream BFG`), 6DoF Map Compass + Speed Gauge, and Touch Screen virtual controls
+          * **Full Interactive Config Menu (`Esc` / `F10`):**
+            * **1. Difficulty Level:** `Cozy Cocoa` *(20s Treat Jar)*, `Festive Baker` *(15s)*, `Blizzard Blitz` *(10s)*, `Santa's Oven` *(6s)*
+            * **2. Controls:** Keyboard + Mouse / Controller / Touch Screen + live key rebinding & look sensitivity
+            * **3. Advanced Options:** Sound (`Mono / Stereo / Spherical / HRTF Headphones`), Video (`720p / 1080p / QHD / 2K / 4K / 21:9 5120×1440 / Custom`), and Graphics Quality (`Low / Medium / High / Ultra`) — saved straight to `config.ini`
+          * **All 7 Floating Procedural Bonus Pickups:** Peppermint Candy Jar, Party Confetti Box, Golden Whipped Cream Tank, Warm Milk Mug, Golden Star Cookie (1-UP), Super Hot Cocoa (`10s` Turbo + 2× Joy), and the **Ultimate Christmas Treat Jar** *(overflowing crystal jar of candy, whipped cream, cookies & candy canes granting skill-scaled Sugar-Shield Invincibility!)*
+          * **Multi-Threaded Turbo Graphics Engine:** Hybrid Gouraud vertex lighting (24 village lights/vertex) + startup-baked 512×512 procedural PBR texture atlas (0 bytes on disk) + 1-pass analytic raytraced soft shadows & mirror reflections + sculpted houses, igloos, snowmen, nutcrackers, lollipops, lamps, trees & dozens of presents + calmer 6DoF halos!
 
           **Controls:** \`1\` Christmas Flute • \`2\` CandyThrower • \`3\` Party Popper • \`4\` Whipped Cream BFG • **\`Tab\`** (or \`F1/F2\`) switch On-Foot FPS ↔ Pure 6DoF Flight • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed, \`Esc\` Unlock/Quit
           EOF

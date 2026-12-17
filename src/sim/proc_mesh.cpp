@@ -881,4 +881,107 @@ void prop_add_north_pole_lamp(
     mesh_add_sphere(verts, indices, lamp_c + u * 0.88f, {0.14f, 0.14f, 0.14f}, 7, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 2.0f);
 }
 
+void sculpt_pickup(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    PickupKind kind,
+    const Vec3& pos,
+    f32 spin_rad) {
+    Vec3 r{std::cos(spin_rad), 0.0f, -std::sin(spin_rad)};
+    Vec3 f{std::sin(spin_rad), 0.0f,  std::cos(spin_rad)};
+    Vec3 u{0.0f, 1.0f, 0.0f};
+    Vec3 b = -f;
+
+    // Distinct glowing floating halo pedestal ring under every bonus pickup!
+    Vec3 halo_col = {1.0f, 0.82f, 0.24f};
+    switch (kind) {
+        case PickupKind::PeppermintCandyJar: halo_col = {1.00f, 0.14f, 0.22f}; break;
+        case PickupKind::PartyConfettiBox:   halo_col = {1.00f, 0.34f, 0.86f}; break;
+        case PickupKind::WhippedCreamTank:   halo_col = {1.00f, 0.94f, 0.72f}; break;
+        case PickupKind::WarmMilkMug:        halo_col = {0.42f, 0.88f, 1.00f}; break;
+        case PickupKind::GoldenStarCookie:   halo_col = {1.00f, 0.84f, 0.18f}; break;
+        case PickupKind::SuperHotCocoa:      halo_col = {0.22f, 0.96f, 1.00f}; break;
+        case PickupKind::UltimateTreatJar:   halo_col = {1.00f, 0.82f, 0.24f}; break;
+    }
+    mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, halo_col, MAT_ORNAMENT_BRASS, 3.6f);
+
+    switch (kind) {
+        case PickupKind::PeppermintCandyJar: {
+            // Swirling red & white peppermint candy jar with glossy crimson lid!
+            mesh_add_cylinder(verts, indices, pos - u * 0.32f, pos + u * 0.28f, 0.30f, 0.30f, 10, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.35f);
+            mesh_add_cylinder(verts, indices, pos + u * 0.28f, pos + u * 0.42f, 0.33f, 0.33f, 10, {0.94f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.45f);
+            mesh_add_sphere(verts, indices, pos + u * 0.48f, {0.14f, 0.14f, 0.14f}, 7, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.8f);
+            break;
+        }
+        case PickupKind::PartyConfettiBox: {
+            // Classic Christmas Party Cracker / Confetti Box with flared gold-striped ends & orbiting sparkles!
+            mesh_add_cylinder(verts, indices, pos - r * 0.38f, pos + r * 0.38f, 0.24f, 0.24f, 10, {0.96f, 0.20f, 0.76f}, MAT_TOY_ENAMEL, 0.55f);
+            mesh_add_cylinder(verts, indices, pos - r * 0.62f, pos - r * 0.38f, 0.30f, 0.14f, 8, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f);
+            mesh_add_cylinder(verts, indices, pos + r * 0.38f, pos + r * 0.62f, 0.14f, 0.30f, 8, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f);
+            mesh_add_sphere(verts, indices, pos + u * 0.38f + f * 0.22f, {0.10f, 0.10f, 0.10f}, 6, 4, {0.20f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 4.0f);
+            mesh_add_sphere(verts, indices, pos + u * 0.32f - f * 0.24f, {0.10f, 0.10f, 0.10f}, 6, 4, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 4.0f);
+            break;
+        }
+        case PickupKind::WhippedCreamTank: {
+            // Gleaming pressurized brass BFG cream canister topped with snowy whipped cream swirl!
+            mesh_add_cylinder(verts, indices, pos - u * 0.36f, pos + u * 0.24f, 0.28f, 0.28f, 10, {1.0f, 0.82f, 0.24f}, MAT_ORNAMENT_BRASS, 0.65f);
+            mesh_add_sphere(verts, indices, pos + u * 0.34f, {0.26f, 0.20f, 0.26f}, 8, 6, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.45f);
+            mesh_add_sphere(verts, indices, pos + u * 0.50f, {0.16f, 0.15f, 0.16f}, 7, 5, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.65f);
+            break;
+        }
+        case PickupKind::WarmMilkMug: {
+            // Cozy crimson festive mug filled with glowing warm milk & frosting foam!
+            mesh_add_cylinder(verts, indices, pos - u * 0.30f, pos + u * 0.24f, 0.28f, 0.30f, 10, {0.90f, 0.10f, 0.18f}, MAT_TOY_ENAMEL, 0.30f);
+            mesh_add_cylinder(verts, indices, pos + u * 0.18f, pos + u * 0.28f, 0.27f, 0.27f, 10, {1.0f, 0.98f, 0.94f}, MAT_ICING_CREAM, 1.4f);
+            mesh_add_torus_ring(verts, indices, pos + r * 0.30f, r, u, 0.16f, 0.055f, 10, 5, {0.96f, 0.96f, 1.0f}, MAT_ICING_CREAM);
+            break;
+        }
+        case PickupKind::GoldenStarCookie: {
+            // Radiant 1-UP Golden Star Cookie with crimson heart jewel center!
+            mesh_add_oriented_box(verts, indices, pos, r, u, b, {0.38f, 0.38f, 0.10f}, {1.0f, 0.82f, 0.18f}, MAT_ORNAMENT_BRASS, 2.2f);
+            Vec3 r45 = normalize_or(r + u);
+            Vec3 u45 = normalize_or(u - r);
+            mesh_add_oriented_box(verts, indices, pos, r45, u45, b, {0.38f, 0.38f, 0.10f}, {1.0f, 0.82f, 0.18f}, MAT_ORNAMENT_BRASS, 2.2f);
+            mesh_add_sphere(verts, indices, pos, {0.18f, 0.18f, 0.16f}, 7, 5, {1.0f, 0.16f, 0.26f}, MAT_TOY_ENAMEL, 2.8f);
+            break;
+        }
+        case PickupKind::SuperHotCocoa: {
+            // Radiant cyan-gold Turbo Hot Cocoa mug with glowing marshmallows!
+            mesh_add_cylinder(verts, indices, pos - u * 0.30f, pos + u * 0.24f, 0.28f, 0.32f, 10, {0.18f, 0.78f, 1.0f}, MAT_ORNAMENT_BRASS, 1.1f);
+            mesh_add_cylinder(verts, indices, pos + u * 0.18f, pos + u * 0.26f, 0.28f, 0.28f, 10, {0.42f, 0.20f, 0.08f}, MAT_GINGERBREAD);
+            for (int k = 0; k < 3; ++k) {
+                f32 a = static_cast<f32>(k) * (kTwoPi / 3.0f);
+                Vec3 mp = pos + u * 0.31f + r * (std::cos(a) * 0.14f) + f * (std::sin(a) * 0.14f);
+                mesh_add_sphere(verts, indices, mp, {0.09f, 0.08f, 0.09f}, 6, 4, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 1.8f);
+            }
+            break;
+        }
+        case PickupKind::UltimateTreatJar: {
+            // LEGENDARY INVINCIBILITY BONUS: Gleaming crystal jar overflowing with whipped cream,
+            // gingerbread cookies, colorful candies & mini candy canes + golden rainbow aura!
+            mesh_add_cylinder(verts, indices, pos - u * 0.38f, pos + u * 0.22f, 0.40f, 0.42f, 12, {0.72f, 0.94f, 1.0f}, MAT_GLACIAL_ICE, 0.65f);
+            mesh_add_torus_ring(verts, indices, pos + u * 0.22f, r, f, 0.42f, 0.065f, 12, 5, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 2.2f);
+            // Overflowing snowy whipped-cream mountain on top of the jar!
+            mesh_add_sphere(verts, indices, pos + u * 0.34f, {0.38f, 0.24f, 0.38f}, 9, 6, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.65f);
+            mesh_add_sphere(verts, indices, pos + u * 0.52f, {0.24f, 0.18f, 0.24f}, 8, 5, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.95f);
+            // Crispy gingerbread cookies tucked into the whipped cream!
+            mesh_add_oriented_box(verts, indices, pos + u * 0.42f + r * 0.24f, r, u, b, {0.16f, 0.18f, 0.05f}, {0.64f, 0.32f, 0.14f}, MAT_GINGERBREAD, 0.45f);
+            mesh_add_oriented_box(verts, indices, pos + u * 0.40f - f * 0.24f, f, u, r, {0.16f, 0.18f, 0.05f}, {0.64f, 0.32f, 0.14f}, MAT_GINGERBREAD, 0.45f);
+            // Two mini peppermint candy canes poking jauntily out of the jar!
+            mesh_add_cylinder(verts, indices, pos + u * 0.26f - r * 0.20f, pos + u * 0.78f - r * 0.34f, 0.055f, 0.05f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.75f);
+            mesh_add_cylinder(verts, indices, pos + u * 0.26f + f * 0.18f, pos + u * 0.76f + f * 0.32f, 0.055f, 0.05f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.75f);
+            // Jewel-bright colorful candies brimming inside & around the top!
+            const Vec3 candy_c[4] = {{1.0f, 0.12f, 0.20f}, {0.16f, 0.94f, 0.36f}, {0.20f, 0.88f, 1.0f}, {1.0f, 0.35f, 0.86f}};
+            for (int k = 0; k < 4; ++k) {
+                f32 a = static_cast<f32>(k) * (kTwoPi / 4.0f) + 0.4f;
+                Vec3 cp = pos + u * 0.30f + r * (std::cos(a) * 0.32f) + f * (std::sin(a) * 0.32f);
+                mesh_add_sphere(verts, indices, cp, {0.10f, 0.10f, 0.10f}, 6, 4, candy_c[k], MAT_TOY_ENAMEL, 3.2f);
+            }
+            // Spinning golden double-halo crown signifying Invincibility!
+            mesh_add_torus_ring(verts, indices, pos + u * 0.15f, r, u, 0.68f, 0.045f, 14, 5, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 4.8f);
+            break;
+        }
+    }
+}
+
 }  // namespace cd

@@ -20,7 +20,7 @@ struct Win32State {
 
 Win32State g_w32{};
 
-void set_mouse_lock(HWND hwnd, bool lock) {
+void set_mouse_lock_impl(HWND hwnd, bool lock) {
     if (!g_w32.input) return;
     g_w32.input->mouse_locked = lock;
     if (lock) {
@@ -45,13 +45,32 @@ void set_mouse_lock(HWND hwnd, bool lock) {
     }
 }
 
+KeyCode win_vk_to_keycode(WPARAM wp) {
+    if (wp >= 'A' && wp <= 'Z') return static_cast<KeyCode>(static_cast<u32>(KeyCode::A) + static_cast<u32>(wp - 'A'));
+    if (wp >= '0' && wp <= '9') return static_cast<KeyCode>(static_cast<u32>(KeyCode::Num0) + static_cast<u32>(wp - '0'));
+    if (wp >= VK_NUMPAD0 && wp <= VK_NUMPAD9) return static_cast<KeyCode>(static_cast<u32>(KeyCode::Num0) + static_cast<u32>(wp - VK_NUMPAD0));
+    switch (wp) {
+        case VK_SPACE:   return KeyCode::Space;
+        case VK_SHIFT:
+        case VK_LSHIFT:  return KeyCode::LShift;
+        case VK_CONTROL:
+        case VK_LCONTROL:return KeyCode::LCtrl;
+        case VK_TAB:     return KeyCode::Tab;
+        case VK_UP:      return KeyCode::Up;
+        case VK_DOWN:    return KeyCode::Down;
+        case VK_LEFT:    return KeyCode::Left;
+        case VK_RIGHT:   return KeyCode::Right;
+        default:         return KeyCode::None;
+    }
+}
+
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CLOSE:
             if (g_w32.win) g_w32.win->should_close = true;
             return 0;
         case WM_DESTROY:
-            set_mouse_lock(hwnd, false);
+            set_mouse_lock_impl(hwnd, false);
             PostQuitMessage(0);
             return 0;
         case WM_SIZE:
@@ -62,37 +81,63 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_KILLFOCUS:
-            set_mouse_lock(hwnd, false);
+            set_mouse_lock_impl(hwnd, false);
+            return 0;
+        case WM_MOUSEMOVE:
+            if (g_w32.input && g_w32.win && g_w32.win->width > 0 && g_w32.win->height > 0) {
+                g_w32.input->menu_ev.mouse_x_01 = static_cast<f32>(static_cast<short>(LOWORD(lp))) / static_cast<f32>(g_w32.win->width);
+                g_w32.input->menu_ev.mouse_y_01 = static_cast<f32>(static_cast<short>(HIWORD(lp))) / static_cast<f32>(g_w32.win->height);
+            }
             return 0;
         case WM_LBUTTONDOWN:
             if (g_w32.input) {
-                if (!g_w32.input->mouse_locked) {
-                    set_mouse_lock(hwnd, true);
-                } else {
+                g_w32.input->key_down[static_cast<u32>(KeyCode::MouseLeft)] = true;
+                g_w32.input->menu_ev.any_key = KeyCode::MouseLeft;
+                g_w32.input->menu_ev.mouse_click = true;
+                if (g_w32.input->mouse_locked) {
                     g_w32.input->mouse_left = true;
                 }
             }
             return 0;
         case WM_LBUTTONUP:
-            if (g_w32.input) g_w32.input->mouse_left = false;
+            if (g_w32.input) {
+                g_w32.input->key_down[static_cast<u32>(KeyCode::MouseLeft)] = false;
+                g_w32.input->mouse_left = false;
+            }
+            return 0;
+        case WM_RBUTTONDOWN:
+            if (g_w32.input) {
+                g_w32.input->key_down[static_cast<u32>(KeyCode::MouseRight)] = true;
+                g_w32.input->menu_ev.any_key = KeyCode::MouseRight;
+            }
+            return 0;
+        case WM_RBUTTONUP:
+            if (g_w32.input) {
+                g_w32.input->key_down[static_cast<u32>(KeyCode::MouseRight)] = false;
+            }
             return 0;
         case WM_KEYDOWN:
             if (g_w32.input && ((lp & (1 << 30)) == 0)) {
+                KeyCode kc = win_vk_to_keycode(wp);
+                if (kc != KeyCode::None) g_w32.input->menu_ev.any_key = kc;
+                if (kc >= KeyCode::Num0 && kc <= KeyCode::Num9) {
+                    g_w32.input->menu_ev.typed_digit = static_cast<char>('0' + (static_cast<int>(kc) - static_cast<int>(KeyCode::Num0)));
+                }
                 if (wp == '1') g_w32.input->req_weapon      = 0;
                 if (wp == '2') g_w32.input->req_weapon      = 1;
                 if (wp == '3') g_w32.input->req_weapon      = 2;
                 if (wp == '4') g_w32.input->req_weapon      = 3;
-                if (wp == VK_TAB) g_w32.input->req_toggle_mode = true;
-                if (wp == VK_F1)  g_w32.input->req_mode_fps    = true;
-                if (wp == VK_F2)  g_w32.input->req_mode_6dof   = true;
-                if (wp == 'N')    g_w32.input->req_new_seed    = true;
-                if (wp == VK_ESCAPE) {
-                    if (g_w32.input->mouse_locked) {
-                        set_mouse_lock(hwnd, false);
-                    } else {
-                        g_w32.input->req_quit = true;
-                    }
-                }
+                if (wp == VK_TAB)    g_w32.input->req_toggle_mode     = true;
+                if (wp == VK_F1)     g_w32.input->req_mode_fps        = true;
+                if (wp == VK_F2)     g_w32.input->req_mode_6dof       = true;
+                if (wp == 'N')       g_w32.input->req_new_seed        = true;
+                if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
+                if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
+                if (wp == VK_DOWN)   g_w32.input->menu_ev.nav_down    = true;
+                if (wp == VK_LEFT)   g_w32.input->menu_ev.nav_left    = true;
+                if (wp == VK_RIGHT)  g_w32.input->menu_ev.nav_right   = true;
+                if (wp == VK_RETURN) g_w32.input->menu_ev.nav_enter   = true;
+                if (wp == VK_BACK)   g_w32.input->menu_ev.backspace   = true;
             }
             return 0;
         case WM_INPUT: {
@@ -146,7 +191,6 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
         nullptr, nullptr, hinst, nullptr);
     if (!hwnd) return false;
 
-    // Register Raw Mouse Input for crisp zero-acceleration FPS & 6DoF control.
     RAWINPUTDEVICE rid{};
     rid.usUsagePage = 0x01;
     rid.usUsage     = 0x02;
@@ -173,6 +217,24 @@ void platform_destroy_window(PlatformWindow& win) {
     g_w32.input = nullptr;
 }
 
+void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, bool lock) {
+    g_w32.input = &input;
+    if (win.native_handle) {
+        set_mouse_lock_impl(static_cast<HWND>(win.native_handle), lock);
+    }
+}
+
+void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
+    if (!win.native_handle) return;
+    HWND hwnd = static_cast<HWND>(win.native_handle);
+    RECT rc{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+    AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
+    SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+    win.width   = width;
+    win.height  = height;
+    win.resized = true;
+}
+
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_w32.win   = &win;
     g_w32.input = &input;
@@ -186,6 +248,12 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_new_seed    = false;
     input.req_quit        = false;
 
+    f32 keep_mx = input.menu_ev.mouse_x_01;
+    f32 keep_my = input.menu_ev.mouse_y_01;
+    input.menu_ev = MenuEvents{};
+    input.menu_ev.mouse_x_01 = keep_mx;
+    input.menu_ev.mouse_y_01 = keep_my;
+
     MSG msg{};
     while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) {
@@ -197,16 +265,31 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     }
 
     auto down = [](int vk) -> bool { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    input.key_w     = down('W');
-    input.key_a     = down('A');
-    input.key_s     = down('S');
-    input.key_d     = down('D');
-    input.key_q     = down('Q');
-    input.key_e     = down('E');
-    input.key_r     = down('R');
-    input.key_space = down(VK_SPACE);
-    input.key_ctrl  = down(VK_CONTROL);
-    input.key_shift = down(VK_SHIFT);
+    for (int ch = 'A'; ch <= 'Z'; ++ch) {
+        input.key_down[static_cast<u32>(KeyCode::A) + static_cast<u32>(ch - 'A')] = down(ch);
+    }
+    for (int d = '0'; d <= '9'; ++d) {
+        input.key_down[static_cast<u32>(KeyCode::Num0) + static_cast<u32>(d - '0')] = down(d);
+    }
+    input.key_down[static_cast<u32>(KeyCode::Space)]  = down(VK_SPACE);
+    input.key_down[static_cast<u32>(KeyCode::LShift)] = down(VK_SHIFT);
+    input.key_down[static_cast<u32>(KeyCode::LCtrl)]  = down(VK_CONTROL);
+    input.key_down[static_cast<u32>(KeyCode::Tab)]    = down(VK_TAB);
+    input.key_down[static_cast<u32>(KeyCode::Up)]     = down(VK_UP);
+    input.key_down[static_cast<u32>(KeyCode::Down)]   = down(VK_DOWN);
+    input.key_down[static_cast<u32>(KeyCode::Left)]   = down(VK_LEFT);
+    input.key_down[static_cast<u32>(KeyCode::Right)]  = down(VK_RIGHT);
+
+    input.key_w     = input.is_bound_down(KeyCode::W);
+    input.key_a     = input.is_bound_down(KeyCode::A);
+    input.key_s     = input.is_bound_down(KeyCode::S);
+    input.key_d     = input.is_bound_down(KeyCode::D);
+    input.key_q     = input.is_bound_down(KeyCode::Q);
+    input.key_e     = input.is_bound_down(KeyCode::E);
+    input.key_r     = input.is_bound_down(KeyCode::R);
+    input.key_space = input.is_bound_down(KeyCode::Space);
+    input.key_ctrl  = input.is_bound_down(KeyCode::LCtrl);
+    input.key_shift = input.is_bound_down(KeyCode::LShift);
 }
 
 void platform_set_title(PlatformWindow& win, const char* title) {

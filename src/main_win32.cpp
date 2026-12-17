@@ -11,6 +11,7 @@
 #include "game/world.h"
 #include "gfx/renderer_vk.h"
 #include "platform/platform.h"
+#include "ui/hud_menu.h"
 
 int main() {
     using namespace cd;
@@ -21,7 +22,7 @@ int main() {
     }
 
     PlatformWindow win{};
-    if (!platform_create_window(win, "Christmas Dreams - M1 HDR10 PBR", cfg.window_width, cfg.window_height)) {
+    if (!platform_create_window(win, "Christmas Dreams - M1.8 Dashboard, Config & HDR10 PBR", cfg.window_width, cfg.window_height)) {
         MessageBoxA(nullptr, "Failed to create Win32 window.", "Christmas Dreams", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -42,74 +43,104 @@ int main() {
     renderer.upload_static_level(world.level.vertices, world.level.indices);
 
     PlatformInputState pin{};
+    UiState ui_state{};
     std::vector<PbrVertex> dyn_verts;
     std::vector<u32> dyn_indices;
+    std::vector<UiVertex> ui_verts;
     dyn_verts.reserve(16384);
     dyn_indices.reserve(32768);
+    ui_verts.reserve(12000);
 
     const u64 exe_kb = platform_exe_size_bytes() / 1024ULL;
     f64 prev_t       = platform_time_sec();
     f64 accum        = 0.0;
     f64 hud_timer    = 0.0;
     u32 fps_frames   = 0;
+    f32 display_fps  = 60.0f;
 
     while (!win.should_close) {
         platform_poll_events(win, pin);
         if (pin.req_quit) break;
 
-        if (pin.req_toggle_mode) {
+        f64 now = platform_time_sec();
+        f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
+        prev_t  = now;
+
+        // Handle Interactive Config Menu (Esc / F10)!
+        bool was_open = ui_state.menu_open;
+        MenuActions mact = ui_state.handle_menu(pin.menu_ev, cfg, static_cast<f32>(dt));
+        if (ui_state.menu_open && !was_open) {
+            platform_set_mouse_lock(win, pin, false);
+        }
+        if (mact.quit_game) break;
+        if (mact.save_config_now) save_config("config.ini", cfg);
+        if (mact.apply_video_res) platform_resize_window(win, cfg.window_width, cfg.window_height);
+        if (mact.resume_game) {
+            platform_set_mouse_lock(win, pin, true);
+            accum = 0.0;
+        }
+        if (mact.toggle_mode) {
             LevelMode next = (world.level.mode == LevelMode::OnFootFPS) ? LevelMode::Flight6DoF : LevelMode::OnFootFPS;
             world.load_level(next, current_seed);
             renderer.upload_static_level(world.level.vertices, world.level.indices);
             accum = 0.0;
-        } else if (pin.req_mode_fps) {
-            world.load_level(LevelMode::OnFootFPS, current_seed);
-            renderer.upload_static_level(world.level.vertices, world.level.indices);
-            accum = 0.0;
-        } else if (pin.req_mode_6dof) {
-            world.load_level(LevelMode::Flight6DoF, current_seed);
-            renderer.upload_static_level(world.level.vertices, world.level.indices);
-            accum = 0.0;
-        } else if (pin.req_new_seed) {
-            current_seed = seed_rng.next_u64();
-            world.load_level(world.level.mode, current_seed);
-            renderer.upload_static_level(world.level.vertices, world.level.indices);
-            accum = 0.0;
         }
 
-        f64 now = platform_time_sec();
-        f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
-        prev_t  = now;
-        accum  += dt;
+        if (!ui_state.menu_open && !pin.mouse_locked && pin.menu_ev.mouse_click) {
+            platform_set_mouse_lock(win, pin, true);
+        }
 
-        f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
-        UnifiedInput uin{};
-        uin.move_right    = (pin.key_d ? 1.0f : 0.0f) - (pin.key_a ? 1.0f : 0.0f);
-        uin.move_fwd      = (pin.key_w ? 1.0f : 0.0f) - (pin.key_s ? 1.0f : 0.0f);
-        uin.move_up       = (pin.key_space ? 1.0f : 0.0f) - (pin.key_ctrl ? 1.0f : 0.0f);
-        uin.roll_input    = (pin.key_e ? 1.0f : 0.0f) - (pin.key_q ? 1.0f : 0.0f);
-        uin.look_dx       = pin.raw_mouse_dx * sens;
-        uin.look_dy       = pin.raw_mouse_dy * sens;
-        uin.jump          = pin.key_space;
-        uin.sprint_boost  = pin.key_shift;
-        uin.level_horizon = pin.key_r;
-        uin.fire_pulse    = pin.mouse_left;
-        uin.select_weapon = pin.req_weapon;
-
-        bool applied_mouse = false;
-        while (accum >= static_cast<f64>(kSimDt)) {
-            UnifiedInput step_in = uin;
-            if (applied_mouse) {
-                step_in.look_dx       = 0.0f;
-                step_in.look_dy       = 0.0f;
-                step_in.select_weapon = -1;
+        if (!ui_state.menu_open) {
+            if (pin.req_toggle_mode) {
+                LevelMode next = (world.level.mode == LevelMode::OnFootFPS) ? LevelMode::Flight6DoF : LevelMode::OnFootFPS;
+                world.load_level(next, current_seed);
+                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                accum = 0.0;
+            } else if (pin.req_mode_fps) {
+                world.load_level(LevelMode::OnFootFPS, current_seed);
+                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                accum = 0.0;
+            } else if (pin.req_mode_6dof) {
+                world.load_level(LevelMode::Flight6DoF, current_seed);
+                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                accum = 0.0;
+            } else if (pin.req_new_seed) {
+                current_seed = seed_rng.next_u64();
+                world.load_level(world.level.mode, current_seed);
+                renderer.upload_static_level(world.level.vertices, world.level.indices);
+                accum = 0.0;
             }
-            world.step(step_in, cfg);
-            applied_mouse = true;
-            accum -= static_cast<f64>(kSimDt);
+
+            accum += dt;
+            f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
+            UnifiedInput uin{};
+            uin.move_right    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
+            uin.move_fwd      = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
+            uin.move_up       = (pin.is_bound_down(cfg.binds.jump_up)      ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.crouch_down) ? 1.0f : 0.0f);
+            uin.roll_input    = (pin.is_bound_down(cfg.binds.roll_right)   ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.roll_left)   ? 1.0f : 0.0f);
+            uin.look_dx       = pin.raw_mouse_dx * sens;
+            uin.look_dy       = pin.raw_mouse_dy * sens;
+            uin.jump          = pin.is_bound_down(cfg.binds.jump_up);
+            uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost);
+            uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
+            uin.fire_pulse    = pin.mouse_locked && pin.is_bound_down(cfg.binds.fire);
+            uin.select_weapon = pin.req_weapon;
+
+            bool applied_mouse = false;
+            while (accum >= static_cast<f64>(kSimDt)) {
+                UnifiedInput step_in = uin;
+                if (applied_mouse) {
+                    step_in.look_dx       = 0.0f;
+                    step_in.look_dy       = 0.0f;
+                    step_in.select_weapon = -1;
+                }
+                world.step(step_in, cfg);
+                applied_mouse = true;
+                accum -= static_cast<f64>(kSimDt);
+            }
         }
 
-        f32 alpha    = static_cast<f32>(accum / static_cast<f64>(kSimDt));
+        f32 alpha    = ui_state.menu_open ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
         Vec3 cam_pos = world.interpolated_cam_pos(alpha);
         Quat cam_rot = world.interpolated_cam_rot(alpha);
         f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
@@ -117,23 +148,23 @@ int main() {
         SceneUniforms uniforms{};
         world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);
         world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices);
-        renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices);
+        build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts);
+        renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices, ui_verts);
         win.resized = false;
 
         ++fps_frames;
         hud_timer += dt;
         if (hud_timer >= 0.25) {
             f64 fps = static_cast<f64>(fps_frames) / hud_timer;
-            f64 ms  = (fps > 0.001) ? (1000.0 / fps) : 0.0;
+            display_fps = static_cast<f32>(fps);
             char title[256];
             std::snprintf(
                 title, sizeof(title),
-                "Christmas Dreams M1 [%s] | %s | %.0f FPS (%.1f ms) | %s | Allies %u/%zu | %llu KB | [1-4:Weapons Tab:FPS/6DoF N:Seed]",
+                "Christmas Dreams [%s] | %.0f FPS | %s | %ux%u | %llu KB | [Esc: Config Menu | 1-4: Weapons | Tab: FPS/6DoF]",
                 world.level.mode == LevelMode::OnFootFPS ? "On-Foot FPS" : "Pure 6DoF",
-                world.active_weapon_name(),
-                fps, ms,
+                fps,
                 renderer.output_mode_label(),
-                world.allies_count(), world.targets.size(),
+                cfg.window_width, cfg.window_height,
                 static_cast<unsigned long long>(exe_kb));
             platform_set_title(win, title);
             fps_frames = 0;

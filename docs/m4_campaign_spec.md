@@ -1,7 +1,7 @@
 # M4 Deep-Dive Spec: Campaign Bible, Cast AI, Weapons & Santa Final Boss
 
 > [!NOTE]
-> **Status:** **LOCKED (v1.0)** — Complete 8-Level Campaign, Friendship Arsenal, Cast AI, 3-Phase Santa Final Boss, and rare discreet Gingerbread Man comedic reaction locked.  
+> **Status:** **LOCKED (v1.2)** — Complete 8-Level Campaign, Friendship Arsenal, 7 Procedural Bonus Pickups (including the Skill-Scaled **Ultimate Christmas Treat Jar** Invincibility!), Classic Doom-Style Dashboard HUD, In-Game Config Menu, Cast AI, 3-Phase Santa Final Boss, and rare discreet Gingerbread Man comedic reaction locked.  
 > **Parent Spec:** [design_and_tech_spec.md](./design_and_tech_spec.md)  
 > **Scope:** Complete Single-Player Campaign structure (8 strictly separated levels — never mixing FPS and 6DoF), one signature song per level (including the Special Clockwork Madness Level), Friendship Arsenal balancing, non-violent Crumb Meter & Ally AI rules, the **3-Phase Santa Final Boss**, and the final audited **≤ 1,024 KB** whole-game byte budget.
 
@@ -59,6 +59,46 @@ Every weapon harmonizes musically with the level's active key/tempo and uses zer
 | **Polar Bear** | FPS | Heavyweight lumbering pursuit (`60 Hz` tummy rumble!); takes big Party Popper/Cream bursts | High (`140`) | Bounces into a giant jolly wave & drops Sugar Glaze + Cream Canister |
 | **Giant Pterodactyl** | L2 FPS → 6DoF Mount | **L2 Mini-Boss:** Sweeps overhead in the amphitheater trying to snack on you; dodge & charm! | Boss (`220`) | Swoops down gently, nuzzles you with a melodic chirp, and becomes your **6DoF Aerial Mount**! |
 | **Nasty Birds** *(Dive-Owls, Icicle Ravens, Frost-Jays)* | 6DoF Only | 3D spherical dive-bombs from above/below + formation swoops (3D Doppler audio warnings!) | Low–Med (`35–70`) | Burst into sparkling feathers, chirp melodically, and fly alongside in happy formation! |
+
+---
+
+## 3B. Dashboard / HUD, 7 Procedural Bonus Pickups & Skill-Scaled Invincibility (Built First in M1.8!)
+
+### Classic Doom × Toy-Story Procedural Vector Dashboard (Zero Font/Image Bloat!)
+* **Bottom-Center Animated Gingerbread Man Portrait:** Reacts live — happy smile when crisp, huge joyful grin when befriending an enemy, startled wince on nibble, shimmering golden rainbow aura during **Treat Jar Invincibility**, and wide-eyed shock during `"F—(BLEEEP!)"`!
+* **Left Panel — Crumb Energy & Lives:**
+  * **Crumb Meter (`0–100%`)** + **Fresh Batches (Lives)** (starts at `3`, displayed as golden cookie icons).
+* **Right Panel — Friendship Arsenal & Ammo:**
+  * **`1` Christmas Flute:** `∞` infinite notes
+  * **`2` CandyThrower:** Peppermint Rounds (start `60`, max `120`)
+  * **`3` Party Popper:** Confetti Shells (start `16`, max `40`)
+  * **`4` Whipped Cream Launcher (BFG):** Cream Canisters (start `4`, max `12`)
+* **Top Bar — Objective, Active Buff Timers & Flight Telemetry:**
+  * **On-Foot FPS:** `Allies Made: X / Y`, active **Invincibility / Super Cocoa countdown bar**, crisp top-right **FPS** counter.
+  * **Pure 6DoF Flight:** `Map Pieces: X / 3`, Descent-style pitch ladder, speed bar & 3D directional compass pip toward the next Map Piece.
+* **In-Game Procedural Config Menu (`Esc` / `F10`):** Built alongside the Dashboard using the exact same vector 2D UI renderer! Lets players toggle **Skill Level**, **Deathmatch Mode** (`Timed Joy-Tag` / `Last Serious Cookie`), **HDR Mode**, **Anamorphic Flares**, **Raytracing**, **6DoF Horizon Assist**, **FOV**, **Mouse Sensitivity**, **Audio Mode** (`Auto` / `Atmos` / `Open-HRTF` / `Speakers`), and **`bleep_style`** (`Classic 1 kHz` / `Sleigh Bell`), saving directly to `config.ini`.
+
+### The 7 Procedural Bonus Pickup Objects (Floating, Spinning & Glowing!)
+Distinct from decorative village gifts/toys so players recognize them instantly at 120+ FPS:
+
+| # | Bonus Pickup (Procedural 3D) | Effect | Respawn *(DM)* |
+| :-: | :--- | :--- | :---: |
+| **1** | **Peppermint Candy Jar** *(red/white swirling jar)* | `+25` **CandyThrower** rounds | `15s` |
+| **2** | **Party Cracker / Confetti Box** *(sparkling striped cracker)* | `+8` **Party Popper** confetti shells | `20s` |
+| **3** | **Golden Whipped Cream Tank** *(gleaming brass canister + cream swirl)* | `+2` **Whipped Cream BFG** canisters *(rare!)* | `35s` |
+| **4** | **Warm Milk & Frosting Mug** *(steaming ceramic mug)* | `+30%` **Crumb Energy** restore | `20s` |
+| **5** | **Golden Star Cookie (1-UP)** *(radiant floating star cookie)* | `+1` **Extra Life** *(secret/high-skill spots!)* | Campaign only |
+| **6** | **Super Hot Cocoa** *(glowing cyan-gold holiday mug)* | `10s` **Turbo Speed + Double Joy Power** | `45s` |
+| **7** | **Ultimate Christmas Treat Jar** *(crystal jar overflowing with candy, whipped cream, cookies & candy canes!)* | **Sugar-Shield Invincibility** *(zero Crumb damage + golden rainbow sparkle aura!)* — duration scales with **Skill Level**! | `60s` |
+
+### Skill Levels & Variable Treat-Jar Invincibility Duration (Persisted in `config.ini`)
+
+| Skill Level | Display Name | Treat Jar Invincibility | Enemy Nibble Scale |
+| :-: | :--- | :---: | :---: |
+| `0` | **Cozy Cocoa** *(Easy)* | **`20.0s`** | `0.65×` |
+| `1` | **Festive Baker** *(Normal — Default)* | **`15.0s`** | `1.00×` |
+| `2` | **Blizzard Blitz** *(Hard)* | **`10.0s`** | `1.35×` |
+| `3` | **Santa's Oven** *(Nightmare)* | **`6.0s`** | `1.75×` |
 
 ---
 

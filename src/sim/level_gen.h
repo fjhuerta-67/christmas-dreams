@@ -31,6 +31,11 @@ struct TargetSpawn {
     f32      max_joy      = 100.0f;
 };
 
+struct PickupSpawn {
+    PickupKind kind = PickupKind::PeppermintCandyJar;
+    Vec3       pos;
+};
+
 struct LevelData {
     LevelMode                mode           = LevelMode::OnFootFPS;
     u64                      seed           = 1225ULL;
@@ -43,6 +48,7 @@ struct LevelData {
     std::vector<PbrVertex>   vertices;
     std::vector<u32>         indices;
     std::vector<TargetSpawn> targets;
+    std::vector<PickupSpawn> pickups;
     Vec3                     map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                     has_map_piece  = false;
 };

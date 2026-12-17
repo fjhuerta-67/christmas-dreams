@@ -85,6 +85,23 @@ enum class WeaponSlot : u8 {
     WhippedCreamLauncher = 3,  // Key '4'
 };
 
+enum class PickupKind : u8 {
+    PeppermintCandyJar = 0,  // +25 CandyThrower ammo
+    PartyConfettiBox   = 1,  // +8  Party Popper confetti shells
+    WhippedCreamTank   = 2,  // +2  Whipped Cream BFG canisters
+    WarmMilkMug        = 3,  // +30% Crumb Energy
+    GoldenStarCookie   = 4,  // +1  Extra Life (1-UP!)
+    SuperHotCocoa      = 5,  // 10s Turbo Speed + 2x Joy Power
+    UltimateTreatJar   = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
+};
+
+void sculpt_pickup(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    PickupKind kind,
+    const Vec3& pos,
+    f32 spin_rad);
+
 void sculpt_character(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,

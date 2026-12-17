@@ -68,6 +68,7 @@ struct RendererVk {
     VkPipeline            sky_pipeline     = VK_NULL_HANDLE;
     VkPipeline            pbr_pipeline     = VK_NULL_HANDLE;
     VkPipeline            post_pipeline    = VK_NULL_HANDLE;
+    VkPipeline            ui_pipeline      = VK_NULL_HANDLE;
 
     VkCommandPool   cmd_pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd_bufs[kMaxFramesInFlight]{};
@@ -82,6 +83,7 @@ struct RendererVk {
 
     GpuBuffer dyn_vb[kMaxFramesInFlight]{};
     GpuBuffer dyn_ib[kMaxFramesInFlight]{};
+    GpuBuffer ui_vb[kMaxFramesInFlight]{};
     GpuBuffer ubo_buf[kMaxFramesInFlight]{};
 
     bool init(const PlatformWindow& win, const Config& cfg);
@@ -93,7 +95,8 @@ struct RendererVk {
         const Config& cfg,
         const SceneUniforms& uniforms,
         const std::vector<PbrVertex>& dyn_verts,
-        const std::vector<u32>& dyn_indices);
+        const std::vector<u32>& dyn_indices,
+        const std::vector<UiVertex>& ui_verts);
 
     const char* output_mode_label() const;
 

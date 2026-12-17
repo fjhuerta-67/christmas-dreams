@@ -4,6 +4,36 @@
 
 namespace cd {
 
+enum class DifficultyLevel : u8 {
+    CozyCocoa     = 0,  // Easy      (Treat Jar Invincibility = 20s, 0.65x nibbles)
+    FestiveBaker  = 1,  // Normal    (Treat Jar Invincibility = 15s, 1.00x nibbles)
+    BlizzardBlitz = 2,  // Hard      (Treat Jar Invincibility = 10s, 1.35x nibbles)
+    SantasOven    = 3,  // Nightmare (Treat Jar Invincibility =  6s, 1.75x nibbles)
+};
+
+enum class ControlDevice : u8 {
+    KeyboardMouse = 0,
+    Gamepad       = 1,
+    TouchScreen   = 2,
+};
+
+enum class ResolutionPreset : u8 {
+    P720          = 0,  // 1280 x 720
+    P1080         = 1,  // 1920 x 1080
+    QHD           = 2,  // 2560 x 1440
+    K2            = 3,  // 2048 x 1080
+    K4            = 4,  // 3840 x 2160
+    Ultrawide21x9 = 5,  // 5120 x 1440
+    Custom        = 6,  // User-typed W x H
+};
+
+enum class GraphicsQuality : u8 {
+    Low    = 0,  // Fast Gouraud + PBR Atlas (no RT rays/flares)
+    Medium = 1,  // + Analytic RT Soft Shadows + HDR Bloom
+    High   = 2,  // + RT Mirror Reflections + Anamorphic Flares + Jewel Halos (Default)
+    Ultra  = 3,  // Max Cinema VFX: Full RT + Dual-Ring Bloom + Boosted Flares & Diamond Sparkles
+};
+
 enum class DeathmatchMode : u8 {
     TimedJoyTag       = 0,  // Default (M2 locked)
     LastSeriousCookie = 1,  // Cheer-Squad mode
@@ -28,10 +58,14 @@ enum class HorizonAssist : u8 {
 };
 
 enum class SpatialAudioMode : u8 {
-    AutoAtmosOrHrtf    = 0,
-    OpenHrtfHeadphones = 1,
-    SurroundPcm        = 2,
-    Stereo             = 3,
+    Mono               = 0,
+    Stereo             = 1,
+    Spherical          = 2,  // 5.1/7.1 Surround / Dolby Atmos Spatial
+    HrtfHeadphones     = 3,  // Open-HRTF Binaural Headphones (Default)
+    // Legacy aliases preserved for existing tests & config compatibility
+    AutoAtmosOrHrtf    = Spherical,
+    OpenHrtfHeadphones = HrtfHeadphones,
+    SurroundPcm        = Spherical,
 };
 
 enum class BleepStyle : u8 {
@@ -45,7 +79,37 @@ enum class NetProfile : u8 {
     SlowNet20Hz = 2,
 };
 
+// Portable cross-platform KeyCode (Keyboard + Mouse — customizable in Config Menu!)
+enum class KeyCode : u8 {
+    None = 0,
+    A = 1, B, C, D, E, F, G, H, I, J, K, L, M,
+    N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+    Space, LShift, LCtrl, Tab,
+    Up, Down, Left, Right,
+    MouseLeft, MouseRight,
+    Count
+};
+
+struct KeyBindings {
+    KeyCode move_fwd     = KeyCode::W;
+    KeyCode move_back    = KeyCode::S;
+    KeyCode strafe_left  = KeyCode::A;
+    KeyCode strafe_right = KeyCode::D;
+    KeyCode jump_up      = KeyCode::Space;
+    KeyCode crouch_down  = KeyCode::LCtrl;
+    KeyCode roll_left    = KeyCode::Q;
+    KeyCode roll_right   = KeyCode::E;
+    KeyCode sprint_boost = KeyCode::LShift;
+    KeyCode horizon_lvl  = KeyCode::R;
+    KeyCode fire         = KeyCode::MouseLeft;
+    KeyCode toggle_mode  = KeyCode::Tab;
+};
+
 struct Config {
+    // 1. Difficulty Level (scales Treat Jar Invincibility duration & nibble intensity!)
+    DifficultyLevel difficulty = DifficultyLevel::FestiveBaker;
+
     // Deathmatch & Match
     DeathmatchMode dm_mode           = DeathmatchMode::TimedJoyTag;
     u32            dm_max_players    = 16;
@@ -53,36 +117,51 @@ struct Config {
     LevelMode      dm_arena_mode     = LevelMode::OnFootFPS;
     u64            dm_seed           = 0;  // 0 = random
 
-    // Graphics & HDR10
-    HdrMode hdr_mode          = HdrMode::Auto;
-    u32     hdr_peak_nits     = 1000;
-    RtTier  rt_tier           = RtTier::Auto;
-    bool    anamorphic_flares = true;
-    f32     fov_fps           = 100.0f;
-    f32     fov_6dof          = 105.0f;
-    u32     fps_cap           = 0;  // 0 = uncapped
-    u32     window_width      = 1280;
-    u32     window_height     = 720;
-
-    // Controls (strictly tuned per movement mode)
+    // 2. Controls (Keyboard/Mouse, Gamepad Controller, Touch Screen + Customizable Keybinds!)
+    ControlDevice control_device      = ControlDevice::KeyboardMouse;
+    bool          touch_hud_overlay   = false;
+    KeyBindings   binds{};
     f32           mouse_sens_fps      = 0.0022f;
     f32           mouse_sens_6dof     = 0.0026f;
     bool          invert_pitch_fps    = false;
     bool          invert_pitch_6dof   = false;
     HorizonAssist dof6_horizon_assist = HorizonAssist::Gentle;
 
-    // 3D Spherical Hi-Fi Audio
+    // 3a. Sound (Mono / Stereo / Spherical / HRTF Headphones)
     f32              vol_master   = 0.85f;
     f32              vol_music    = 0.70f;
     f32              vol_sfx      = 0.90f;
-    SpatialAudioMode spatial_mode = SpatialAudioMode::AutoAtmosOrHrtf;
+    SpatialAudioMode spatial_mode = SpatialAudioMode::HrtfHeadphones;
     BleepStyle       bleep_style  = BleepStyle::Classic1kHz;
+
+    // 3b & 3c. Video Resolution & Graphics Quality
+    ResolutionPreset res_preset        = ResolutionPreset::P720;
+    u32              window_width      = 1280;
+    u32              window_height     = 720;
+    GraphicsQuality  graphics_quality  = GraphicsQuality::High;
+    HdrMode          hdr_mode          = HdrMode::Auto;
+    u32              hdr_peak_nits     = 1000;
+    RtTier           rt_tier           = RtTier::Auto;
+    bool             anamorphic_flares = true;
+    f32              fov_fps           = 100.0f;
+    f32              fov_6dof          = 105.0f;
+    u32              fps_cap           = 0;  // 0 = uncapped
 
     // Slow-Network UDP
     NetProfile net_profile  = NetProfile::Auto;
     u32        net_max_kbps = 20;
     u16        udp_port     = 27125;  // Dec 25!
 };
+
+f32         treat_jar_invincibility_sec(DifficultyLevel d);
+f32         nibble_damage_scale(DifficultyLevel d);
+const char* difficulty_label(DifficultyLevel d);
+const char* control_device_label(ControlDevice d);
+const char* audio_mode_label(SpatialAudioMode m);
+const char* resolution_preset_label(ResolutionPreset p);
+void        resolution_preset_dims(ResolutionPreset p, u32& out_w, u32& out_h);
+const char* graphics_quality_label(GraphicsQuality q);
+const char* key_code_label(KeyCode k);
 
 bool load_config(const char* path, Config& out_cfg);
 bool save_config(const char* path, const Config& cfg);

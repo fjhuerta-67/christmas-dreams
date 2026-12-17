@@ -24,6 +24,14 @@ struct PbrVertex {
 };
 static_assert(sizeof(PbrVertex) == 48, "PbrVertex must be 48 bytes");
 
+// 32-byte 16-byte-aligned 2D UI vertex for zero-bloat Procedural Dashboard HUD & Config Menu!
+// pos_uv.xy = normalized screen space [0..1] (0,0 = top-left, 1,1 = bottom-right).
+struct UiVertex {
+    f32 x, y, u, v;
+    f32 r, g, b, a;
+};
+static_assert(sizeof(UiVertex) == 32, "UiVertex must be 32 bytes");
+
 constexpr u32 kMaxGpuLights = 48;
 constexpr u32 kMaxGpuSdfBoxes = 64;
 

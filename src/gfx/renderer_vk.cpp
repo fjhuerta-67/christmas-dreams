@@ -291,6 +291,9 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
         if (!create_buffer(1 * 1024 * 1024, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                            dyn_ib[i], true)) return fail("Failed creating dynamic IB.");
+        if (!create_buffer(2 * 1024 * 1024, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                           ui_vb[i], true)) return fail("Failed creating 2D UI VB.");
         if (!create_buffer(sizeof(SceneUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                            ubo_buf[i], true)) return fail("Failed creating SceneUniforms UBO.");
@@ -792,7 +795,7 @@ bool RendererVk::create_pipelines() {
 
     auto make_pipe = [&](const unsigned int* vs_w, std::size_t vs_b,
                          const unsigned int* fs_w, std::size_t fs_b,
-                         VkRenderPass rp, bool has_verts, bool depth_test, bool cull_back,
+                         VkRenderPass rp, int vert_mode, bool depth_test, bool cull_back, bool alpha_blend,
                          VkPipeline& out_pipe) -> bool {
         VkShaderModule vs = make_shader(vs_w, vs_b);
         VkShaderModule fs = make_shader(fs_w, fs_b);
@@ -813,19 +816,29 @@ bool RendererVk::create_pipelines() {
         stages[1].module = fs;
         stages[1].pName  = "main";
 
-        VkVertexInputBindingDescription bind{0, sizeof(PbrVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attrs[3] = {
+        VkVertexInputBindingDescription pbr_bind{0, sizeof(PbrVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription pbr_attrs[3] = {
             {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
             {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16},
             {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32},
         };
+        VkVertexInputBindingDescription ui_bind{0, sizeof(UiVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription ui_attrs[2] = {
+            {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
+            {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16},
+        };
         VkPipelineVertexInputStateCreateInfo vi{};
         vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        if (has_verts) {
+        if (vert_mode == 1) {
             vi.vertexBindingDescriptionCount   = 1;
-            vi.pVertexBindingDescriptions      = &bind;
+            vi.pVertexBindingDescriptions      = &pbr_bind;
             vi.vertexAttributeDescriptionCount = 3;
-            vi.pVertexAttributeDescriptions    = attrs;
+            vi.pVertexAttributeDescriptions    = pbr_attrs;
+        } else if (vert_mode == 2) {
+            vi.vertexBindingDescriptionCount   = 1;
+            vi.pVertexBindingDescriptions      = &ui_bind;
+            vi.vertexAttributeDescriptionCount = 2;
+            vi.pVertexAttributeDescriptions    = ui_attrs;
         }
 
         VkPipelineInputAssemblyStateCreateInfo ia{};
@@ -857,6 +870,15 @@ bool RendererVk::create_pipelines() {
         VkPipelineColorBlendAttachmentState cba{};
         cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                              VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        if (alpha_blend) {
+            cba.blendEnable         = VK_TRUE;
+            cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            cba.colorBlendOp        = VK_BLEND_OP_ADD;
+            cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            cba.alphaBlendOp        = VK_BLEND_OP_ADD;
+        }
         VkPipelineColorBlendStateCreateInfo cb{};
         cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
         cb.attachmentCount = 1;
@@ -889,9 +911,10 @@ bool RendererVk::create_pipelines() {
         return r == VK_SUCCESS;
     };
 
-    if (!make_pipe(kM1SkyVsSpv, sizeof(kM1SkyVsSpv), kM1SkyFsSpv, sizeof(kM1SkyFsSpv), hdr_render_pass, false, false, false, sky_pipeline)) return false;
-    if (!make_pipe(kM1PbrVsSpv, sizeof(kM1PbrVsSpv), kM1PbrFsSpv, sizeof(kM1PbrFsSpv), hdr_render_pass, true, true, true, pbr_pipeline)) return false;
-    if (!make_pipe(kM1PostVsSpv, sizeof(kM1PostVsSpv), kM1PostFsSpv, sizeof(kM1PostFsSpv), post_render_pass, false, false, false, post_pipeline)) return false;
+    if (!make_pipe(kM1SkyVsSpv, sizeof(kM1SkyVsSpv), kM1SkyFsSpv, sizeof(kM1SkyFsSpv), hdr_render_pass, 0, false, false, false, sky_pipeline)) return false;
+    if (!make_pipe(kM1PbrVsSpv, sizeof(kM1PbrVsSpv), kM1PbrFsSpv, sizeof(kM1PbrFsSpv), hdr_render_pass, 1, true, true, false, pbr_pipeline)) return false;
+    if (!make_pipe(kM1PostVsSpv, sizeof(kM1PostVsSpv), kM1PostFsSpv, sizeof(kM1PostFsSpv), post_render_pass, 0, false, false, false, post_pipeline)) return false;
+    if (!make_pipe(kM1UiVsSpv, sizeof(kM1UiVsSpv), kM1UiFsSpv, sizeof(kM1UiFsSpv), post_render_pass, 2, false, false, true, ui_pipeline)) return false;
     return true;
 }
 
@@ -916,7 +939,8 @@ bool RendererVk::draw_frame(
     const Config& cfg,
     const SceneUniforms& uniforms,
     const std::vector<PbrVertex>& dyn_verts,
-    const std::vector<u32>& dyn_indices) {
+    const std::vector<u32>& dyn_indices,
+    const std::vector<UiVertex>& ui_verts) {
     if (win.width == 0 || win.height == 0) return true;
 
     vk.WaitForFences(device, 1, &in_flight[frame_idx], VK_TRUE, UINT64_MAX);
@@ -935,12 +959,17 @@ bool RendererVk::draw_frame(
     std::memcpy(ubo_buf[frame_idx].map, &uniforms, sizeof(SceneUniforms));
 
     u32 dyn_icount = 0;
+    u32 ui_vcount  = 0;
     {
         VkDeviceSize vsz = min_val(static_cast<VkDeviceSize>(dyn_verts.size() * sizeof(PbrVertex)), dyn_vb[frame_idx].size);
         VkDeviceSize isz = min_val(static_cast<VkDeviceSize>(dyn_indices.size() * sizeof(u32)), dyn_ib[frame_idx].size);
         if (vsz > 0) std::memcpy(dyn_vb[frame_idx].map, dyn_verts.data(), static_cast<std::size_t>(vsz));
         if (isz > 0) std::memcpy(dyn_ib[frame_idx].map, dyn_indices.data(), static_cast<std::size_t>(isz));
         dyn_icount = static_cast<u32>(isz / sizeof(u32));
+
+        VkDeviceSize usz = min_val(static_cast<VkDeviceSize>(ui_verts.size() * sizeof(UiVertex)), ui_vb[frame_idx].size);
+        if (usz > 0) std::memcpy(ui_vb[frame_idx].map, ui_verts.data(), static_cast<std::size_t>(usz));
+        ui_vcount = static_cast<u32>(usz / sizeof(UiVertex));
     }
 
     VkCommandBuffer cmd = cmd_bufs[frame_idx];
@@ -1006,6 +1035,13 @@ bool RendererVk::draw_frame(
         vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipeline);
         vk.CmdDraw(cmd, 3, 1, 0, 0);
 
+        if (ui_vcount > 0) {
+            VkDeviceSize zero = 0;
+            vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipeline);
+            vk.CmdBindVertexBuffers(cmd, 0, 1, &ui_vb[frame_idx].buf, &zero);
+            vk.CmdDraw(cmd, ui_vcount, 1, 0, 0);
+        }
+
         vk.CmdEndRenderPass(cmd);
     }
 
@@ -1049,6 +1085,7 @@ void RendererVk::shutdown() {
         for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
             destroy_buffer(dyn_vb[i]);
             destroy_buffer(dyn_ib[i]);
+            destroy_buffer(ui_vb[i]);
             destroy_buffer(ubo_buf[i]);
             if (img_avail[i])   vk.DestroySemaphore(device, img_avail[i], nullptr);
             if (render_done[i]) vk.DestroySemaphore(device, render_done[i], nullptr);
@@ -1057,6 +1094,7 @@ void RendererVk::shutdown() {
         if (sky_pipeline)     vk.DestroyPipeline(device, sky_pipeline, nullptr);
         if (pbr_pipeline)     vk.DestroyPipeline(device, pbr_pipeline, nullptr);
         if (post_pipeline)    vk.DestroyPipeline(device, post_pipeline, nullptr);
+        if (ui_pipeline)      vk.DestroyPipeline(device, ui_pipeline, nullptr);
         if (pipeline_layout)  vk.DestroyPipelineLayout(device, pipeline_layout, nullptr);
         if (desc_pool)        vk.DestroyDescriptorPool(device, desc_pool, nullptr);
         if (desc_layout)      vk.DestroyDescriptorSetLayout(device, desc_layout, nullptr);

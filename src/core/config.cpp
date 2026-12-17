@@ -6,6 +6,105 @@
 
 namespace cd {
 
+f32 treat_jar_invincibility_sec(DifficultyLevel d) {
+    switch (d) {
+        case DifficultyLevel::CozyCocoa:     return 20.0f;
+        case DifficultyLevel::FestiveBaker:  return 15.0f;
+        case DifficultyLevel::BlizzardBlitz: return 10.0f;
+        case DifficultyLevel::SantasOven:    return 6.0f;
+    }
+    return 15.0f;
+}
+
+f32 nibble_damage_scale(DifficultyLevel d) {
+    switch (d) {
+        case DifficultyLevel::CozyCocoa:     return 0.65f;
+        case DifficultyLevel::FestiveBaker:  return 1.00f;
+        case DifficultyLevel::BlizzardBlitz: return 1.35f;
+        case DifficultyLevel::SantasOven:    return 1.75f;
+    }
+    return 1.00f;
+}
+
+const char* difficulty_label(DifficultyLevel d) {
+    switch (d) {
+        case DifficultyLevel::CozyCocoa:     return "COZY COCOA (EASY - 20S JAR)";
+        case DifficultyLevel::FestiveBaker:  return "FESTIVE BAKER (NORMAL - 15S JAR)";
+        case DifficultyLevel::BlizzardBlitz: return "BLIZZARD BLITZ (HARD - 10S JAR)";
+        case DifficultyLevel::SantasOven:    return "SANTAS OVEN (NIGHTMARE - 6S JAR)";
+    }
+    return "FESTIVE BAKER";
+}
+
+const char* control_device_label(ControlDevice d) {
+    switch (d) {
+        case ControlDevice::KeyboardMouse: return "KEYBOARD + MOUSE";
+        case ControlDevice::Gamepad:       return "CONTROLLER (GAMEPAD)";
+        case ControlDevice::TouchScreen:   return "TOUCH SCREEN";
+    }
+    return "KEYBOARD + MOUSE";
+}
+
+const char* audio_mode_label(SpatialAudioMode m) {
+    switch (m) {
+        case SpatialAudioMode::Mono:           return "MONO";
+        case SpatialAudioMode::Stereo:         return "STEREO";
+        case SpatialAudioMode::Spherical:      return "SPHERICAL (ATMOS / 3D)";
+        case SpatialAudioMode::HrtfHeadphones: return "HRTF (HEADPHONES)";
+    }
+    return "HRTF (HEADPHONES)";
+}
+
+const char* resolution_preset_label(ResolutionPreset p) {
+    switch (p) {
+        case ResolutionPreset::P720:          return "720P (1280X720)";
+        case ResolutionPreset::P1080:         return "1080P (1920X1080)";
+        case ResolutionPreset::QHD:           return "QHD (2560X1440)";
+        case ResolutionPreset::K2:            return "2K (2048X1080)";
+        case ResolutionPreset::K4:            return "4K (3840X2160)";
+        case ResolutionPreset::Ultrawide21x9: return "21:9 (5120X1440)";
+        case ResolutionPreset::Custom:        return "CUSTOM";
+    }
+    return "720P (1280X720)";
+}
+
+void resolution_preset_dims(ResolutionPreset p, u32& out_w, u32& out_h) {
+    switch (p) {
+        case ResolutionPreset::P720:          out_w = 1280; out_h = 720;  break;
+        case ResolutionPreset::P1080:         out_w = 1920; out_h = 1080; break;
+        case ResolutionPreset::QHD:           out_w = 2560; out_h = 1440; break;
+        case ResolutionPreset::K2:            out_w = 2048; out_h = 1080; break;
+        case ResolutionPreset::K4:            out_w = 3840; out_h = 2160; break;
+        case ResolutionPreset::Ultrawide21x9: out_w = 5120; out_h = 1440; break;
+        case ResolutionPreset::Custom:        break;  // Keep typed custom W x H
+    }
+}
+
+const char* graphics_quality_label(GraphicsQuality q) {
+    switch (q) {
+        case GraphicsQuality::Low:    return "LOW (MAX FPS)";
+        case GraphicsQuality::Medium: return "MEDIUM (RT SHADOWS)";
+        case GraphicsQuality::High:   return "HIGH (RT + FLARES)";
+        case GraphicsQuality::Ultra:  return "ULTRA (CINEMA VFX)";
+    }
+    return "HIGH (RT + FLARES)";
+}
+
+const char* key_code_label(KeyCode k) {
+    static const char* kNames[] = {
+        "NONE",
+        "A","B","C","D","E","F","G","H","I","J","K","L","M",
+        "N","O","P","Q","R","S","T","U","V","W","X","Y","Z",
+        "0","1","2","3","4","5","6","7","8","9",
+        "SPACE","SHIFT","CTRL","TAB",
+        "UP","DOWN","LEFT","RIGHT",
+        "LMB","RMB"
+    };
+    u32 idx = static_cast<u32>(k);
+    if (idx < static_cast<u32>(KeyCode::Count)) return kNames[idx];
+    return "NONE";
+}
+
 namespace {
 
 void trim_inplace(char* s) {
@@ -26,8 +125,51 @@ bool parse_bool(const char* v, bool def) {
     return def;
 }
 
+KeyCode parse_key(const char* v, KeyCode def) {
+    for (u32 i = 1; i < static_cast<u32>(KeyCode::Count); ++i) {
+        if (eq(v, key_code_label(static_cast<KeyCode>(i)))) return static_cast<KeyCode>(i);
+    }
+    return def;
+}
+
 void apply_kv(const char* key, const char* val, Config& c) {
-    if (eq(key, "dm_mode")) {
+    if (eq(key, "difficulty")) {
+        if (eq(val, "cozy_cocoa")) c.difficulty = DifficultyLevel::CozyCocoa;
+        else if (eq(val, "festive_baker")) c.difficulty = DifficultyLevel::FestiveBaker;
+        else if (eq(val, "blizzard_blitz")) c.difficulty = DifficultyLevel::BlizzardBlitz;
+        else if (eq(val, "santas_oven")) c.difficulty = DifficultyLevel::SantasOven;
+    } else if (eq(key, "control_device")) {
+        if (eq(val, "keyboard_mouse")) c.control_device = ControlDevice::KeyboardMouse;
+        else if (eq(val, "gamepad")) c.control_device = ControlDevice::Gamepad;
+        else if (eq(val, "touch")) c.control_device = ControlDevice::TouchScreen;
+    } else if (eq(key, "touch_hud_overlay")) {
+        c.touch_hud_overlay = parse_bool(val, c.touch_hud_overlay);
+    } else if (eq(key, "bind_fwd")) { c.binds.move_fwd = parse_key(val, c.binds.move_fwd);
+    } else if (eq(key, "bind_back")) { c.binds.move_back = parse_key(val, c.binds.move_back);
+    } else if (eq(key, "bind_left")) { c.binds.strafe_left = parse_key(val, c.binds.strafe_left);
+    } else if (eq(key, "bind_right")) { c.binds.strafe_right = parse_key(val, c.binds.strafe_right);
+    } else if (eq(key, "bind_jump")) { c.binds.jump_up = parse_key(val, c.binds.jump_up);
+    } else if (eq(key, "bind_crouch")) { c.binds.crouch_down = parse_key(val, c.binds.crouch_down);
+    } else if (eq(key, "bind_roll_l")) { c.binds.roll_left = parse_key(val, c.binds.roll_left);
+    } else if (eq(key, "bind_roll_r")) { c.binds.roll_right = parse_key(val, c.binds.roll_right);
+    } else if (eq(key, "bind_sprint")) { c.binds.sprint_boost = parse_key(val, c.binds.sprint_boost);
+    } else if (eq(key, "bind_horizon")) { c.binds.horizon_lvl = parse_key(val, c.binds.horizon_lvl);
+    } else if (eq(key, "bind_fire")) { c.binds.fire = parse_key(val, c.binds.fire);
+    } else if (eq(key, "bind_mode")) { c.binds.toggle_mode = parse_key(val, c.binds.toggle_mode);
+    } else if (eq(key, "res_preset")) {
+        if (eq(val, "720p")) c.res_preset = ResolutionPreset::P720;
+        else if (eq(val, "1080p")) c.res_preset = ResolutionPreset::P1080;
+        else if (eq(val, "qhd")) c.res_preset = ResolutionPreset::QHD;
+        else if (eq(val, "2k")) c.res_preset = ResolutionPreset::K2;
+        else if (eq(val, "4k")) c.res_preset = ResolutionPreset::K4;
+        else if (eq(val, "21x9")) c.res_preset = ResolutionPreset::Ultrawide21x9;
+        else if (eq(val, "custom")) c.res_preset = ResolutionPreset::Custom;
+    } else if (eq(key, "graphics_quality")) {
+        if (eq(val, "low")) c.graphics_quality = GraphicsQuality::Low;
+        else if (eq(val, "medium")) c.graphics_quality = GraphicsQuality::Medium;
+        else if (eq(val, "high")) c.graphics_quality = GraphicsQuality::High;
+        else if (eq(val, "ultra")) c.graphics_quality = GraphicsQuality::Ultra;
+    } else if (eq(key, "dm_mode")) {
         if (eq(val, "timed_joy_tag")) c.dm_mode = DeathmatchMode::TimedJoyTag;
         else if (eq(val, "last_serious_cookie")) c.dm_mode = DeathmatchMode::LastSeriousCookie;
     } else if (eq(key, "dm_max_players")) {
@@ -80,10 +222,10 @@ void apply_kv(const char* key, const char* val, Config& c) {
     } else if (eq(key, "vol_sfx")) {
         c.vol_sfx = clamp_val(static_cast<f32>(std::atof(val)), 0.0f, 1.0f);
     } else if (eq(key, "spatial_mode")) {
-        if (eq(val, "auto_atmos_or_hrtf")) c.spatial_mode = SpatialAudioMode::AutoAtmosOrHrtf;
-        else if (eq(val, "open_hrtf_headphones")) c.spatial_mode = SpatialAudioMode::OpenHrtfHeadphones;
-        else if (eq(val, "surround_pcm")) c.spatial_mode = SpatialAudioMode::SurroundPcm;
+        if (eq(val, "mono")) c.spatial_mode = SpatialAudioMode::Mono;
         else if (eq(val, "stereo")) c.spatial_mode = SpatialAudioMode::Stereo;
+        else if (eq(val, "spherical") || eq(val, "auto_atmos_or_hrtf") || eq(val, "surround_pcm")) c.spatial_mode = SpatialAudioMode::Spherical;
+        else if (eq(val, "hrtf") || eq(val, "open_hrtf_headphones")) c.spatial_mode = SpatialAudioMode::HrtfHeadphones;
     } else if (eq(key, "bleep_style")) {
         if (eq(val, "classic_1khz")) c.bleep_style = BleepStyle::Classic1kHz;
         else if (eq(val, "sleigh_bell")) c.bleep_style = BleepStyle::SleighBell;
@@ -98,6 +240,35 @@ void apply_kv(const char* key, const char* val, Config& c) {
     }
 }
 
+const char* diff_str(DifficultyLevel d) {
+    if (d == DifficultyLevel::CozyCocoa) return "cozy_cocoa";
+    if (d == DifficultyLevel::BlizzardBlitz) return "blizzard_blitz";
+    if (d == DifficultyLevel::SantasOven) return "santas_oven";
+    return "festive_baker";
+}
+const char* ctrl_str(ControlDevice d) {
+    if (d == ControlDevice::Gamepad) return "gamepad";
+    if (d == ControlDevice::TouchScreen) return "touch";
+    return "keyboard_mouse";
+}
+const char* res_str(ResolutionPreset p) {
+    switch (p) {
+        case ResolutionPreset::P720: return "720p";
+        case ResolutionPreset::P1080: return "1080p";
+        case ResolutionPreset::QHD: return "qhd";
+        case ResolutionPreset::K2: return "2k";
+        case ResolutionPreset::K4: return "4k";
+        case ResolutionPreset::Ultrawide21x9: return "21x9";
+        case ResolutionPreset::Custom: return "custom";
+    }
+    return "720p";
+}
+const char* qual_str(GraphicsQuality q) {
+    if (q == GraphicsQuality::Low) return "low";
+    if (q == GraphicsQuality::Medium) return "medium";
+    if (q == GraphicsQuality::Ultra) return "ultra";
+    return "high";
+}
 const char* dm_mode_str(DeathmatchMode m) {
     return m == DeathmatchMode::LastSeriousCookie ? "last_serious_cookie" : "timed_joy_tag";
 }
@@ -117,10 +288,10 @@ const char* horizon_str(HorizonAssist h) {
     return "gentle";
 }
 const char* spatial_str(SpatialAudioMode s) {
-    if (s == SpatialAudioMode::OpenHrtfHeadphones) return "open_hrtf_headphones";
-    if (s == SpatialAudioMode::SurroundPcm) return "surround_pcm";
+    if (s == SpatialAudioMode::Mono) return "mono";
     if (s == SpatialAudioMode::Stereo) return "stereo";
-    return "auto_atmos_or_hrtf";
+    if (s == SpatialAudioMode::Spherical) return "spherical";
+    return "hrtf";
 }
 const char* bleep_str(BleepStyle b) {
     return b == BleepStyle::SleighBell ? "sleigh_bell" : "classic_1khz";
@@ -146,7 +317,6 @@ bool parse_config_text(const char* text, Config& out_cfg) {
         if (*p == '\n') ++p;
         line[len] = '\0';
 
-        // Strip inline comments (# or ;)
         for (std::size_t i = 0; line[i]; ++i) {
             if (line[i] == '#' || line[i] == ';') {
                 line[i] = '\0';
@@ -192,6 +362,8 @@ bool save_config(const char* path, const Config& c) {
     if (!f) return false;
     std::fprintf(f,
         "# Christmas Dreams - Config Options\n"
+        "[game]\n"
+        "difficulty = %s\n\n"
         "[deathmatch]\n"
         "dm_mode = %s\n"
         "dm_max_players = %u\n"
@@ -199,16 +371,32 @@ bool save_config(const char* path, const Config& c) {
         "dm_arena_mode = %s\n"
         "dm_seed = %llu\n\n"
         "[graphics]\n"
+        "res_preset = %s\n"
+        "window_width = %u\n"
+        "window_height = %u\n"
+        "graphics_quality = %s\n"
         "hdr_mode = %s\n"
         "hdr_peak_nits = %u\n"
         "rt_tier = %s\n"
         "anamorphic_flares = %s\n"
         "fov_fps = %.1f\n"
         "fov_6dof = %.1f\n"
-        "fps_cap = %u\n"
-        "window_width = %u\n"
-        "window_height = %u\n\n"
+        "fps_cap = %u\n\n"
         "[controls]\n"
+        "control_device = %s\n"
+        "touch_hud_overlay = %s\n"
+        "bind_fwd = %s\n"
+        "bind_back = %s\n"
+        "bind_left = %s\n"
+        "bind_right = %s\n"
+        "bind_jump = %s\n"
+        "bind_crouch = %s\n"
+        "bind_roll_l = %s\n"
+        "bind_roll_r = %s\n"
+        "bind_sprint = %s\n"
+        "bind_horizon = %s\n"
+        "bind_fire = %s\n"
+        "bind_mode = %s\n"
         "mouse_sens_fps = %.6f\n"
         "mouse_sens_6dof = %.6f\n"
         "invert_pitch_fps = %s\n"
@@ -224,11 +412,16 @@ bool save_config(const char* path, const Config& c) {
         "net_profile = %s\n"
         "net_max_kbps = %u\n"
         "udp_port = %u\n",
+        diff_str(c.difficulty),
         dm_mode_str(c.dm_mode),
         c.dm_max_players,
         c.dm_time_limit_sec,
         c.dm_arena_mode == LevelMode::Flight6DoF ? "6dof" : "fps",
         static_cast<unsigned long long>(c.dm_seed),
+        res_str(c.res_preset),
+        c.window_width,
+        c.window_height,
+        qual_str(c.graphics_quality),
         hdr_mode_str(c.hdr_mode),
         c.hdr_peak_nits,
         rt_tier_str(c.rt_tier),
@@ -236,8 +429,20 @@ bool save_config(const char* path, const Config& c) {
         c.fov_fps,
         c.fov_6dof,
         c.fps_cap,
-        c.window_width,
-        c.window_height,
+        ctrl_str(c.control_device),
+        c.touch_hud_overlay ? "on" : "off",
+        key_code_label(c.binds.move_fwd),
+        key_code_label(c.binds.move_back),
+        key_code_label(c.binds.strafe_left),
+        key_code_label(c.binds.strafe_right),
+        key_code_label(c.binds.jump_up),
+        key_code_label(c.binds.crouch_down),
+        key_code_label(c.binds.roll_left),
+        key_code_label(c.binds.roll_right),
+        key_code_label(c.binds.sprint_boost),
+        key_code_label(c.binds.horizon_lvl),
+        key_code_label(c.binds.fire),
+        key_code_label(c.binds.toggle_mode),
         c.mouse_sens_fps,
         c.mouse_sens_6dof,
         c.invert_pitch_fps ? "on" : "off",

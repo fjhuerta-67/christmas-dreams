@@ -314,6 +314,7 @@ PbrVsOut pbr_vs(PbrVsIn v) {
 float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     bool is_6dof   = (u.flags_pad.x & 1u) != 0u;
     bool rt_on     = (u.flags_pad.x & (1u << 17u)) != 0u;
+    uint quality   = (u.flags_pad.x >> 19u) & 3u;  // 0=Low, 1=Medium, 2=High, 3=Ultra
     float3 cam_pos = u.cam_pos_time.xyz;
     float sim_time = u.cam_pos_time.w;
 
@@ -387,10 +388,11 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         albedo = alb_sp.rgb * lerp(float3(1.0, 1.0, 1.0), i.color, 0.22);
         sss_col = float3(0.30, 0.04, 0.06);
     } else if (mat == 3u) {
-        // Powder Snow: crisp wind ripples + view-sparkling diamond snow crystals!
+        // Powder Snow: crisp wind ripples + view-sparkling diamond snow crystals (boosted on Ultra!)
         sss_col = float3(0.16, 0.42, 0.68);
         float glint = pow(saturate(dot(reflect(-V, N), normalize(float3(0.2, 0.85, -0.4)))), 14.0);
-        sparkle = float3(0.92, 1.05, 1.30) * alb_sp.a * (0.35 + 4.8 * glint) * micro_fade;
+        float sp_boost = (quality >= 3u) ? 1.55 : (quality == 0u ? 0.45 : 1.0);
+        sparkle = float3(0.92, 1.05, 1.30) * alb_sp.a * (0.35 + 4.8 * glint) * micro_fade * sp_boost;
     } else if (mat == 4u) {
         // Igloo / Glacial Ice: frosty seams & Voronoi cracks stay bright crisp frost while ice interior glows cyan!
         albedo = lerp(alb_sp.rgb, alb_sp.rgb * i.color * 1.35, 0.55);
@@ -464,31 +466,34 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         }
     }
 
-    // 6. Subtle, Calmer 3D Volumetric Jewel Halos (checked only on top 8 key lights -> ultra-fast & never blinding!)
+    // 6. Subtle, Calmer 3D Volumetric Jewel Halos (scaled cleanly by Graphics Quality!)
     float3 ray_dir = normalize(P - cam_pos);
     float3 vol_halo = float3(0.0, 0.0, 0.0);
-    uint halo_count = min(total_lights, 8u);
-    for (uint li = 0u; li < halo_count; ++li) {
-        float lint = u.light_col_int[li].w;
-        if (lint > 16.0) {
-            float3 lpos = u.light_pos_rad[li].xyz;
-            float3 cam_to_l = lpos - cam_pos;
-            float proj_t = dot(cam_to_l, ray_dir);
-            if (proj_t > 1.0 && proj_t < dist) {
-                float3 closest = cam_pos + ray_dir * proj_t;
-                float perp2 = dot(closest - lpos, closest - lpos);
-                float halo_r = is_6dof ? 1.20 : 0.70;
-                float glow = exp(-perp2 / (halo_r * halo_r)) * (lint * (is_6dof ? 0.0055 : 0.0085));
-                vol_halo += u.light_col_int[li].rgb * glow;
+    if (quality >= 1u) {
+        uint halo_count = min(total_lights, (quality >= 3u) ? 12u : 8u);
+        float halo_scale = (quality >= 3u) ? 1.30 : (quality == 1u ? 0.65 : 1.0);
+        for (uint li = 0u; li < halo_count; ++li) {
+            float lint = u.light_col_int[li].w;
+            if (lint > 16.0) {
+                float3 lpos = u.light_pos_rad[li].xyz;
+                float3 cam_to_l = lpos - cam_pos;
+                float proj_t = dot(cam_to_l, ray_dir);
+                if (proj_t > 1.0 && proj_t < dist) {
+                    float3 closest = cam_pos + ray_dir * proj_t;
+                    float perp2 = dot(closest - lpos, closest - lpos);
+                    float halo_r = is_6dof ? 1.20 : 0.70;
+                    float glow = exp(-perp2 / (halo_r * halo_r)) * (lint * (is_6dof ? 0.0055 : 0.0085)) * halo_scale;
+                    vol_halo += u.light_col_int[li].rgb * glow;
+                }
             }
         }
+        vol_halo = min(vol_halo, float3(0.45, 0.45, 0.45) * halo_scale);
     }
-    vol_halo = min(vol_halo, float3(0.42, 0.42, 0.42));
 
-    // 7. 1-Pass Analytic Raytraced Mirror Reflections on Glossy Ice, Ornaments & Candy Canes!
+    // 7. 1-Pass Analytic Raytraced Mirror Reflections on Glossy Ice, Ornaments & Candy Canes (High & Ultra!)
     float3 R = reflect(-V, N);
     float3 env_refl = eval_sky(R, is_6dof, sim_time, true);
-    if (rt_on && (clearcoat > 0.65 || metallic > 0.55) && dist < 42.0) {
+    if (rt_on && quality >= 2u && (clearcoat > 0.65 || metallic > 0.55) && dist < 42.0) {
         env_refl = trace_reflection_fast(P + N * 0.08, R, is_6dof, sim_time);
     }
 
@@ -585,29 +590,34 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     uint output_mode = (u.flags_pad.x >> 1u) & 3u;
     float peak_nits  = float((u.flags_pad.x >> 3u) & 0x1FFFu) * 10.0;
     bool flares_on   = (u.flags_pad.x & (1u << 16u)) != 0u;
+    uint quality     = (u.flags_pad.x >> 19u) & 3u;
 
     float2 uv = i.uv;
     float3 hdr = hdr_scene.Sample(linear_samp, uv).rgb;
 
-    // 1. Streamlined 8-tap Dual-Ring HDR Bloom (clean jewel glow, 2x faster on M3 Retina!).
+    // 1. Quality-Scaled HDR Bloom (4-tap on Low, Dual-Ring 8-tap on Med/High, boosted Cinema Bloom on Ultra!)
     float3 bloom = float3(0.0, 0.0, 0.0);
     const float2 dirs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
     const float2 diag[4] = { float2(0.707, 0.707), float2(-0.707, 0.707), float2(0.707, -0.707), float2(-0.707, -0.707) };
     float thresh = is_6dof ? 1.85 : 1.45;
+    float bloom_mul = (quality >= 3u) ? 1.38 : 1.0;
     for (int k = 0; k < 4; ++k) {
-        bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + dirs[k] * float2(0.0055, 0.0095))).rgb, thresh) * 0.062;
-        bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + diag[k] * float2(0.0150, 0.0260))).rgb, thresh + 0.35) * 0.042;
+        bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + dirs[k] * float2(0.0055, 0.0095))).rgb, thresh) * (0.062 * bloom_mul);
+        if (quality >= 1u) {
+            bloom += extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + diag[k] * float2(0.0150, 0.0260))).rgb, thresh + 0.35) * (0.042 * bloom_mul);
+        }
     }
 
-    // 2. Tasteful 6-tap Anamorphic Cinema Lens Flares (crisp & balanced in 6DoF!).
+    // 2. Tasteful Anamorphic Cinema Lens Flares (High & Ultra!)
     float3 flare = float3(0.0, 0.0, 0.0);
-    if (flares_on) {
+    if (flares_on && quality >= 2u) {
         float3 streak_tint = is_6dof ? float3(0.48, 0.82, 1.15) : float3(1.12, 0.80, 0.40);
         float flare_thresh = is_6dof ? 3.4 : 2.6;
+        float flare_mul = (quality >= 3u) ? 1.45 : 1.0;
         for (int s = 1; s <= 3; ++s) {
             float fs = float(s);
             float dx = fs * 0.025;
-            float w  = exp(-fs * 0.58) * (is_6dof ? 0.032 : 0.042);
+            float w  = exp(-fs * 0.58) * (is_6dof ? 0.032 : 0.042) * flare_mul;
             float3 sl = extract_bright(hdr_scene.Sample(linear_samp, saturate(uv - float2(dx, 0.0))).rgb, flare_thresh);
             float3 sr = extract_bright(hdr_scene.Sample(linear_samp, saturate(uv + float2(dx, 0.0))).rgb, flare_thresh);
             flare += (sl + sr) * w * streak_tint;
@@ -635,4 +645,42 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         return float4(linear_to_srgb(saturate(agx_tonemap(final_hdr))) + dither, 1.0);
     }
     return float4(saturate(agx_tonemap(final_hdr)) + dither, 1.0);
+}
+
+// ==================== PASS 2B: PROCEDURAL 2D DASHBOARD HUD & CONFIG MENU ====================
+
+struct UiVsIn {
+    [[vk::location(0)]] float4 pos_uv : POSITION;
+    [[vk::location(1)]] float4 color  : COLOR0;
+};
+
+struct UiVsOut {
+    float4 clip_pos : SV_Position;
+    float4 color    : TEXCOORD0;
+};
+
+[shader("vertex")]
+UiVsOut ui_vs(UiVsIn v) {
+    bool vk_uv = (u.flags_pad.x & (1u << 18u)) != 0u;
+    float nx = v.pos_uv.x * 2.0 - 1.0;
+    float ny = vk_uv ? (v.pos_uv.y * 2.0 - 1.0) : (1.0 - v.pos_uv.y * 2.0);
+    UiVsOut o;
+    o.clip_pos = float4(nx, ny, 0.0, 1.0);
+    o.color    = v.color;
+    return o;
+}
+
+[shader("fragment")]
+float4 ui_fs(UiVsOut i) : SV_Target0 {
+    uint output_mode = (u.flags_pad.x >> 1u) & 3u;
+    float3 c = saturate(i.color.rgb);
+    if (output_mode == 1u) {
+        // HDR10 ST.2084 PQ swapchain: encode crisp UI at 260 nits reference white!
+        float3 lin = pow(max(c, 1e-6), 2.2);
+        return float4(linear_to_pq(rec709_to_rec2020(lin) * (260.0 / 10000.0)), i.color.a);
+    } else if (output_mode == 2u || output_mode == 0u) {
+        // Apple EDR Extended Linear or sRGB-hardware swapchain: decode sRGB UI color to linear!
+        return float4(pow(max(c, 1e-6), 2.2), i.color.a);
+    }
+    return float4(c, i.color.a);
 }

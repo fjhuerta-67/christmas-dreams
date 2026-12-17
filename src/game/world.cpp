@@ -1,6 +1,8 @@
 #include "game/world.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 namespace cd {
 
@@ -25,11 +27,33 @@ void GameWorld::load_level(LevelMode mode, u64 seed) {
         targets.push_back(e);
     }
 
+    pickups.clear();
+    pickups.reserve(level.pickups.size());
+    for (const auto& pk : level.pickups) {
+        PickupEntity p{};
+        p.kind     = pk.kind;
+        p.base_pos = pk.pos;
+        p.active   = true;
+        pickups.push_back(p);
+    }
+
     last_pulse          = {};
+    lives               = 3;
+    ammo_candy          = 60;
+    ammo_confetti       = 16;
+    ammo_cream          = 4;
     crumb_meter         = 100.0f;
+    invincible_timer    = 0.0f;
+    super_cocoa_timer   = 0.0f;
+    nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
     bleep_used_in_level = false;
+    face_happy_timer    = 0.0f;
+    face_hurt_timer     = 0.0f;
+    face_bleep_timer    = 0.0f;
+    pickup_banner_timer = 0.0f;
+    pickup_banner[0]    = '\0';
     map_piece_collected = false;
     sim_time            = 0.0f;
     fire_cooldown       = 0.0f;
@@ -63,22 +87,30 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     sim_time += kSimDt;
     ++tick_count;
-    fire_cooldown  = max_val(0.0f, fire_cooldown - kSimDt);
-    weapon_recoil  = max_val(0.0f, weapon_recoil - kSimDt * 6.0f);
-    last_pulse.ttl = max_val(0.0f, last_pulse.ttl - kSimDt);
+    fire_cooldown       = max_val(0.0f, fire_cooldown - kSimDt);
+    weapon_recoil       = max_val(0.0f, weapon_recoil - kSimDt * 6.0f);
+    last_pulse.ttl      = max_val(0.0f, last_pulse.ttl - kSimDt);
+    invincible_timer    = max_val(0.0f, invincible_timer - kSimDt);
+    super_cocoa_timer   = max_val(0.0f, super_cocoa_timer - kSimDt);
+    nibble_cooldown     = max_val(0.0f, nibble_cooldown - kSimDt);
+    face_happy_timer    = max_val(0.0f, face_happy_timer - kSimDt);
+    face_hurt_timer     = max_val(0.0f, face_hurt_timer - kSimDt);
+    face_bleep_timer    = max_val(0.0f, face_bleep_timer - kSimDt);
+    pickup_banner_timer = max_val(0.0f, pickup_banner_timer - kSimDt);
 
     if (in.select_weapon >= 0 && in.select_weapon <= 3) {
         active_weapon = static_cast<WeaponSlot>(in.select_weapon);
     }
 
+    bool cocoa_boost = (super_cocoa_timer > 0.0f);
     if (level.mode == LevelMode::OnFootFPS) {
         FpsInput fi{};
-        fi.move_right = in.move_right;
-        fi.move_fwd   = in.move_fwd;
+        fi.move_right = in.move_right * (cocoa_boost ? 1.25f : 1.0f);
+        fi.move_fwd   = in.move_fwd   * (cocoa_boost ? 1.25f : 1.0f);
         fi.look_dx    = in.look_dx;
         fi.look_dy    = cfg.invert_pitch_fps ? -in.look_dy : in.look_dy;
         fi.jump       = in.jump;
-        fi.sprint     = in.sprint_boost;
+        fi.sprint     = in.sprint_boost || cocoa_boost;
         fps.step(fi, level.colliders.data(), level.colliders.size(), kSimDt);
         curr_cam_pos = fps.eye_position();
         curr_cam_rot = fps.camera_rotation();
@@ -90,7 +122,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         di.roll_input    = in.roll_input;
         di.look_dx       = in.look_dx;
         di.look_dy       = cfg.invert_pitch_6dof ? -in.look_dy : in.look_dy;
-        di.boost         = in.sprint_boost;
+        di.boost         = in.sprint_boost || cocoa_boost;
         di.level_horizon = in.level_horizon;
         dof6.step(di, cfg.dof6_horizon_assist, level.colliders.data(), level.colliders.size(), kSimDt);
         curr_cam_pos = dof6.eye_position();
@@ -99,6 +131,67 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
                 map_piece_collected = true;
+                face_happy_timer    = 2.2f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
+                pickup_banner_timer = 3.2f;
+            }
+        }
+    }
+
+    Vec3 player_pos = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+
+    // Collect & respawn floating procedural Bonus Pickups!
+    const f32 collect_r = (level.mode == LevelMode::OnFootFPS) ? 1.75f : 3.2f;
+    for (auto& pk : pickups) {
+        if (!pk.active) {
+            if (pk.respawn_timer > 0.0f) {
+                pk.respawn_timer -= kSimDt;
+                if (pk.respawn_timer <= 0.0f) pk.active = true;
+            }
+            continue;
+        }
+        if (length(player_pos - pk.base_pos) <= collect_r) {
+            pk.active = false;
+            face_happy_timer    = 1.2f;
+            pickup_banner_timer = 2.6f;
+            switch (pk.kind) {
+                case PickupKind::PeppermintCandyJar:
+                    ammo_candy = min_val(120, ammo_candy + 25);
+                    pk.respawn_timer = 15.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+25 PEPPERMINT CANDY AMMO!");
+                    break;
+                case PickupKind::PartyConfettiBox:
+                    ammo_confetti = min_val(40, ammo_confetti + 8);
+                    pk.respawn_timer = 20.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+8 PARTY CONFETTI SHELLS!");
+                    break;
+                case PickupKind::WhippedCreamTank:
+                    ammo_cream = min_val(12, ammo_cream + 2);
+                    pk.respawn_timer = 35.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+2 WHIPPED CREAM BFG TANKS!");
+                    break;
+                case PickupKind::WarmMilkMug:
+                    crumb_meter = min_val(100.0f, crumb_meter + 30.0f);
+                    pk.respawn_timer = 20.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "WARM MILK +30 CRUMB ENERGY!");
+                    break;
+                case PickupKind::GoldenStarCookie:
+                    lives = min_val(9, lives + 1);
+                    pk.respawn_timer = 0.0f;  // 1-UP stays collected in campaign
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "GOLDEN STAR COOKIE! +1 EXTRA LIFE!");
+                    break;
+                case PickupKind::SuperHotCocoa:
+                    super_cocoa_timer = 10.0f;
+                    pk.respawn_timer = 45.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "SUPER HOT COCOA! 10S TURBO + 2X JOY!");
+                    break;
+                case PickupKind::UltimateTreatJar: {
+                    f32 dur = treat_jar_invincibility_sec(cfg.difficulty);
+                    invincible_timer = max_val(invincible_timer, dur);
+                    pk.respawn_timer = 60.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "TREAT JAR! INVINCIBLE FOR %.0FS!", dur);
+                    break;
+                }
             }
         }
     }
@@ -111,21 +204,53 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         } else {
             f32 phase = sim_time * t.patrol_speed + static_cast<f32>(i) * 1.1f;
             t.pos = t.base_pos + t.patrol_axis * (std::sin(phase) * t.patrol_amp);
+            // Friendly nibble collision check (blocked completely by Treat Jar Invincibility!)
+            if (length(player_pos - t.pos) < (t.radius + 0.85f) && nibble_cooldown <= 0.0f) {
+                nibble_cooldown = 0.85f;
+                if (invincible_timer > 0.0f) {
+                    // Sugar-Shield aura tickles hungry foes into laughing allies on contact!
+                    t.joy = min_val(t.max_joy, t.joy + 25.0f);
+                    if (t.joy >= t.max_joy) {
+                        t.is_ally = true;
+                        t.base_pos = t.pos;
+                        face_happy_timer = 1.4f;
+                    }
+                } else {
+                    bool bleeped = record_nibble(static_cast<i32>(i), 14.0f * nibble_damage_scale(cfg.difficulty));
+                    face_hurt_timer = 0.65f;
+                    if (bleeped) {
+                        face_bleep_timer = 1.6f;
+                        std::snprintf(pickup_banner, sizeof(pickup_banner), "F-(BLEEEP!)");
+                        pickup_banner_timer = 1.8f;
+                    }
+                    if (crumb_meter <= 0.0f) {
+                        if (lives > 1) --lives;
+                        crumb_meter = 100.0f;
+                        fps.reset(level.spawn_pos, 0.0f);
+                        dof6.reset(level.spawn_pos, level.spawn_rot);
+                    }
+                }
+            }
         }
     }
 
-    // Fire active Friendship Arsenal weapon!
+    // Fire active Friendship Arsenal weapon (with real ammo & auto-fallback to infinite Christmas Flute!)
     if (in.fire_pulse && fire_cooldown <= 0.0f) {
+        if (active_weapon == WeaponSlot::CandyThrower && ammo_candy <= 0) active_weapon = WeaponSlot::ChristmasFlute;
+        if (active_weapon == WeaponSlot::PartyPopper && ammo_confetti <= 0) active_weapon = WeaponSlot::ChristmasFlute;
+        if (active_weapon == WeaponSlot::WhippedCreamLauncher && ammo_cream <= 0) active_weapon = WeaponSlot::ChristmasFlute;
+
         f32 cd_sec = 0.16f;
         f32 joy_dmg = 40.0f;
         f32 splash_r = 0.0f;
         f32 fx_ttl = 0.24f;
         switch (active_weapon) {
             case WeaponSlot::ChristmasFlute:       cd_sec = 0.12f; joy_dmg = 24.0f; splash_r = 2.0f; fx_ttl = 0.20f; break;
-            case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg = 38.0f; splash_r = 0.0f; fx_ttl = 0.22f; break;
-            case WeaponSlot::PartyPopper:          cd_sec = 0.42f; joy_dmg = 65.0f; splash_r = 5.5f; fx_ttl = 0.34f; break;
-            case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.55f; joy_dmg = 150.0f; splash_r = 8.5f; fx_ttl = 0.42f; break;
+            case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg = 38.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy; break;
+            case WeaponSlot::PartyPopper:          cd_sec = 0.42f; joy_dmg = 65.0f; splash_r = 5.5f; fx_ttl = 0.34f; --ammo_confetti; break;
+            case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.55f; joy_dmg = 150.0f; splash_r = 8.5f; fx_ttl = 0.42f; --ammo_cream; break;
         }
+        if (cocoa_boost) joy_dmg *= 2.0f;
         fire_cooldown = cd_sec;
 
         Vec3 origin = curr_cam_pos;
@@ -152,8 +277,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (target.is_ally) return;
             target.joy = min_val(target.max_joy, target.joy + amt);
             if (target.joy >= target.max_joy) {
-                target.is_ally  = true;
-                target.base_pos = target.pos;
+                target.is_ally   = true;
+                target.base_pos  = target.pos;
+                face_happy_timer = 1.4f;
             }
         };
 
@@ -185,6 +311,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 }
 
 bool GameWorld::record_nibble(i32 attacker_id, f32 crumb_loss) {
+    if (invincible_timer > 0.0f) return false;  // Ultimate Christmas Treat Jar Sugar-Shield!
     crumb_meter = max_val(0.0f, crumb_meter - crumb_loss);
 
     bool double_nibble = (attacker_id == last_nibble_source) && ((sim_time - last_nibble_time) <= 2.0f);
@@ -210,6 +337,14 @@ u32 GameWorld::allies_count() const {
     return n;
 }
 
+u16 GameWorld::pickup_active_bitmask() const {
+    u16 mask = 0;
+    for (std::size_t i = 0; i < pickups.size() && i < 16; ++i) {
+        if (pickups[i].active) mask |= static_cast<u16>(1u << i);
+    }
+    return mask;
+}
+
 f32 GameWorld::current_speed() const {
     return level.mode == LevelMode::OnFootFPS ? length(fps.vel) : length(dof6.vel);
 }
@@ -230,6 +365,15 @@ void GameWorld::build_dynamic_mesh(
         f32 anim = t.is_ally ? t.laugh_phase : (sim_time * 3.2f + static_cast<f32>(i));
         f32 joy_ratio = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
         sculpt_character(verts, indices, t.kind, t.pos, yaw, anim, joy_ratio, t.is_ally);
+    }
+
+    // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa & Treat Jar!).
+    for (std::size_t i = 0; i < pickups.size(); ++i) {
+        const auto& pk = pickups[i];
+        if (!pk.active) continue;
+        f32 bob  = std::sin(sim_time * 3.0f + static_cast<f32>(i) * 0.9f) * 0.22f;
+        f32 spin = sim_time * 2.1f + static_cast<f32>(i) * 0.7f;
+        sculpt_pickup(verts, indices, pk.kind, pk.base_pos + Vec3{0.0f, bob, 0.0f}, spin);
     }
 
     // 2. Signature High-Contrast Weapon FX (distinct per Friendship Arsenal slot!).
@@ -314,13 +458,17 @@ void GameWorld::fill_scene_uniforms(
     u.cam_pos_time  = Vec4(cam_pos, sim_time);
 
     u32 peak10 = clamp_val(cfg.hdr_peak_nits / 10u, 20u, 400u);
+    u32 qual   = static_cast<u32>(cfg.graphics_quality) & 3u;
+    bool rt_enable     = (qual >= 1u);
+    bool flares_enable = cfg.anamorphic_flares && (qual >= 2u);
     u.flags_pad[0] =
         (level.mode == LevelMode::Flight6DoF ? 1u : 0u) |
         ((output_mode & 3u) << 1u) |
         ((peak10 & 0x1FFFu) << 3u) |
-        (cfg.anamorphic_flares ? (1u << 16u) : 0u) |
-        (1u << 17u) |
-        (flip_y_for_vk ? (1u << 18u) : 0u);
+        (flares_enable ? (1u << 16u) : 0u) |
+        (rt_enable ? (1u << 17u) : 0u) |
+        (flip_y_for_vk ? (1u << 18u) : 0u) |
+        (qual << 19u);
 
     u32 lc = 0;
     for (const auto& l : level.lights) {

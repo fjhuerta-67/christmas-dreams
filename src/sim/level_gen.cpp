@@ -374,6 +374,20 @@ void generate_fps_outpost(Rng& rng, u64 seed, LevelData& out) {
         t.max_joy      = (ck == CastKind::PolarBear) ? 140.0f : 60.0f;
         out.targets.push_back(t);
     }
+
+    // 12 Floating Procedural Bonus Pickups (including the Legendary Ultimate Christmas Treat Jar!)
+    out.pickups.push_back({PickupKind::UltimateTreatJar,   {  0.0f, 3.25f,  4.8f}});  // Crown of Pavilion Stairs!
+    out.pickups.push_back({PickupKind::GoldenStarCookie,   {  0.0f, 3.25f, -4.8f}});  // Hidden behind Centerpiece Tree (1-UP!)
+    out.pickups.push_back({PickupKind::SuperHotCocoa,      {  0.0f, 1.10f,-16.5f}});  // In front of North Igloo
+    out.pickups.push_back({PickupKind::WhippedCreamTank,   {-14.0f, 1.10f,  0.0f}});  // West Plaza
+    out.pickups.push_back({PickupKind::WhippedCreamTank,   { 14.0f, 1.10f,  0.0f}});  // East Plaza
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   { -7.2f, 1.10f, 18.0f}});  // Left of Welcome Arch
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  7.2f, 1.10f, 18.0f}});  // Right of Welcome Arch
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {-13.5f, 1.10f, 14.5f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, { 13.5f, 1.10f, 14.5f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {-13.5f, 1.10f,-14.5f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        { 13.5f, 1.10f,-14.5f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        {  0.0f, 1.10f, 19.2f}});  // Quick welcome snack!
 }
 
 void generate_6dof_canyon(Rng& rng, u64 seed, LevelData& out) {
@@ -512,6 +526,18 @@ void generate_6dof_canyon(Rng& rng, u64 seed, LevelData& out) {
         t.max_joy      = 55.0f;
         out.targets.push_back(t);
     }
+
+    // 10 Floating Aerial Bonus Pickups along the moonlit flight arches!
+    out.pickups.push_back({PickupKind::UltimateTreatJar,   {arches[2].cx, arches[2].cy + 2.2f, arches[2].z}});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,      {arches[0].cx, arches[0].cy, arches[0].z}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   {arches[1].cx, arches[1].cy, arches[1].z}});
+    out.pickups.push_back({PickupKind::WhippedCreamTank,   {arches[3].cx, arches[3].cy, arches[3].z}});
+    out.pickups.push_back({PickupKind::GoldenStarCookie,   {arches[4].cx, arches[4].cy + 4.5f, arches[4].z}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {-16.0f,  4.0f, 26.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, { 16.0f, -4.0f,  8.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        {-18.0f,  6.0f,-10.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        { 18.0f, -2.0f,-26.0f}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  0.0f,  8.0f,-36.0f}});
 }
 
 }  // namespace

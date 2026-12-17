@@ -10,9 +10,9 @@
 
 namespace {
 
-cd::PlatformWindow*     g_win   = nullptr;
-cd::PlatformInputState* g_input = nullptr;
-bool                    g_cursor_hidden = false;
+cd::PlatformWindow*       g_win   = nullptr;
+cd::PlatformInputState*   g_input = nullptr;
+bool                      g_cursor_hidden = false;
 mach_timebase_info_data_t g_tb{};
 uint64_t                  g_t0 = 0;
 
@@ -34,34 +34,81 @@ void mac_set_mouse_lock(bool lock) {
     }
 }
 
+cd::KeyCode mac_vk_to_keycode(unsigned short code) {
+    using cd::KeyCode;
+    switch (code) {
+        case 0x00: return KeyCode::A; case 0x0B: return KeyCode::B; case 0x08: return KeyCode::C;
+        case 0x02: return KeyCode::D; case 0x0E: return KeyCode::E; case 0x03: return KeyCode::F;
+        case 0x05: return KeyCode::G; case 0x04: return KeyCode::H; case 0x22: return KeyCode::I;
+        case 0x26: return KeyCode::J; case 0x28: return KeyCode::K; case 0x25: return KeyCode::L;
+        case 0x2E: return KeyCode::M; case 0x2D: return KeyCode::N; case 0x1F: return KeyCode::O;
+        case 0x23: return KeyCode::P; case 0x0C: return KeyCode::Q; case 0x0F: return KeyCode::R;
+        case 0x01: return KeyCode::S; case 0x11: return KeyCode::T; case 0x20: return KeyCode::U;
+        case 0x09: return KeyCode::V; case 0x0D: return KeyCode::W; case 0x07: return KeyCode::X;
+        case 0x10: return KeyCode::Y; case 0x06: return KeyCode::Z;
+        case 0x1D: return KeyCode::Num0; case 0x12: return KeyCode::Num1; case 0x13: return KeyCode::Num2;
+        case 0x14: return KeyCode::Num3; case 0x15: return KeyCode::Num4; case 0x17: return KeyCode::Num5;
+        case 0x16: return KeyCode::Num6; case 0x1A: return KeyCode::Num7; case 0x1C: return KeyCode::Num8;
+        case 0x19: return KeyCode::Num9;
+        case 0x31: return KeyCode::Space;
+        case 0x30: return KeyCode::Tab;
+        case 0x7E: return KeyCode::Up;
+        case 0x7D: return KeyCode::Down;
+        case 0x7B: return KeyCode::Left;
+        case 0x7C: return KeyCode::Right;
+        default:   return KeyCode::None;
+    }
+}
+
+void mac_sync_aliases() {
+    if (!g_input) return;
+    using cd::KeyCode;
+    g_input->key_w     = g_input->is_bound_down(KeyCode::W);
+    g_input->key_a     = g_input->is_bound_down(KeyCode::A);
+    g_input->key_s     = g_input->is_bound_down(KeyCode::S);
+    g_input->key_d     = g_input->is_bound_down(KeyCode::D);
+    g_input->key_q     = g_input->is_bound_down(KeyCode::Q);
+    g_input->key_e     = g_input->is_bound_down(KeyCode::E);
+    g_input->key_r     = g_input->is_bound_down(KeyCode::R);
+    g_input->key_space = g_input->is_bound_down(KeyCode::Space);
+    g_input->key_shift = g_input->is_bound_down(KeyCode::LShift);
+    g_input->key_ctrl  = g_input->is_bound_down(KeyCode::LCtrl);
+}
+
 void mac_set_key(unsigned short code, bool down, bool is_repeat) {
     if (!g_input) return;
+    cd::KeyCode kc = mac_vk_to_keycode(code);
+    if (kc != cd::KeyCode::None) {
+        g_input->key_down[static_cast<cd::u32>(kc)] = down;
+        if (down && !is_repeat) g_input->menu_ev.any_key = kc;
+    }
+    mac_sync_aliases();
+
+    if (!down || is_repeat) return;
+
+    // Digit typing for Custom Resolution input in Config Menu!
+    if (kc >= cd::KeyCode::Num0 && kc <= cd::KeyCode::Num9) {
+        g_input->menu_ev.typed_digit = static_cast<char>('0' + (static_cast<int>(kc) - static_cast<int>(cd::KeyCode::Num0)));
+    }
+
     switch (code) {
-        case 0x0D: g_input->key_w     = down; break;  // W
-        case 0x00: g_input->key_a     = down; break;  // A
-        case 0x01: g_input->key_s     = down; break;  // S
-        case 0x02: g_input->key_d     = down; break;  // D
-        case 0x0C: g_input->key_q     = down; break;  // Q
-        case 0x0E: g_input->key_e     = down; break;  // E
-        case 0x0F: g_input->key_r     = down; break;  // R
-        case 0x31: g_input->key_space = down; break;  // Space
-        case 0x12: if (down && !is_repeat) g_input->req_weapon      = 0; break;  // 1: Flute
-        case 0x13: if (down && !is_repeat) g_input->req_weapon      = 1; break;  // 2: CandyThrower
-        case 0x14: if (down && !is_repeat) g_input->req_weapon      = 2; break;  // 3: Party Popper
-        case 0x15: if (down && !is_repeat) g_input->req_weapon      = 3; break;  // 4: Whipped Cream BFG
-        case 0x30: if (down && !is_repeat) g_input->req_toggle_mode = true; break;  // Tab: FPS <-> 6DoF
-        case 0x7A: if (down && !is_repeat) g_input->req_mode_fps    = true; break;  // F1: FPS
-        case 0x78: if (down && !is_repeat) g_input->req_mode_6dof   = true; break;  // F2: 6DoF
-        case 0x2D: if (down && !is_repeat) g_input->req_new_seed    = true; break;  // N: New Seed
-        case 0x35:  // Escape
-            if (down && !is_repeat) {
-                if (g_input->mouse_locked) {
-                    mac_set_mouse_lock(false);
-                } else {
-                    g_input->req_quit = true;
-                }
-            }
-            break;
+        case 0x12: g_input->req_weapon      = 0; break;  // 1: Flute
+        case 0x13: g_input->req_weapon      = 1; break;  // 2: CandyThrower
+        case 0x14: g_input->req_weapon      = 2; break;  // 3: Party Popper
+        case 0x15: g_input->req_weapon      = 3; break;  // 4: Whipped Cream BFG
+        case 0x30: g_input->req_toggle_mode = true; break;  // Tab
+        case 0x7A: g_input->req_mode_fps    = true; break;  // F1
+        case 0x78: g_input->req_mode_6dof   = true; break;  // F2
+        case 0x2D: g_input->req_new_seed    = true; break;  // N
+        case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
+        case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
+        case 0x7E: g_input->menu_ev.nav_up      = true; break;  // Up
+        case 0x7D: g_input->menu_ev.nav_down    = true; break;  // Down
+        case 0x7B: g_input->menu_ev.nav_left    = true; break;  // Left
+        case 0x7C: g_input->menu_ev.nav_right   = true; break;  // Right
+        case 0x24: g_input->menu_ev.nav_enter   = true; break;  // Return
+        case 0x4C: g_input->menu_ev.nav_enter   = true; break;  // Numpad Enter
+        case 0x33: g_input->menu_ev.backspace   = true; break;  // Delete / Backspace
         default: break;
     }
 }
@@ -86,24 +133,53 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
 - (void)flagsChanged:(NSEvent*)event {
     if (!g_input) return;
     NSEventModifierFlags f = event.modifierFlags;
-    g_input->key_shift = (f & NSEventModifierFlagShift) != 0;
-    g_input->key_ctrl  = (f & NSEventModifierFlagControl) != 0;
+    bool sh = (f & NSEventModifierFlagShift) != 0;
+    bool ct = (f & NSEventModifierFlagControl) != 0;
+    if (sh && !g_input->key_down[static_cast<cd::u32>(cd::KeyCode::LShift)]) g_input->menu_ev.any_key = cd::KeyCode::LShift;
+    if (ct && !g_input->key_down[static_cast<cd::u32>(cd::KeyCode::LCtrl)])  g_input->menu_ev.any_key = cd::KeyCode::LCtrl;
+    g_input->key_down[static_cast<cd::u32>(cd::KeyCode::LShift)] = sh;
+    g_input->key_down[static_cast<cd::u32>(cd::KeyCode::LCtrl)]  = ct;
+    mac_sync_aliases();
+}
+- (void)updateCursor01:(NSEvent*)event {
+    if (!g_input) return;
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    NSRect b = self.bounds;
+    if (b.size.width > 1 && b.size.height > 1) {
+        g_input->menu_ev.mouse_x_01 = static_cast<cd::f32>(p.x / b.size.width);
+        g_input->menu_ev.mouse_y_01 = static_cast<cd::f32>(1.0 - (p.y / b.size.height));
+    }
 }
 - (void)mouseDown:(NSEvent*)event {
-    (void)event;
     if (!g_input) return;
-    if (!g_input->mouse_locked) {
-        mac_set_mouse_lock(true);
-    } else {
+    [self updateCursor01:event];
+    g_input->key_down[static_cast<cd::u32>(cd::KeyCode::MouseLeft)] = true;
+    g_input->menu_ev.any_key = cd::KeyCode::MouseLeft;
+    g_input->menu_ev.mouse_click = true;
+    if (g_input->mouse_locked) {
         g_input->mouse_left = true;
     }
 }
 - (void)mouseUp:(NSEvent*)event {
     (void)event;
-    if (g_input) g_input->mouse_left = false;
+    if (!g_input) return;
+    g_input->key_down[static_cast<cd::u32>(cd::KeyCode::MouseLeft)] = false;
+    g_input->mouse_left = false;
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    (void)event;
+    if (!g_input) return;
+    g_input->key_down[static_cast<cd::u32>(cd::KeyCode::MouseRight)] = true;
+    g_input->menu_ev.any_key = cd::KeyCode::MouseRight;
+}
+- (void)rightMouseUp:(NSEvent*)event {
+    (void)event;
+    if (g_input) g_input->key_down[static_cast<cd::u32>(cd::KeyCode::MouseRight)] = false;
 }
 - (void)mouseMoved:(NSEvent*)event {
-    if (g_input && g_input->mouse_locked) {
+    if (!g_input) return;
+    [self updateCursor01:event];
+    if (g_input->mouse_locked) {
         g_input->raw_mouse_dx += static_cast<cd::f32>(event.deltaX);
         g_input->raw_mouse_dy += static_cast<cd::f32>(event.deltaY);
     }
@@ -145,8 +221,8 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
 @end
 
 namespace {
-NSWindow*         g_nswin  = nil;
-CDWindowDelegate* g_wdel   = nil;
+NSWindow*         g_nswin = nil;
+CDWindowDelegate* g_wdel  = nil;
 }  // namespace
 
 namespace cd {
@@ -158,7 +234,6 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 
-    // Minimal menu bar so Cmd+Q works cleanly on macOS.
     NSMenu* menubar  = [[NSMenu alloc] init];
     NSMenuItem* item = [[NSMenuItem alloc] init];
     [menubar addItem:item];
@@ -170,7 +245,18 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
     [NSApp setMainMenu:menubar];
     [NSApp finishLaunching];
 
-    NSRect rect = NSMakeRect(0, 0, width, height);
+    // Clamp initial Cocoa point window sensibly to screen visible frame while honoring high-res backing!
+    NSScreen* scr = [NSScreen mainScreen];
+    CGFloat scale = scr ? scr.backingScaleFactor : 1.0;
+    CGFloat pt_w = static_cast<CGFloat>(width) / (width > 1920 ? scale : 1.0);
+    CGFloat pt_h = static_cast<CGFloat>(height) / (height > 1080 ? scale : 1.0);
+    if (scr) {
+        NSRect vf = scr.visibleFrame;
+        if (pt_w > vf.size.width * 0.94)  pt_w = vf.size.width * 0.94;
+        if (pt_h > vf.size.height * 0.92) pt_h = vf.size.height * 0.92;
+    }
+
+    NSRect rect = NSMakeRect(0, 0, pt_w, pt_h);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                               NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
     g_nswin = [[NSWindow alloc] initWithContentRect:rect
@@ -220,6 +306,28 @@ void platform_destroy_window(PlatformWindow& win) {
     g_input             = nullptr;
 }
 
+void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, bool lock) {
+    (void)win;
+    g_input = &input;
+    mac_set_mouse_lock(lock);
+}
+
+void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
+    if (!g_nswin) return;
+    NSScreen* scr = g_nswin.screen ? g_nswin.screen : [NSScreen mainScreen];
+    CGFloat scale = scr ? scr.backingScaleFactor : 1.0;
+    CGFloat pt_w = static_cast<CGFloat>(width) / scale;
+    CGFloat pt_h = static_cast<CGFloat>(height) / scale;
+    if (scr) {
+        NSRect vf = scr.visibleFrame;
+        if (pt_w > vf.size.width * 0.96)  pt_w = vf.size.width * 0.96;
+        if (pt_h > vf.size.height * 0.94) pt_h = vf.size.height * 0.94;
+    }
+    [g_nswin setContentSize:NSMakeSize(pt_w, pt_h)];
+    [g_nswin center];
+    win.resized = true;
+}
+
 void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_win   = &win;
     g_input = &input;
@@ -232,6 +340,12 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_mode_6dof   = false;
     input.req_new_seed    = false;
     input.req_quit        = false;
+
+    f32 keep_mx = input.menu_ev.mouse_x_01;
+    f32 keep_my = input.menu_ev.mouse_y_01;
+    input.menu_ev = MenuEvents{};
+    input.menu_ev.mouse_x_01 = keep_mx;
+    input.menu_ev.mouse_y_01 = keep_my;
 
     @autoreleasepool {
         NSEvent* event = nil;
