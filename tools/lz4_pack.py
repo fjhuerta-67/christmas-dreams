@@ -48,7 +48,7 @@ def decompress_lz4_block(src: bytes, dst_len: int) -> bytes:
     return bytes(out)
 
 
-def compress_lz4_block(data: bytes, max_chain: int = 96) -> bytes:
+def compress_lz4_block(data: bytes, max_chain: int = 256) -> bytes:
     """High-compression hash-chain LZ4 block encoder with lazy matching & 64 KB sliding window."""
     n = len(data)
     if n == 0:

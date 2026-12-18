@@ -929,10 +929,18 @@ bool RendererVk::create_pipelines() {
         return r == VK_SUCCESS;
     };
 
-    // Demoscene Turbo #6: Unpack cross-shader LZ4-HC SPIR-V blob (<0.3 ms at startup, saves ~100+ KB on .exe!).
-    std::vector<u32> spv_words((kM1SpvRawSize + 3u) / 4u, 0u);
-    if (!lz4_unpack(kM1SpvPacked, sizeof(kM1SpvPacked), reinterpret_cast<u8*>(spv_words.data()), kM1SpvRawSize)) {
+    // Demoscene Turbo #6: Unpack 4-byte-plane transposed LZ4-HC SPIR-V blob (<0.3 ms at startup!).
+    std::vector<u8> spv_planes(kM1SpvRawSize, 0u);
+    if (!lz4_unpack(kM1SpvPacked, sizeof(kM1SpvPacked), spv_planes.data(), kM1SpvRawSize)) {
         return false;
+    }
+    const u32 nwords = kM1SpvRawSize / 4u;
+    std::vector<u32> spv_words(nwords, 0u);
+    for (u32 i = 0; i < nwords; ++i) {
+        spv_words[i] = static_cast<u32>(spv_planes[i])
+                     | (static_cast<u32>(spv_planes[nwords + i]) << 8)
+                     | (static_cast<u32>(spv_planes[nwords * 2u + i]) << 16)
+                     | (static_cast<u32>(spv_planes[nwords * 3u + i]) << 24);
     }
     auto slice_ptr = [&](const PackedShaderSlice& s) -> const unsigned int* {
         return reinterpret_cast<const unsigned int*>(spv_words.data() + (s.offset / 4u));
