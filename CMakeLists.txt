@@ -100,6 +100,7 @@ if(ANDROID)
         target_include_directories(christmasdreams PRIVATE "${VULKAN_HEADERS_DIR}")
     endif()
     target_link_options(christmasdreams PRIVATE
+        -Wl,-z,max-page-size=16384
         $<$<CONFIG:Release>:-Wl,--gc-sections -Wl,--exclude-libs,ALL -s>
     )
 endif()

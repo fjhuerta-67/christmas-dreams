@@ -271,19 +271,20 @@ jobs:
           path: ChristmasDreams-linux-steamdeck-x64.tar.gz
 
   android-apk-build:
-    name: Android arm64-v8a APK Build (NativeActivity Vulkan + AAudio + Touch/Pad + <=720 KB)
+    name: Android arm64-v8a APK & Play Store AAB Build (Vulkan + AAudio + 16KB + API 36)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch header-only Khronos Vulkan-Headers & Slang Linux compiler
+      - name: Fetch header-only Khronos Vulkan-Headers, Slang Linux & Google bundletool
         run: |
           git clone --depth 1 --branch v1.3.296 https://github.com/KhronosGroup/Vulkan-Headers.git deps/Vulkan-Headers
           mkdir -p deps/slang
           curl -sSfL "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-linux-x86_64.tar.gz" -o slang.tar.gz
           tar -xzf slang.tar.gz -C deps/slang
           echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
+          curl -sSfL "https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar" -o deps/bundletool.jar
 
       - name: Compile Slang shaders (-O3, 8 entry points) -> LZ4-HC packed SPIR-V & embed
         run: |
@@ -298,7 +299,7 @@ jobs:
           slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_fs   -stage fragment -o build_android/m1_ui_fs.spv
           python3 tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build_android/m1_sky_vs.spv kM1SkyFsSpv build_android/m1_sky_fs.spv kM1PbrVsSpv build_android/m1_pbr_vs.spv kM1PbrFsSpv build_android/m1_pbr_fs.spv kM1PostVsSpv build_android/m1_post_vs.spv kM1PostFsSpv build_android/m1_post_fs.spv kM1UiVsSpv build_android/m1_ui_vs.spv kM1UiFsSpv build_android/m1_ui_fs.spv
 
-      - name: Build arm64-v8a libchristmasdreams.so & package signed APK
+      - name: Build arm64-v8a libchristmasdreams.so & package signed APK + Google Play AAB
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
@@ -308,7 +309,8 @@ jobs:
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$(ls -d ${ANDROID_HOME}/ndk/* 2>/dev/null | sort -V | tail -n1)}}"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           BT="$(ls -d ${SDK}/build-tools/* | sort -V | tail -n1)"
-          AJAR="$(ls ${SDK}/platforms/android-*/android.jar | sort -V | tail -n1)"
+          AJAR="$(ls ${SDK}/platforms/android-*/android.jar | grep -E '/android-[0-9]+/android\.jar$' | sort -V | tail -n1)"
+          if [ -z "$AJAR" ]; then AJAR="$(ls ${SDK}/platforms/android-*/android.jar | sort -V | tail -n1)"; fi
           echo "Using NDK=$NDK | BuildTools=$BT | AndroidJar=$AJAR"
 
           cmake -B build_android \
@@ -324,16 +326,29 @@ jobs:
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded build_android/libchristmasdreams.so
           python3 tools/check_size.py build_android/libchristmasdreams.so 737280
 
+          # Compile resources once for both APK & Play Store AAB
+          "$BT/aapt2" compile --dir android/res -o build_android/res.zip
+
+          # 1) Direct-install APK (16 KB page-aligned!)
           mkdir -p apk_stage/lib/arm64-v8a
           cp build_android/libchristmasdreams.so apk_stage/lib/arm64-v8a/libchristmasdreams.so
-          "$BT/aapt2" compile --dir android/res -o build_android/res.zip
-          "$BT/aapt2" link -o build_android/base.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 34 build_android/res.zip
+          "$BT/aapt2" link -o build_android/base.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 36 build_android/res.zip
           cp build_android/base.apk apk_stage/unsigned.apk
           (cd apk_stage && zip -q -0 unsigned.apk lib/arm64-v8a/libchristmasdreams.so)
-          "$BT/zipalign" -f -p 4 apk_stage/unsigned.apk build_android/aligned.apk
+          "$BT/zipalign" -f -P 16 4 apk_stage/unsigned.apk build_android/aligned.apk
 
+          # 2) Google Play Android App Bundle (.aab via aapt2 --proto-format + bundletool)
+          "$BT/aapt2" link --proto-format -o build_android/base_proto.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 36 build_android/res.zip
+          rm -rf aab_base && mkdir -p aab_base/manifest aab_base/lib/arm64-v8a
+          unzip -q build_android/base_proto.apk -d aab_base
+          mv aab_base/AndroidManifest.xml aab_base/manifest/AndroidManifest.xml
+          cp build_android/libchristmasdreams.so aab_base/lib/arm64-v8a/libchristmasdreams.so
+          (cd aab_base && zip -qr ../build_android/base.zip .)
+          java -jar deps/bundletool.jar build-bundle --modules=build_android/base.zip --output=ChristmasDreams-android-arm64.aab
+
+          # Sign BOTH APK (apksigner) & AAB (jarsigner) with persistent release keystore
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASS:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASS:-}" ]; then
-            echo "Signing APK with persistent release keystore (alias=$ANDROID_KEY_ALIAS)..."
+            echo "Signing APK & Play Store AAB with persistent release keystore (alias=$ANDROID_KEY_ALIAS)..."
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > build_android/release.jks
             "$BT/apksigner" sign \
               --ks build_android/release.jks \
@@ -342,24 +357,36 @@ jobs:
               --key-pass env:ANDROID_KEY_PASS \
               --out ChristmasDreams-android-arm64.apk \
               build_android/aligned.apk
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore build_android/release.jks \
+              -storepass:env ANDROID_KEYSTORE_PASS \
+              -keypass:env ANDROID_KEY_PASS \
+              ChristmasDreams-android-arm64.aab "$ANDROID_KEY_ALIAS"
             rm -f build_android/release.jks
           else
             echo "Persistent ANDROID_KEYSTORE_BASE64 secrets not configured yet -> signing with ephemeral debug keystore (see docs/CODE_SIGNING.md)."
             keytool -genkeypair -keystore build_android/cdi_debug.jks -storepass cdi2026 -keypass cdi2026 -alias cdi -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CDInteractive,O=ChristmasDreams"
             "$BT/apksigner" sign --ks build_android/cdi_debug.jks --ks-pass pass:cdi2026 --key-pass pass:cdi2026 --out ChristmasDreams-android-arm64.apk build_android/aligned.apk
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore build_android/cdi_debug.jks -storepass cdi2026 -keypass cdi2026 ChristmasDreams-android-arm64.aab cdi
           fi
-          "$BT/apksigner" verify ChristmasDreams-android-arm64.apk
-          python3 tools/check_size.py ChristmasDreams-android-arm64.apk 1048576
 
-      - name: Upload Android arm64 APK artifact
+          "$BT/apksigner" verify ChristmasDreams-android-arm64.apk
+          jarsigner -verify ChristmasDreams-android-arm64.aab | grep -q "jar verified"
+          java -jar deps/bundletool.jar validate --bundle=ChristmasDreams-android-arm64.aab
+          python3 tools/check_size.py ChristmasDreams-android-arm64.apk 1048576
+          python3 tools/check_size.py ChristmasDreams-android-arm64.aab 1048576
+
+      - name: Upload Android arm64 APK & Play Store AAB artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ChristmasDreams-android-arm64
-          path: ChristmasDreams-android-arm64.apk
+          path: |
+            ChristmasDreams-android-arm64.apk
+            ChristmasDreams-android-arm64.aab
 
   publish-release:
-    name: Publish All 4 Platform Builds (Win, macOS, Linux/Steam Deck, Android APK)
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.linux-core-tests.result == 'success' && (needs.windows-m1-build.result == 'success' || needs.macos-m1-build.result == 'success' || needs.linux-steamdeck-build.result == 'success' || needs.android-apk-build.result == 'success')
+    name: Publish All 4 Platform Builds (Win, macOS, Linux/Steam Deck, Android APK + AAB)
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.linux-core-tests.result == 'success' && (needs.windows-m1-build.result == 'success' || needs.macos-m1-build.result == 'success' || needs.linux-steamdeck-build.result == 'success' || needs.android-apk-build.result == 'success')
     needs: [ linux-core-tests, windows-m1-build, macos-m1-build, linux-steamdeck-build, android-apk-build ]
     runs-on: ubuntu-latest
     permissions:
@@ -370,7 +397,7 @@ jobs:
         with:
           path: release_assets
 
-      - name: Update latest GitHub Release with Win64, macOS arm64, Linux/Steam Deck & Android APK
+      - name: Update latest GitHub Release with Win64, macOS arm64, Linux/Steam Deck & Android APK/AAB
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -378,21 +405,23 @@ jobs:
           MAC_ZIP="release_assets/ChristmasDreams-macos-arm64-M1/ChristmasDreams-macos-arm64.zip"
           LIN_TGZ="release_assets/ChristmasDreams-linux-steamdeck-x64/ChristmasDreams-linux-steamdeck-x64.tar.gz"
           AND_APK="release_assets/ChristmasDreams-android-arm64/ChristmasDreams-android-arm64.apk"
+          AND_AAB="release_assets/ChristmasDreams-android-arm64/ChristmasDreams-android-arm64.aab"
           ASSETS=()
-          WIN_KB="pending"; MAC_KB="pending"; LIN_KB="pending"; AND_KB="pending"
+          WIN_KB="pending"; MAC_KB="pending"; LIN_KB="pending"; AND_KB="pending"; AAB_KB="pending"
           if [ -f "$WIN_EXE" ]; then WIN_SZ=$(stat -c%s "$WIN_EXE"); WIN_KB=$(python3 -c "print(f'{$WIN_SZ/1024:.1f} KB')"); ASSETS+=("$WIN_EXE"); fi
           if [ -f "$MAC_ZIP" ]; then MAC_SZ=$(stat -c%s "$MAC_ZIP"); MAC_KB=$(python3 -c "print(f'{$MAC_SZ/1024:.1f} KB')"); ASSETS+=("$MAC_ZIP"); fi
           if [ -f "$LIN_TGZ" ]; then LIN_SZ=$(stat -c%s "$LIN_TGZ"); LIN_KB=$(python3 -c "print(f'{$LIN_SZ/1024:.1f} KB')"); ASSETS+=("$LIN_TGZ"); fi
           if [ -f "$AND_APK" ]; then AND_SZ=$(stat -c%s "$AND_APK"); AND_KB=$(python3 -c "print(f'{$AND_SZ/1024:.1f} KB')"); ASSETS+=("$AND_APK"); fi
+          if [ -f "$AND_AAB" ]; then AAB_SZ=$(stat -c%s "$AND_AAB"); AAB_KB=$(python3 -c "print(f'{$AAB_SZ/1024:.1f} KB')"); ASSETS+=("$AND_AAB"); fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **CDInteractive — Christmas Dreams (Full Multi-Platform Release: Windows, macOS, Linux/Steam Deck & Android APK — All < 1 MB!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **CDInteractive — Christmas Dreams (Full Multi-Platform Release: Windows, macOS, Linux/Steam Deck & Android APK/AAB — All < 1 MB!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Vulkan HDR10 + SSAO + God-Rays + Dolby Atmos 7.1.4 + XInput Rumble):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Metal EDR/HDR + SSAO + God-Rays + CoreAudio 32f + Haptics):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
-          * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + Touch Twin-Stick & Bluetooth Pad):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** signed \`.apk\`!)
+          * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
           **Highlights (Milestones 2–7 Complete!):**
           * **Duke-3D World Toys & Dedicated Mid-Bosses (M5):** Interactive **Gumdrop Jump-Pads**, **Moving Candy-Cane Elevators**, **Slippery Glacial Ice Skating Rinks**, **Blastable Cracked Secret Walls**, dedicated 6DoF Mid-Bosses (**L5 Clockwork Nutcracker Mech** & **L8 Queen Frost-Owl**), **Gamepad Rumble/Haptics**, crisp crosshair **Hit-Markers & Joy Streaks**, and Doom-style **End-of-Level \`S/A/B/C\` Rank Tally** saved to \`config.ini\`!
