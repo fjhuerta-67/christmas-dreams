@@ -1039,9 +1039,9 @@ void test_dashboard_config_menu_and_treat_jar() {
             CHECK(mv.size() > 1000u);
             CHECK(mv.size() * sizeof(UiVertex) < 1500000u);  // < 1.5 MB inside 6 MB ui_vb -> 4x safety margin!
         }
-        // Pressing Enter on Advanced Row 15 triggers live apply_video_res & save_config_now!
+        // Pressing Enter on Advanced Row 18 triggers live apply_video_res & save_config_now!
         mui.page   = MenuPage::Advanced;
-        mui.cursor = 15;
+        mui.cursor = 18;
         MenuEvents apply_ev{}; apply_ev.nav_enter = true;
         MenuActions mact = mui.handle_menu(apply_ev, cfg, 0.016f);
         CHECK(mact.apply_video_res && mact.save_config_now);
@@ -1730,6 +1730,58 @@ void test_dashboard_config_menu_and_treat_jar() {
             CHECK(!cui.step_cutscene(esc, 0.5f));
             CHECK(cui.cutscene == CutsceneMode::None);
         }
+    }
+
+    // ==================== 20. M4.2 TEXTURE2DARRAY TOKSVIG MIPMAPS, 16X ANISO, FXAA, RCAS & SSAA SUPERSAMPLING ====================
+    {
+        // 20A: Multi-threaded 8-layer x 8-mip Texture2DArray generation with Toksvig normal-to-roughness AA!
+        ProceduralAtlas pa{};
+        bake_christmas_texture_atlas(pa);
+        PbrTextureArrayMips mips{};
+        build_pbr_texture_array_mips(pa, mips);
+        for (u32 layer = 0; layer < PbrTextureArrayMips::kLayers; ++layer) {
+            for (u32 m = 0; m < PbrTextureArrayMips::kMipLevels; ++m) {
+                u32 dim = max_val(1u, PbrTextureArrayMips::kBaseSize >> m);
+                CHECK(mips.albedo_mips[layer][m].size() == static_cast<std::size_t>(dim) * dim * 4u);
+                CHECK(mips.normal_mips[layer][m].size() == static_cast<std::size_t>(dim) * dim * 4u);
+            }
+            // Mip 7 (1x1) average roughness should be >= Mip 0 minimum roughness (Toksvig variance prevents specular shimmer!)
+            u8 min_r0 = 255u;
+            for (std::size_t k = 2; k < mips.normal_mips[layer][0].size(); k += 4) {
+                if (mips.normal_mips[layer][0][k] < min_r0) min_r0 = mips.normal_mips[layer][0][k];
+            }
+            CHECK(mips.normal_mips[layer][7][2] >= min_r0);
+        }
+
+        // 20B: Config roundtrip for tex_filter, fxaa_enabled, rcas_sharpen & render_scale_pct + SceneUniforms bit packing!
+        Config m42{};
+        CHECK(m42.tex_filter == TexFilterMode::Aniso16x);
+        CHECK(m42.fxaa_enabled && m42.rcas_sharpen && m42.render_scale_pct == 100u);
+        CHECK(parse_config_text("tex_filter = trilinear\nfxaa_enabled = off\nrcas_sharpen = on\nrender_scale_pct = 150\n", m42));
+        CHECK(m42.tex_filter == TexFilterMode::Trilinear && !m42.fxaa_enabled && m42.rcas_sharpen && m42.render_scale_pct == 150u);
+
+        GameWorld sw{};
+        sw.load_level_index(1u, 20261225ULL);
+        SceneUniforms su{};
+        sw.fill_scene_uniforms(m42, sw.curr_cam_pos, sw.curr_cam_rot, 1.777f, true, 0u, su);
+        CHECK((su.flags_pad[0] & (1u << 21u)) == 0u);              // fxaa_enabled = off
+        CHECK((su.flags_pad[0] & (1u << 22u)) != 0u);              // rcas_sharpen = on
+        CHECK(((su.flags_pad[0] >> 23u) & 0x1FFu) == 150u);        // render_scale_pct = 150% SSAA!
+
+        // 20C: Advanced Menu live cycling for Texture Filter (row 10), AA+Sharpen (row 11) & Supersampling (row 12)!
+        UiState aui{};
+        aui.menu_open = true;
+        aui.page      = MenuPage::Advanced;
+        MenuEvents right_ev{}; right_ev.nav_right = true;
+        aui.cursor = 10; aui.handle_menu(right_ev, m42, 0.016f);
+        CHECK(m42.tex_filter == TexFilterMode::Aniso16x);
+        aui.cursor = 11; aui.handle_menu(right_ev, m42, 0.016f);  // RCAS only -> OFF
+        CHECK(!m42.fxaa_enabled && !m42.rcas_sharpen);
+        aui.cursor = 12; aui.handle_menu(right_ev, m42, 0.016f);  // 150% -> 200% SSAA!
+        CHECK(m42.render_scale_pct == 200u);
+        std::vector<UiVertex> av;
+        build_hud_and_menu_ui(sw, m42, aui, 1.777f, 120.0f, "HDR10", av);
+        CHECK(av.size() > 1000u);
     }
 }
 

@@ -40,7 +40,7 @@ struct SceneUniforms {
     Mat4 view_proj;
     Mat4 inv_view_proj;
     Vec4 cam_pos_time;                   // xyz = cam_pos, w = sim_time
-    u32  flags_pad[4];                   // x: bit0=6dof, bits1..2=out_mode, bits3..15=peak10, bit16=flares, bit17=rt
+    u32  flags_pad[4];                   // x: b0=6dof, b1..2=out, b3..15=peak10, b16=flares, b17=rt, b18=vk_uv, b19..20=qual, b21=fxaa, b22=rcas, b23..31=render_scale_pct
     u32  counts[4];                      // x = light_count, y = sdf_box_count, z = dyn_light_start, w = lvl|demo_fx
     Vec4 light_pos_rad[kMaxGpuLights];   // xyz = world pos, w = radius/halo scale
     Vec4 light_col_int[kMaxGpuLights];   // rgb = linear color, w = HDR intensity

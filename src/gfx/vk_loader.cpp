@@ -34,6 +34,7 @@ bool vk_load_instance(VkApi& api, VkInstance instance) {
     CD_LOAD_INST(DestroyInstance);
     CD_LOAD_INST(EnumeratePhysicalDevices);
     CD_LOAD_INST(GetPhysicalDeviceProperties);
+    CD_LOAD_INST(GetPhysicalDeviceFeatures);
     CD_LOAD_INST(GetPhysicalDeviceMemoryProperties);
     CD_LOAD_INST(GetPhysicalDeviceQueueFamilyProperties);
     CD_LOAD_INST(EnumerateDeviceExtensionProperties);

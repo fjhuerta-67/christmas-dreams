@@ -2493,6 +2493,7 @@ void GameWorld::fill_scene_uniforms(
     u32 qual   = static_cast<u32>(cfg.graphics_quality) & 3u;
     bool rt_enable     = (qual >= 1u);
     bool flares_enable = cfg.anamorphic_flares && (qual >= 2u);
+    u32 rscale = clamp_val(cfg.render_scale_pct, 75u, 200u);
     u.flags_pad[0] =
         (level.mode == LevelMode::Flight6DoF ? 1u : 0u) |
         ((output_mode & 3u) << 1u) |
@@ -2500,7 +2501,10 @@ void GameWorld::fill_scene_uniforms(
         (flares_enable ? (1u << 16u) : 0u) |
         (rt_enable ? (1u << 17u) : 0u) |
         (flip_y_for_vk ? (1u << 18u) : 0u) |
-        (qual << 19u);
+        (qual << 19u) |
+        (cfg.fxaa_enabled ? (1u << 21u) : 0u) |
+        (cfg.rcas_sharpen ? (1u << 22u) : 0u) |
+        ((rscale & 0x1FFu) << 23u);
 
     // Proximity Top-20 Light Selector (keeps 240x240m 6-district mega-maps locked at 120+ FPS!)
     constexpr u32 kMaxStatic = 20u;

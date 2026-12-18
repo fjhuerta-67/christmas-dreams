@@ -334,4 +334,74 @@ void bake_christmas_texture_atlas(ProceduralAtlas& out) {
     });
 }
 
+void build_pbr_texture_array_mips(const ProceduralAtlas& atlas, PbrTextureArrayMips& out) {
+    constexpr u32 S = PbrTextureArrayMips::kBaseSize;
+    constexpr u32 M = PbrTextureArrayMips::kMipLevels;
+
+    // Multi-threaded: extract all 8 seamless 128x128 layers and build 8 mip levels (128..1) in parallel!
+    parallel_for(PbrTextureArrayMips::kLayers, [&](u32 layer) {
+        const u32 tx0 = (layer % ProceduralAtlas::kCols) * S;
+        const u32 ty0 = (layer / ProceduralAtlas::kCols) * S;
+
+        out.albedo_mips[layer][0].resize(static_cast<std::size_t>(S) * S * 4u);
+        out.normal_mips[layer][0].resize(static_cast<std::size_t>(S) * S * 4u);
+        for (u32 y = 0; y < S; ++y) {
+            const std::size_t src_row = (static_cast<std::size_t>(ty0 + y) * ProceduralAtlas::kWidth + tx0) * 4u;
+            const std::size_t dst_row = static_cast<std::size_t>(y) * S * 4u;
+            for (u32 b = 0; b < S * 4u; ++b) {
+                out.albedo_mips[layer][0][dst_row + b] = atlas.albedo_sparkle[src_row + b];
+                out.normal_mips[layer][0][dst_row + b] = atlas.normal_rough[src_row + b];
+            }
+        }
+
+        // Downsample 2x2 per level (128 -> 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1) with Toksvig normal-to-roughness AA!
+        for (u32 mip = 1u; mip < M; ++mip) {
+            const u32 pw = max_val(1u, S >> (mip - 1u));
+            const u32 cw = max_val(1u, S >> mip);
+            const auto& prev_alb = out.albedo_mips[layer][mip - 1u];
+            const auto& prev_nrm = out.normal_mips[layer][mip - 1u];
+            auto& cur_alb = out.albedo_mips[layer][mip];
+            auto& cur_nrm = out.normal_mips[layer][mip];
+            cur_alb.resize(static_cast<std::size_t>(cw) * cw * 4u);
+            cur_nrm.resize(static_cast<std::size_t>(cw) * cw * 4u);
+
+            for (u32 y = 0; y < cw; ++y) {
+                for (u32 x = 0; x < cw; ++x) {
+                    u32 sum_a[4] = {0, 0, 0, 0};
+                    f32 ax = 0.0f, ay = 0.0f, az = 0.0f, r_sum = 0.0f, c_sum = 0.0f;
+                    for (u32 dy = 0; dy < 2u; ++dy) {
+                        for (u32 dx = 0; dx < 2u; ++dx) {
+                            u32 sx = min_val(x * 2u + dx, pw - 1u);
+                            u32 sy = min_val(y * 2u + dy, pw - 1u);
+                            std::size_t si = (static_cast<std::size_t>(sy) * pw + sx) * 4u;
+                            for (int ch = 0; ch < 4; ++ch) sum_a[ch] += prev_alb[si + ch];
+
+                            f32 nx = (static_cast<f32>(prev_nrm[si + 0]) / 255.0f) * 2.0f - 1.0f;
+                            f32 ny = (static_cast<f32>(prev_nrm[si + 1]) / 255.0f) * 2.0f - 1.0f;
+                            f32 nz = std::sqrt(max_val(0.01f, 1.0f - nx * nx - ny * ny));
+                            ax += nx; ay += ny; az += nz;
+                            r_sum += static_cast<f32>(prev_nrm[si + 2]) / 255.0f;
+                            c_sum += static_cast<f32>(prev_nrm[si + 3]) / 255.0f;
+                        }
+                    }
+                    std::size_t di = (static_cast<std::size_t>(y) * cw + x) * 4u;
+                    for (int ch = 0; ch < 4; ++ch) {
+                        cur_alb[di + ch] = static_cast<u8>((sum_a[ch] + 2u) >> 2u);
+                    }
+                    ax *= 0.25f; ay *= 0.25f; az *= 0.25f;
+                    f32 alen = std::sqrt(ax * ax + ay * ay + az * az);
+                    f32 inv_l = (alen > 1e-4f) ? (1.0f / alen) : 1.0f;
+                    f32 avg_r = r_sum * 0.25f;
+                    f32 toksvig = clamp01((1.0f - min_val(alen, 1.0f)) * 0.45f);
+                    f32 eff_r = clamp01(std::sqrt(avg_r * avg_r + toksvig));
+                    cur_nrm[di + 0] = to_u8((ax * inv_l) * 0.5f + 0.5f);
+                    cur_nrm[di + 1] = to_u8((ay * inv_l) * 0.5f + 0.5f);
+                    cur_nrm[di + 2] = to_u8(eff_r);
+                    cur_nrm[di + 3] = to_u8(c_sum * 0.25f);
+                }
+            }
+        }
+    });
+}
+
 }  // namespace cd

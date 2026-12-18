@@ -90,6 +90,15 @@ const char* graphics_quality_label(GraphicsQuality q) {
     return "HIGH (RT + FLARES)";
 }
 
+const char* tex_filter_label(TexFilterMode f) {
+    switch (f) {
+        case TexFilterMode::Bilinear:  return "BILINEAR";
+        case TexFilterMode::Trilinear: return "TRILINEAR (MIPMAPS)";
+        case TexFilterMode::Aniso16x:  return "TRILINEAR + 16X ANISO";
+    }
+    return "TRILINEAR + 16X ANISO";
+}
+
 const char* demoscene_fx_label(DemosceneFxLevel fx) {
     switch (fx) {
         case DemosceneFxLevel::Subtle:          return "SUBTLE (CALM PIXAR)";
@@ -232,6 +241,16 @@ void apply_kv(const char* key, const char* val, Config& c) {
         else if (eq(val, "medium")) c.graphics_quality = GraphicsQuality::Medium;
         else if (eq(val, "high")) c.graphics_quality = GraphicsQuality::High;
         else if (eq(val, "ultra")) c.graphics_quality = GraphicsQuality::Ultra;
+    } else if (eq(key, "tex_filter")) {
+        if (eq(val, "bilinear")) c.tex_filter = TexFilterMode::Bilinear;
+        else if (eq(val, "trilinear")) c.tex_filter = TexFilterMode::Trilinear;
+        else if (eq(val, "aniso16x")) c.tex_filter = TexFilterMode::Aniso16x;
+    } else if (eq(key, "fxaa_enabled")) {
+        c.fxaa_enabled = parse_bool(val, c.fxaa_enabled);
+    } else if (eq(key, "rcas_sharpen")) {
+        c.rcas_sharpen = parse_bool(val, c.rcas_sharpen);
+    } else if (eq(key, "render_scale_pct")) {
+        c.render_scale_pct = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 75u, 200u);
     } else if (eq(key, "demoscene_fx")) {
         if (eq(val, "subtle")) c.demoscene_fx = DemosceneFxLevel::Subtle;
         else if (eq(val, "classic_c64")) c.demoscene_fx = DemosceneFxLevel::ClassicC64;
@@ -345,6 +364,11 @@ const char* qual_str(GraphicsQuality q) {
     if (q == GraphicsQuality::Medium) return "medium";
     if (q == GraphicsQuality::Ultra) return "ultra";
     return "high";
+}
+const char* tex_filter_str(TexFilterMode f) {
+    if (f == TexFilterMode::Bilinear) return "bilinear";
+    if (f == TexFilterMode::Trilinear) return "trilinear";
+    return "aniso16x";
 }
 const char* demo_fx_str(DemosceneFxLevel fx) {
     if (fx == DemosceneFxLevel::Subtle) return "subtle";
@@ -467,6 +491,10 @@ bool save_config(const char* path, const Config& c) {
         "window_width = %u\n"
         "window_height = %u\n"
         "graphics_quality = %s\n"
+        "tex_filter = %s\n"
+        "fxaa_enabled = %s\n"
+        "rcas_sharpen = %s\n"
+        "render_scale_pct = %u\n"
         "demoscene_fx = %s\n"
         "hdr_mode = %s\n"
         "hdr_peak_nits = %u\n"
@@ -521,6 +549,10 @@ bool save_config(const char* path, const Config& c) {
         c.window_width,
         c.window_height,
         qual_str(c.graphics_quality),
+        tex_filter_str(c.tex_filter),
+        c.fxaa_enabled ? "on" : "off",
+        c.rcas_sharpen ? "on" : "off",
+        c.render_scale_pct,
         demo_fx_str(c.demoscene_fx),
         hdr_mode_str(c.hdr_mode),
         c.hdr_peak_nits,

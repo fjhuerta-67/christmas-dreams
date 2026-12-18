@@ -187,24 +187,18 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **CDInteractive — Christmas Dreams Milestone 4.1 ("Zero-Jump Guardrailed Stairs, Populated Rooftops, 3D Character Armor Tiers, 4 New Bonus Items, Scroll-Wheel Weapons, Universal PC/Mac Controllers, Opening Backstory & Hidden CDInteractive Credits!")** builds (commit \`$SHORT_SHA\`):
+          Latest automated **CDInteractive — Christmas Dreams Milestone 4.2 ("Crispy Pixar Cinema Upgrade": Hardware Texture2DArray + Toksvig Mipmaps, Bilinear / Trilinear / 16× Anisotropic Filtering, FXAA, AMD RCAS Sharpening & 75%–200% SSAA Supersampling!)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (Native Vulkan Linear 16-bit HDR10 PQ + Adaptive Dolby Atmos 7.1.4 & 24 Live 3D Objects + Universal XInput & DirectInput/PS5/PS4/Switch Controller Support):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (Metal EDR/HDR + Native CoreAudio AudioUnit 48 kHz 32f + Native Apple GameController Framework — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **Windows x64 (Native Vulkan Linear 16-bit HDR10 PQ + 16× Aniso + SSAA/FXAA/RCAS + Adaptive Dolby Atmos 7.1.4 + Universal Xbox/PS5/PS4/Switch Pads):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (Metal EDR/HDR + 16× Aniso + SSAA/FXAA/RCAS + CoreAudio 32f + Apple GameController — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in Milestone 4.1:**
-          * **Silky Zero-Jump Stairs + Candy-Cane Handrails & Top-End Backstop Guardrails:** Replaced sphere-corner step slide with exact full-radius foot-disk auto-step-up (\`0.78m\` step height + smooth descent glue) across **16-step exterior staircases**, framed by solid stepped **Candy-Cane outer handrails**, generous flush top landings, and **`1.25m` top-end backstop guardrails** so you glide up effortlessly without jumping and NEVER overshoot off the roof!
-          * **Populated Upper Levels Across All 7 FPS Maps:** Every rooftop, 2nd-story balcony, overhead catwalk, and 3rd-story penthouse (\`L1, L2, L4, L6, L7, L9, L10\`) is now manned by perched **sniper guards** protecting high-value upper-level power-ups!
-          * **Progressive 3D Character Armor Tiers:** Returning creatures scale up across the campaign with sculpted 3D chestplates, helms, pauldrons, royal knight crests, overhead armor chevrons, higher joy pools, and elevated tactical weapon resistance: **Tier 1 Tin Plate (\`L3–L5\`)**, **Tier 2 Glacial Ice Mail (\`L6–L8\`)**, and **Tier 3 Royal Golden Holiday Plate (\`L9–L10\`)**!
-          * **4 New Festive Bonus Power-Ups:**
-            * **Frost Shield Bell:** \`+60\` gleaming Cyan Frost Overshield armor bar that absorbs enemy nibbles before your Crumbs!
-            * **Rapid-Fire Candy Clock:** \`12s\` \`2.1×\` weapon fire-rate overclock!
-            * **Spring Boots Gift Box:** \`15s\` \`1.62×\` super-jump + sprint boost for vaulting onto rooftops!
-            * **North Star Magnet Charm:** \`15s\` \`13.5m\` magnetic pickup tractor-beam + \`2×\` score multiplier!
-          * **Mouse Scroll Wheel Weapon Switching:** Smoothly cycle through your unlocked Friendship Arsenal with the mouse scroll wheel (or Mac trackpad!) on both Windows & macOS.
-          * **Universal Plug-and-Play PC & Mac Controller Support:** Windows now runs **Dual-Layer XInput (\`xinput1_4/1_3/9_1_0\` slots \`0..3\` for Xbox / 8BitDo / Steam / ROG Ally) + automatic \`winmm\` DirectInput/HID fallback (PS5 DualSense, PS4 DualShock 4, Switch Pro & generic USB/BT gamepads!)**; macOS uses native **Apple \`GameController.framework\`**! Triggers (\`RT\` Fire, \`LT\` Scope), sticks, bumpers (\`LB/RB\` switch gun / 6DoF roll), and menu navigation work out-of-the-box without even locking the mouse!
-          * **CDInteractive Opening Backstory & Hidden Secret Credits:** Launches with a 3-chapter animated **CDInteractive Presents: Christmas Dreams** storybook prologue — plus a hidden **CDInteractive** C64 demoscene **Secret Credits Hall of Fame** featuring **Javier Huerta** (Designer) & **Antigravity** (Developer)!
+          **What's New in Milestone 4.2 (Crispy Filtering, Anti-Aliasing & Supersampling):**
+          * **Seamless \`Texture2DArray\` + Full 8-Level Toksvig Mipmaps (\`128→1\`):** Upgraded all 8 procedural ChristmasLand PBR materials from flat mip-0 atlases to true hardware \`Texture2DArray\` layers with seamless \`REPEAT\` wrapping and **Toksvig normal-to-roughness mip filtering** — ZERO tile bleed and ZERO distant floor/candy-cane specular shimmer!
+          * **Live Texture Filtering Selector (\`Esc → Advanced → Texture Filter\`):** Switch live between **Bilinear**, **Trilinear (8-Level Mipmaps)**, and **Trilinear + 16× Hardware Anisotropic Filtering** (*Default ON* — razor-sharp angled hallways at ~0% FPS cost!).
+          * **Perceptual HDR FXAA + AMD-Style RCAS Contrast-Adaptive Sharpening (\`Esc → Advanced → AA + Sharpening\`):** Smooths jagged stairs, rooftops, and candy canes with halo-free perceptual HDR FXAA, paired with zero-ringing **RCAS contrast-adaptive sharpening** (toggleable live: \`FXAA + RCAS\` / \`FXAA Only\` / \`RCAS Only\` / \`Off\`).
+          * **Supersampling SSAA & Performance Render Scale (\`75% / 100% / 125% / 150% / 200% SSAA\`):** Render the 3D HDR world at up to **200% SSAA** with a **4-Tap Rotated-Grid Sub-Pixel Resolve** for Pixar-movie smoothness on fast GPUs (RTX 4070 / M3/M4), OR drop to **75% + auto-boosted RCAS** (FSR-style!) for extra FPS on lighter machines — while the 2D HUD & Menu always stay 100% native Retina/4K sharp!
+          * **Includes Everything from M4.1:** Zero-jump 16-step guardrailed stairs, populated upper-level snipers & loot, 3D progressive character armor tiers, 4 bonus items, scroll-wheel weapon switching, universal PC/Mac controllers, **CDInteractive** Opening Backstory, and the hidden **CDInteractive** Secret Credits Hall of Fame!
 
           **Controls:** \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Switch Unlocked Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` / \`R3\` Sniper Scope • \`F4\` Cycle All 7 Reality FX Modes • \`Q\` / \`E\` (or \`LB/RB\` in 6DoF) Barrel Roll • \`F11\` / \`Alt+Enter\` Fullscreen • \`J\` / Mid-Air \`Space\` / \`A\` Bubble Jetpack • \`V\` / \`X\` 1st/3rd Person • \`Ctrl\` / \`C\` / \`B\` Crouch • \`M\` / \`Back\` Automap • \`[\` / \`]\` Prev/Next Level • \`Esc\` / \`Start\` Config Menu
           EOF
@@ -212,7 +206,7 @@ jobs:
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.1 Guardrailed Stairs, Armor Tiers, 4 Bonus Items, PC/Mac Controllers & Backstory (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.2 16x Aniso Mipmaps, FXAA, RCAS & 200% SSAA Supersampling (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.1 Guardrailed Stairs, Armor Tiers, 4 Bonus Items, PC/Mac Controllers & Backstory (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.2 16x Aniso Mipmaps, FXAA, RCAS & 200% SSAA Supersampling (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

@@ -22,11 +22,12 @@ struct SceneUniforms {
     float4 disco_pos_phase;       // xyz = live 3D Mirror Disco Ball world pos, w = spin phase
 };
 
-[[vk::binding(0, 0)]] ConstantBuffer<SceneUniforms> u : register(b0);
-[[vk::binding(1, 0)]] Texture2D<float4> hdr_scene     : register(t0);
-[[vk::binding(2, 0)]] Texture2D<float4> proc_albedo   : register(t1);
-[[vk::binding(3, 0)]] Texture2D<float4> proc_nrm_rgh  : register(t2);
-[[vk::binding(4, 0)]] SamplerState linear_samp        : register(s0);
+[[vk::binding(0, 0)]] ConstantBuffer<SceneUniforms> u       : register(b0);
+[[vk::binding(1, 0)]] Texture2D<float4> hdr_scene           : register(t0);
+[[vk::binding(2, 0)]] Texture2DArray<float4> proc_albedo    : register(t1);
+[[vk::binding(3, 0)]] Texture2DArray<float4> proc_nrm_rgh   : register(t2);
+[[vk::binding(4, 0)]] SamplerState linear_samp              : register(s0);
+[[vk::binding(5, 0)]] SamplerState pbr_samp                 : register(s1);
 
 // ==================== SKY NOISE PRIMITIVES (SKYBOX ONLY — NEVER IN PBR FRAGMENT!) ====================
 
@@ -587,11 +588,10 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         else if (mat == 6u) uv_scale = 0.80;  // Holiday crimson tartan velvet
         else                uv_scale = 0.60;  // Clean festive satin gift wrap
 
-        float2 tile_uv = clamp(frac(world_uv * uv_scale), 0.008, 0.992);
-        float2 atlas_uv = (float2(float(mat & 3u), float((mat >> 2u) & 1u)) + tile_uv) * float2(0.25, 0.5);
-
-        float4 alb_sp = proc_albedo.SampleLevel(linear_samp, atlas_uv, 0.0);
-        float4 nrm_rc = proc_nrm_rgh.SampleLevel(linear_samp, atlas_uv, 0.0);
+        // Hardware Texture2DArray seamless REPEAT sampling with full 8-level Toksvig mipmaps & Bilinear/Trilinear/16x Aniso!
+        float2 raw_uv = world_uv * uv_scale;
+        float4 alb_sp = proc_albedo.Sample(pbr_samp, float3(raw_uv, float(mat)));
+        float4 nrm_rc = proc_nrm_rgh.Sample(pbr_samp, float3(raw_uv, float(mat)));
 
         float bump_scale = (mat == 7u) ? 0.25 : 0.72;
         float2 tn = (nrm_rc.xy * 2.0 - 1.0) * (bump_scale * micro_fade);
@@ -907,6 +907,12 @@ float3 quantize_retro_8bit(float3 srgb, float2 pixel_coord) {
     return floor(saturate(pop + (bayer / levels) * 0.72) * levels + 0.5) / levels;
 }
 
+// Perceptual HDR luma for halo-free FXAA edge detection & AMD RCAS contrast-adaptive sharpening!
+float hdr_perceptual_luma(float3 c) {
+    float l = max(dot(max(c, 0.0), float3(0.299, 0.587, 0.114)), 0.0);
+    return sqrt(l / (1.0 + l));
+}
+
 [shader("fragment")]
 float4 post_fs(PostVsOut i) : SV_Target0 {
     bool is_6dof     = (u.flags_pad.x & 1u) != 0u;
@@ -914,6 +920,10 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     float peak_nits  = float((u.flags_pad.x >> 3u) & 0x1FFFu) * 10.0;
     bool flares_on   = (u.flags_pad.x & (1u << 16u)) != 0u;
     uint quality     = (u.flags_pad.x >> 19u) & 3u;
+    bool fxaa_on     = (u.flags_pad.x & (1u << 21u)) != 0u;
+    bool rcas_on     = (u.flags_pad.x & (1u << 22u)) != 0u;
+    uint render_pct  = (u.flags_pad.x >> 23u) & 0x1FFu;
+    if (render_pct < 50u) render_pct = 100u;
     float sim_time   = u.cam_pos_time.w;
 
     float fx_8bit = saturate(u.fx_weights.x);
@@ -960,7 +970,88 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         px_coord  = floor(sample_uv * retro_res);
     }
 
+    uint tw = 1u, th = 1u;
+    hdr_scene.GetDimensions(tw, th);
+    float2 texel = 1.0 / max(float2(float(tw), float(th)), float2(1.0, 1.0));
+
     float3 hdr = hdr_scene.Sample(linear_samp, sample_uv).rgb;
+
+    // M4.2A: Rotated-Grid 4-Tap Supersampling (SSAA) Resolve when Render Scale >= 125% (Pixar-crisp sub-pixel AA!)
+    if (render_pct >= 120u && fx_8bit < 0.5) {
+        float ss = float(render_pct) * 0.005;  // 0.625 at 125%, 0.75 at 150%, 1.0 at 200%
+        float2 o1 = float2( 0.35, -0.15) * ss * texel;
+        float2 o2 = float2(-0.35,  0.15) * ss * texel;
+        float2 o3 = float2( 0.15,  0.35) * ss * texel;
+        float2 o4 = float2(-0.15, -0.35) * ss * texel;
+        hdr = 0.25 * (
+            hdr_scene.Sample(linear_samp, saturate(sample_uv + o1)).rgb +
+            hdr_scene.Sample(linear_samp, saturate(sample_uv + o2)).rgb +
+            hdr_scene.Sample(linear_samp, saturate(sample_uv + o3)).rgb +
+            hdr_scene.Sample(linear_samp, saturate(sample_uv + o4)).rgb
+        );
+    }
+
+    // M4.2B: Crisp FXAA 3.11-Style Perceptual HDR Edge Anti-Aliasing (smooths jagged stairs, roofs & candy canes!)
+    if (fxaa_on && fx_8bit < 0.5 && fx_2d < 0.5) {
+        float3 cNW = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(-texel.x, -texel.y))).rgb;
+        float3 cNE = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2( texel.x, -texel.y))).rgb;
+        float3 cSW = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(-texel.x,  texel.y))).rgb;
+        float3 cSE = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2( texel.x,  texel.y))).rgb;
+
+        float lM  = hdr_perceptual_luma(hdr);
+        float lNW = hdr_perceptual_luma(cNW);
+        float lNE = hdr_perceptual_luma(cNE);
+        float lSW = hdr_perceptual_luma(cSW);
+        float lSE = hdr_perceptual_luma(cSE);
+
+        float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+        float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+        float lRange = lMax - lMin;
+
+        if (lRange >= max(0.0312, lMax * 0.125)) {
+            float2 dir;
+            dir.x = -((lNW + lNE) - (lSW + lSE));
+            dir.y =  ((lNW + lSW) - (lNE + lSE));
+            float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+            float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+            dir = clamp(dir * rcpDirMin, float2(-4.0, -4.0), float2(4.0, 4.0)) * texel;
+
+            float3 rgbA = 0.5 * (
+                hdr_scene.Sample(linear_samp, saturate(sample_uv + dir * (1.0 / 3.0 - 0.5))).rgb +
+                hdr_scene.Sample(linear_samp, saturate(sample_uv + dir * (2.0 / 3.0 - 0.5))).rgb
+            );
+            float3 rgbB = rgbA * 0.5 + 0.25 * (
+                hdr_scene.Sample(linear_samp, saturate(sample_uv + dir * -0.5)).rgb +
+                hdr_scene.Sample(linear_samp, saturate(sample_uv + dir *  0.5)).rgb
+            );
+            float lB = hdr_perceptual_luma(rgbB);
+            hdr = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+        }
+    }
+
+    // M4.2C: AMD FidelityFX-Style RCAS Contrast-Adaptive Sharpening (zero haloing, boosts 75% upscale & crispens FXAA/SSAA!)
+    if (rcas_on && fx_8bit < 0.5 && fx_2d < 0.5) {
+        float3 cN = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(0.0, -texel.y))).rgb;
+        float3 cS = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(0.0,  texel.y))).rgb;
+        float3 cW = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(-texel.x, 0.0))).rgb;
+        float3 cE = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2( texel.x, 0.0))).rgb;
+
+        float lC = hdr_perceptual_luma(hdr);
+        float lN = hdr_perceptual_luma(cN);
+        float lS = hdr_perceptual_luma(cS);
+        float lW = hdr_perceptual_luma(cW);
+        float lE = hdr_perceptual_luma(cE);
+
+        float mnL = min(lC, min(min(lN, lS), min(lW, lE)));
+        float mxL = max(lC, max(max(lN, lS), max(lW, lE)));
+        float peak = (render_pct < 100u) ? 0.38 : 0.22;  // Stronger FSR-style crispness at 75%, tasteful polish at 100-200%
+        float amp  = saturate(min(mnL, 1.0 - mxL) / max(mxL, 1e-4));
+        float w    = -sqrt(amp) * peak;
+        float3 sharp = (hdr + (cN + cS + cW + cE) * w) / max(1.0 + 4.0 * w, 0.25);
+        float3 lo_b = min(hdr, min(min(cN, cS), min(cW, cE)));
+        float3 hi_b = max(hdr, max(max(cN, cS), max(cW, cE)));
+        hdr = clamp(sharp, lo_b * 0.85, hi_b * 1.15);
+    }
 
     // Hallucination Prism Chromatic Aberration OR Gentle Vintage VHS Chroma Split!
     if (fx_trip > 0.01) {
@@ -975,9 +1066,6 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     }
 
     // 1. Demoscene Turbo #5: Hardware Bilinear Half-Texel Kawase Bloom (each fetch averages 4 texels -> ~50% less 4K bandwidth!)
-    uint tw = 1u, th = 1u;
-    hdr_scene.GetDimensions(tw, th);
-    float2 texel = 1.0 / max(float2(float(tw), float(th)), float2(1.0, 1.0));
 
     float3 bloom = float3(0.0, 0.0, 0.0);
     if (fx_8bit < 0.5) {

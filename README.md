@@ -7,7 +7,8 @@
 
 > **A 100% procedural Toy-Story CGI × C64/Amiga demoscene 3D holiday adventure under 1 MB** — created by **CDInteractive** (Designer: **Javier Huerta**, Developer: **Antigravity**).
 
-## Highlights (Milestone 4.1)
+## Highlights (Milestone 4.2)
+* **Crispy Pixar Cinema Graphics (`Esc → Advanced`):** Hardware **`Texture2DArray`** with full 8-level **Toksvig normal-to-roughness mipmaps** (`128→1`), live **Bilinear / Trilinear / 16× Anisotropic Filtering**, perceptual HDR **FXAA**, **AMD-style RCAS** contrast-adaptive sharpening, and **75%–200% SSAA Supersampling** with a 4-tap Rotated-Grid resolve!
 * **CDInteractive Opening Backstory + Hidden Secret Credits Hall of Fame:** 3-chapter animated storybook intro at launch, plus a hidden C64 demoscene credits Easter egg!
 * **10 Distinct Mega-Maps (Strict Separation):**
   * **7 Classic Doom/Wolfenstein/Duke 3D Multi-Story FPS Strongholds (`L1, L2, L4, L6, L7, L9, L10`)** with silky zero-jump 16-step guardrailed stairs, populated sniper rooftops/balconies, sheltered vestibules, findable Bubble-Blower Jetpacks, and **Ultra-Secret Pac-Man Candy Mazes**.

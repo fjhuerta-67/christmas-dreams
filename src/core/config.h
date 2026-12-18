@@ -34,6 +34,12 @@ enum class GraphicsQuality : u8 {
     Ultra  = 3,  // Max Cinema VFX: Full RT + Dual-Ring Bloom + Boosted Flares & Diamond Sparkles
 };
 
+enum class TexFilterMode : u8 {
+    Bilinear  = 0,  // Classic linear magnification/minification (mip 0)
+    Trilinear = 1,  // Full 8-level mipmap chain + linear mip blending (zero shimmer!)
+    Aniso16x  = 2,  // Trilinear + 16x hardware Anisotropic Filtering (razor-sharp hallways! Default)
+};
+
 enum class DemosceneFxLevel : u8 {
     Subtle          = 0,  // Calm Toy-Story photorealistic mood
     ClassicC64      = 1,  // Classic C64/Amiga rasterbars, plasma, caustics & kaleidoscopes (Default!)
@@ -157,6 +163,10 @@ struct Config {
     u32              window_width      = 1280;
     u32              window_height     = 720;
     GraphicsQuality  graphics_quality  = GraphicsQuality::High;
+    TexFilterMode    tex_filter        = TexFilterMode::Aniso16x;  // Bilinear / Trilinear / 16x Anisotropic!
+    bool             fxaa_enabled      = true;                     // Crisp FXAA edge anti-aliasing!
+    bool             rcas_sharpen      = true;                     // AMD-style RCAS contrast-adaptive sharpening!
+    u32              render_scale_pct  = 100;                      // 75 (Perf), 100 (Native), 125/150/200 (SSAA Supersampling!)
     DemosceneFxLevel demoscene_fx      = DemosceneFxLevel::ClassicC64;
     HdrMode          hdr_mode          = HdrMode::Auto;
     u32              hdr_peak_nits     = 1000;
@@ -181,6 +191,7 @@ const char* audio_mode_label(SpatialAudioMode m);
 const char* resolution_preset_label(ResolutionPreset p);
 void        resolution_preset_dims(ResolutionPreset p, u32& out_w, u32& out_h);
 const char* graphics_quality_label(GraphicsQuality q);
+const char* tex_filter_label(TexFilterMode f);
 const char* demoscene_fx_label(DemosceneFxLevel fx);
 const char* pickup_rule_label(PickupRuleMode r);
 LevelMode   level_mode_for_index(u32 level_1_to_10);

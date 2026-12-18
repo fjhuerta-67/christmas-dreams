@@ -23,4 +23,18 @@ struct ProceduralAtlas {
 // Multi-threaded procedural baking of all 8 Toy-Story ChristmasLand PBR material tiles.
 void bake_christmas_texture_atlas(ProceduralAtlas& out);
 
+// Hardware Texture2DArray mip chain (8 seamless 128x128 layers x 8 mips: 128..1) with Toksvig normal-to-roughness AA!
+// Eliminates atlas tile-border bleed completely even at 89-degree grazing angles with 16x Anisotropic Filtering!
+struct PbrTextureArrayMips {
+    static constexpr u32 kLayers    = 8;
+    static constexpr u32 kBaseSize  = ProceduralAtlas::kTileSize;  // 128
+    static constexpr u32 kMipLevels = 8;                           // 128, 64, 32, 16, 8, 4, 2, 1
+
+    std::vector<u8> albedo_mips[kLayers][kMipLevels];
+    std::vector<u8> normal_mips[kLayers][kMipLevels];
+};
+
+// Extracts all 8 seamless tiles from ProceduralAtlas and generates full 8-level linear + Toksvig normal mip chains!
+void build_pbr_texture_array_mips(const ProceduralAtlas& atlas, PbrTextureArrayMips& out);
+
 }  // namespace cd

@@ -24,6 +24,7 @@ struct VkApi {
     PFN_vkDestroyInstance                       DestroyInstance                       = nullptr;
     PFN_vkEnumeratePhysicalDevices              EnumeratePhysicalDevices              = nullptr;
     PFN_vkGetPhysicalDeviceProperties           GetPhysicalDeviceProperties           = nullptr;
+    PFN_vkGetPhysicalDeviceFeatures             GetPhysicalDeviceFeatures             = nullptr;
     PFN_vkGetPhysicalDeviceMemoryProperties     GetPhysicalDeviceMemoryProperties     = nullptr;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceQueueFamilyProperties = nullptr;
     PFN_vkEnumerateDeviceExtensionProperties    EnumerateDeviceExtensionProperties    = nullptr;

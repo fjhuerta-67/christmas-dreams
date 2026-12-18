@@ -167,11 +167,18 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
             best_score      = score;
             phys_dev        = d;
             graphics_family = found_fam;
+            max_tex_dim     = dp.limits.maxImageDimension2D;
+            max_aniso       = min_val(16.0f, max_val(1.0f, dp.limits.maxSamplerAnisotropy));
             std::strncpy(gpu_name, dp.deviceName, sizeof(gpu_name) - 1);
             gpu_name[sizeof(gpu_name) - 1] = '\0';
         }
     }
     if (!phys_dev) return fail("No Vulkan graphics+present GPU found.");
+
+    VkPhysicalDeviceFeatures avail_feats{};
+    vk.GetPhysicalDeviceFeatures(phys_dev, &avail_feats);
+    has_aniso = (avail_feats.samplerAnisotropy == VK_TRUE);
+    if (!has_aniso) max_aniso = 1.0f;
 
     u32 dext_count = 0;
     vk.EnumerateDeviceExtensionProperties(phys_dev, nullptr, &dext_count, nullptr);
@@ -189,12 +196,16 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     qci.queueCount       = 1;
     qci.pQueuePriorities = &qprio;
 
+    VkPhysicalDeviceFeatures enabled_feats{};
+    if (has_aniso) enabled_feats.samplerAnisotropy = VK_TRUE;
+
     VkDeviceCreateInfo dci{};
     dci.sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount    = 1;
     dci.pQueueCreateInfos       = &qci;
     dci.enabledExtensionCount   = static_cast<u32>(dev_exts.size());
     dci.ppEnabledExtensionNames = dev_exts.data();
+    dci.pEnabledFeatures        = &enabled_feats;
     if (vk.CreateDevice(phys_dev, &dci, nullptr, &device) != VK_SUCCESS) return fail("vkCreateDevice failed.");
     if (!vk_load_device(vk, device)) return fail("Failed to load Vulkan device functions.");
 
@@ -213,18 +224,38 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     cbai.commandBufferCount = kMaxFramesInFlight;
     if (vk.AllocateCommandBuffers(device, &cbai, cmd_bufs) != VK_SUCCESS) return fail("vkAllocateCommandBuffers failed.");
 
+    // Post-process sampler (CLAMP_TO_EDGE linear for HDR scene + FXAA/RCAS/SSAA)
     VkSamplerCreateInfo smpci{};
     smpci.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     smpci.magFilter    = VK_FILTER_LINEAR;
     smpci.minFilter    = VK_FILTER_LINEAR;
+    smpci.mipmapMode   = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     smpci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     smpci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     smpci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (vk.CreateSampler(device, &smpci, nullptr, &linear_samp) != VK_SUCCESS) return fail("vkCreateSampler failed.");
 
+    // 3 Live-Switchable PBR Texture2DArray Samplers (REPEAT): 0=Bilinear, 1=Trilinear, 2=Trilinear+16x Aniso!
+    for (u32 s = 0; s < 3u; ++s) {
+        VkSamplerCreateInfo pci{};
+        pci.sType            = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        pci.magFilter        = VK_FILTER_LINEAR;
+        pci.minFilter        = VK_FILTER_LINEAR;
+        pci.mipmapMode       = (s == 0u) ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        pci.addressModeU     = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        pci.addressModeV     = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        pci.addressModeW     = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        pci.minLod           = 0.0f;
+        pci.maxLod           = (s == 0u) ? 0.0f : static_cast<f32>(PbrTextureArrayMips::kMipLevels - 1u);
+        pci.anisotropyEnable = (s == 2u && has_aniso) ? VK_TRUE : VK_FALSE;
+        pci.maxAnisotropy    = (s == 2u && has_aniso) ? max_aniso : 1.0f;
+        if (vk.CreateSampler(device, &pci, nullptr, &pbr_samps[s]) != VK_SUCCESS) return fail("vkCreateSampler(pbr) failed.");
+    }
+    applied_tex_filter = cfg.tex_filter;
+
     // Descriptor layout matching shaders/m1_christmas.slang:
-    //   b0=UBO, t0=HDR scene, t1=proc_albedo atlas, t2=proc_nrm_rgh atlas, s0=linear sampler!
-    VkDescriptorSetLayoutBinding bindings[5]{};
+    //   b0=UBO, t0=HDR scene, t1=proc_albedo 2DArray, t2=proc_nrm_rgh 2DArray, s0=linear_samp, s1=pbr_samp!
+    VkDescriptorSetLayoutBinding bindings[6]{};
     bindings[0].binding         = 0;
     bindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[0].descriptorCount = 1;
@@ -250,16 +281,21 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     bindings[4].descriptorCount = 1;
     bindings[4].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    bindings[5].binding         = 5;
+    bindings[5].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
+    bindings[5].descriptorCount = 1;
+    bindings[5].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 5;
+    dslci.bindingCount = 6;
     dslci.pBindings    = bindings;
     if (vk.CreateDescriptorSetLayout(device, &dslci, nullptr, &desc_layout) != VK_SUCCESS) return fail("vkCreateDescriptorSetLayout failed.");
 
     VkDescriptorPoolSize psizes[3]{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxFramesInFlight},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  kMaxFramesInFlight * 3u},
-        {VK_DESCRIPTOR_TYPE_SAMPLER,        kMaxFramesInFlight},
+        {VK_DESCRIPTOR_TYPE_SAMPLER,        kMaxFramesInFlight * 2u},
     };
     VkDescriptorPoolCreateInfo dpci{};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -300,16 +336,18 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
                            ubo_buf[i], true)) return fail("Failed creating SceneUniforms UBO.");
     }
 
-    // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all CPU cores!).
+    // Multi-threaded startup procedural PBR texture array baking (8 seamless 128x128 layers x 8 Toksvig mips!).
     ProceduralAtlas atlas{};
     bake_christmas_texture_atlas(atlas);
-    if (!upload_rgba8_texture(atlas.albedo_sparkle.data(), ProceduralAtlas::kWidth, ProceduralAtlas::kHeight,
-                              proc_albedo_img, proc_albedo_mem, proc_albedo_view)) {
-        return fail("Failed uploading procedural albedo atlas to Vulkan.");
+    PbrTextureArrayMips arr_mips{};
+    build_pbr_texture_array_mips(atlas, arr_mips);
+    if (!upload_pbr_array_mips(arr_mips.albedo_mips, PbrTextureArrayMips::kBaseSize, PbrTextureArrayMips::kMipLevels,
+                               proc_albedo_img, proc_albedo_mem, proc_albedo_view)) {
+        return fail("Failed uploading procedural albedo 2DArray mipmaps to Vulkan.");
     }
-    if (!upload_rgba8_texture(atlas.normal_rough.data(), ProceduralAtlas::kWidth, ProceduralAtlas::kHeight,
-                              proc_nrm_img, proc_nrm_mem, proc_nrm_view)) {
-        return fail("Failed uploading procedural normal atlas to Vulkan.");
+    if (!upload_pbr_array_mips(arr_mips.normal_mips, PbrTextureArrayMips::kBaseSize, PbrTextureArrayMips::kMipLevels,
+                               proc_nrm_img, proc_nrm_mem, proc_nrm_view)) {
+        return fail("Failed uploading procedural normal 2DArray mipmaps to Vulkan.");
     }
 
     if (!create_swapchain_and_targets(win.width, win.height, cfg)) return fail("Failed to create Vulkan swapchain & HDR16F targets.");
@@ -317,24 +355,50 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     return true;
 }
 
-bool RendererVk::upload_rgba8_texture(
-    const u8* rgba, u32 w, u32 h, VkImage& img, VkDeviceMemory& mem, VkImageView& view) {
-    VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4u;
+bool RendererVk::upload_pbr_array_mips(
+    const std::vector<u8> mips[8][8], u32 base_size, u32 mip_levels,
+    VkImage& img, VkDeviceMemory& mem, VkImageView& view) {
+    VkDeviceSize total_bytes = 0;
+    for (u32 layer = 0; layer < 8u; ++layer) {
+        for (u32 mip = 0; mip < mip_levels; ++mip) {
+            total_bytes += static_cast<VkDeviceSize>(mips[layer][mip].size());
+        }
+    }
     GpuBuffer staging{};
-    if (!create_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    if (!create_buffer(total_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        staging, true)) {
         return false;
     }
-    std::memcpy(staging.map, rgba, static_cast<std::size_t>(bytes));
+
+    std::vector<VkBufferImageCopy> copies;
+    copies.reserve(8u * mip_levels);
+    VkDeviceSize offset = 0;
+    u8* dst = static_cast<u8*>(staging.map);
+    for (u32 layer = 0; layer < 8u; ++layer) {
+        for (u32 mip = 0; mip < mip_levels; ++mip) {
+            const auto& src = mips[layer][mip];
+            u32 dim = max_val(1u, base_size >> mip);
+            std::memcpy(dst + offset, src.data(), src.size());
+            VkBufferImageCopy reg{};
+            reg.bufferOffset                    = offset;
+            reg.imageSubresource.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
+            reg.imageSubresource.mipLevel       = mip;
+            reg.imageSubresource.baseArrayLayer = layer;
+            reg.imageSubresource.layerCount     = 1;
+            reg.imageExtent                     = {dim, dim, 1};
+            copies.push_back(reg);
+            offset += static_cast<VkDeviceSize>(src.size());
+        }
+    }
 
     VkImageCreateInfo ici{};
     ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType     = VK_IMAGE_TYPE_2D;
     ici.format        = VK_FORMAT_R8G8B8A8_UNORM;
-    ici.extent        = {w, h, 1};
-    ici.mipLevels     = 1;
-    ici.arrayLayers   = 1;
+    ici.extent        = {base_size, base_size, 1};
+    ici.mipLevels     = mip_levels;
+    ici.arrayLayers   = 8;
     ici.samples       = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
     ici.usage         = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -359,11 +423,11 @@ bool RendererVk::upload_rgba8_texture(
     VkImageViewCreateInfo ivci{};
     ivci.sType                           = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     ivci.image                           = img;
-    ivci.viewType                        = VK_IMAGE_VIEW_TYPE_2D;
+    ivci.viewType                        = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     ivci.format                          = VK_FORMAT_R8G8B8A8_UNORM;
     ivci.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
-    ivci.subresourceRange.levelCount     = 1;
-    ivci.subresourceRange.layerCount     = 1;
+    ivci.subresourceRange.levelCount     = mip_levels;
+    ivci.subresourceRange.layerCount     = 8;
     if (vk.CreateImageView(device, &ivci, nullptr, &view) != VK_SUCCESS) {
         destroy_buffer(staging);
         return false;
@@ -384,17 +448,14 @@ bool RendererVk::upload_rgba8_texture(
     to_dst.dstQueueFamilyIndex         = VK_QUEUE_FAMILY_IGNORED;
     to_dst.image                       = img;
     to_dst.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    to_dst.subresourceRange.levelCount = 1;
-    to_dst.subresourceRange.layerCount = 1;
+    to_dst.subresourceRange.levelCount = mip_levels;
+    to_dst.subresourceRange.layerCount = 8;
     to_dst.dstAccessMask               = VK_ACCESS_TRANSFER_WRITE_BIT;
     vk.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                           0, 0, nullptr, 0, nullptr, 1, &to_dst);
 
-    VkBufferImageCopy region{};
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent                 = {w, h, 1};
-    vk.CmdCopyBufferToImage(cmd, staging.buf, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vk.CmdCopyBufferToImage(cmd, staging.buf, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            static_cast<u32>(copies.size()), copies.data());
 
     VkImageMemoryBarrier to_read = to_dst;
     to_read.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -416,14 +477,16 @@ bool RendererVk::upload_rgba8_texture(
 }
 
 void RendererVk::update_descriptors() {
+    u32 sf = min_val(static_cast<u32>(applied_tex_filter), 2u);
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
         VkDescriptorBufferInfo bi{ubo_buf[i].buf, 0, sizeof(SceneUniforms)};
         VkDescriptorImageInfo  ii_hdr{VK_NULL_HANDLE, hdr_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo  ii_alb{VK_NULL_HANDLE, proc_albedo_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo  ii_nrm{VK_NULL_HANDLE, proc_nrm_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkDescriptorImageInfo  si{linear_samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkDescriptorImageInfo  si_lin{linear_samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkDescriptorImageInfo  si_pbr{pbr_samps[sf], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
 
-        VkWriteDescriptorSet writes[5]{};
+        VkWriteDescriptorSet writes[6]{};
         writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet          = desc_sets[i];
         writes[0].dstBinding      = 0;
@@ -457,9 +520,16 @@ void RendererVk::update_descriptors() {
         writes[4].dstBinding      = 4;
         writes[4].descriptorCount = 1;
         writes[4].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
-        writes[4].pImageInfo      = &si;
+        writes[4].pImageInfo      = &si_lin;
 
-        vk.UpdateDescriptorSets(device, 5, writes, 0, nullptr);
+        writes[5].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[5].dstSet          = desc_sets[i];
+        writes[5].dstBinding      = 5;
+        writes[5].descriptorCount = 1;
+        writes[5].descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
+        writes[5].pImageInfo      = &si_pbr;
+
+        vk.UpdateDescriptorSets(device, 6, writes, 0, nullptr);
     }
 }
 
@@ -474,10 +544,14 @@ bool RendererVk::create_swapchain_and_targets(u32 width, u32 height, const Confi
         extent.height = clamp_val(height, caps.minImageExtent.height, caps.maxImageExtent.height);
     }
     if (extent.width == 0 || extent.height == 0) return false;
-    hdr_extent.width  = clamp_val(cfg.window_width, 640u, 5120u);
-    hdr_extent.height = clamp_val(cfg.window_height, 360u, 2880u);
-    applied_hdr_mode  = cfg.hdr_mode;
-    applied_uncapped  = (cfg.fps_cap == 0);
+    const u32 scale_pct = clamp_val(cfg.render_scale_pct, 75u, 200u);
+    const u32 max_w     = min_val(max_tex_dim, 7680u);
+    const u32 max_h     = min_val(max_tex_dim, 4320u);
+    hdr_extent.width    = clamp_val((cfg.window_width  * scale_pct + 50u) / 100u, 640u, max_w);
+    hdr_extent.height   = clamp_val((cfg.window_height * scale_pct + 50u) / 100u, 360u, max_h);
+    applied_hdr_mode    = cfg.hdr_mode;
+    applied_tex_filter  = cfg.tex_filter;
+    applied_uncapped    = (cfg.fps_cap == 0);
 
     u32 fmt_count = 0;
     vk.GetPhysicalDeviceSurfaceFormatsKHR(phys_dev, surface, &fmt_count, nullptr);
@@ -978,14 +1052,19 @@ bool RendererVk::draw_frame(
     const std::vector<UiVertex>& ui_verts) {
     if (win.width == 0 || win.height == 0) return true;
 
-    const u32 target_w = clamp_val(cfg.window_width, 640u, 5120u);
-    const u32 target_h = clamp_val(cfg.window_height, 360u, 2880u);
+    const u32 scale_pct = clamp_val(cfg.render_scale_pct, 75u, 200u);
+    const u32 target_w  = clamp_val((cfg.window_width  * scale_pct + 50u) / 100u, 640u, min_val(max_tex_dim, 7680u));
+    const u32 target_h  = clamp_val((cfg.window_height * scale_pct + 50u) / 100u, 360u, min_val(max_tex_dim, 4320u));
     if (win.resized || cfg.hdr_mode != applied_hdr_mode ||
         (cfg.fps_cap == 0) != applied_uncapped ||
         hdr_extent.width != target_w || hdr_extent.height != target_h) {
         vk.DeviceWaitIdle(device);
         destroy_swapchain_and_targets();
         if (!create_swapchain_and_targets(win.width, win.height, cfg)) return false;
+    } else if (cfg.tex_filter != applied_tex_filter) {
+        vk.DeviceWaitIdle(device);
+        applied_tex_filter = cfg.tex_filter;
+        update_descriptors();
     }
 
     vk.WaitForFences(device, 1, &in_flight[frame_idx], VK_TRUE, UINT64_MAX);
@@ -1154,6 +1233,9 @@ void RendererVk::shutdown() {
         if (proc_nrm_img)     vk.DestroyImage(device, proc_nrm_img, nullptr);
         if (proc_nrm_mem)     vk.FreeMemory(device, proc_nrm_mem, nullptr);
         if (linear_samp)      vk.DestroySampler(device, linear_samp, nullptr);
+        for (u32 s = 0; s < 3u; ++s) {
+            if (pbr_samps[s]) vk.DestroySampler(device, pbr_samps[s], nullptr);
+        }
         destroy_swapchain_and_targets();
         if (hdr_render_pass)  vk.DestroyRenderPass(device, hdr_render_pass, nullptr);
         if (post_render_pass) vk.DestroyRenderPass(device, post_render_pass, nullptr);

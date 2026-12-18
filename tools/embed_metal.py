@@ -64,7 +64,7 @@ def main() -> None:
 
     pbr_albedo_idx  = find_resource_slot(pbr_fs_sig,  "proc_albedo",  "texture", "pbr_fs")
     pbr_normal_idx  = find_resource_slot(pbr_fs_sig,  "proc_nrm_rgh", "texture", "pbr_fs")
-    pbr_samp_idx    = find_resource_slot(pbr_fs_sig,  "linear_samp",  "sampler", "pbr_fs")
+    pbr_samp_idx    = find_resource_slot(pbr_fs_sig,  "pbr_samp",     "sampler", "pbr_fs")
     post_hdr_idx    = find_resource_slot(post_fs_sig, "hdr_scene",    "texture", "post_fs")
     post_samp_idx   = find_resource_slot(post_fs_sig, "linear_samp",  "sampler", "post_fs")
 

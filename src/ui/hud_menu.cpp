@@ -334,7 +334,7 @@ i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 10;
     if (p == MenuPage::Controls) return 17;
     if (p == MenuPage::PartyMatch) return 9;
-    return 17;  // Advanced: 4 Sound + 5 Video + 6 Quality/C64 FX/FOV/Cap/Camera + Apply + Back
+    return 20;  // Advanced: 4 Sound + 5 Video + 9 Quality/Filter/AA/SSAA/C64/Flare/FOV/Cap/Cam + Apply + Back
 }
 
 void draw_gingerbread_face(UiBuilder& ui, f32 cx, f32 cy, f32 h, const GameWorld& w) {
@@ -1934,32 +1934,53 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             int q = (static_cast<int>(cfg.graphics_quality) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.graphics_quality = static_cast<GraphicsQuality>(q);
         } else if (cursor == 10 && (dir != 0 || activate)) {
+            int tf = (static_cast<int>(cfg.tex_filter) + (dir != 0 ? dir : 1) + 3) % 3;
+            cfg.tex_filter = static_cast<TexFilterMode>(tf);
+            std::snprintf(status_msg, sizeof(status_msg), "FILTER: %s (LIVE!)", tex_filter_label(cfg.tex_filter));
+            saved_flash = 2.0f;
+        } else if (cursor == 11 && (dir != 0 || activate)) {
+            int cur_aa = (cfg.fxaa_enabled && cfg.rcas_sharpen) ? 0 : (cfg.fxaa_enabled ? 1 : (cfg.rcas_sharpen ? 2 : 3));
+            int nxt_aa = (cur_aa + (dir != 0 ? dir : 1) + 4) % 4;
+            cfg.fxaa_enabled = (nxt_aa == 0 || nxt_aa == 1);
+            cfg.rcas_sharpen = (nxt_aa == 0 || nxt_aa == 2);
+            std::snprintf(status_msg, sizeof(status_msg), "AA/SHARPEN: %s (LIVE!)",
+                          nxt_aa == 0 ? "FXAA + RCAS" : (nxt_aa == 1 ? "FXAA ONLY" : (nxt_aa == 2 ? "RCAS ONLY" : "OFF")));
+            saved_flash = 2.0f;
+        } else if (cursor == 12 && (dir != 0 || activate)) {
+            const u32 scales[5] = {75, 100, 125, 150, 200};
+            int idx = 1;
+            for (int i = 0; i < 5; ++i) if (cfg.render_scale_pct == scales[i]) idx = i;
+            cfg.render_scale_pct = scales[(idx + (dir != 0 ? dir : 1) + 5) % 5];
+            std::snprintf(status_msg, sizeof(status_msg), "RENDER SCALE: %u%% (%s)!",
+                          cfg.render_scale_pct, cfg.render_scale_pct > 100 ? "SSAA SUPERSAMPLED" : (cfg.render_scale_pct < 100 ? "PERF UPSCALE" : "NATIVE"));
+            saved_flash = 2.4f;
+        } else if (cursor == 13 && (dir != 0 || activate)) {
             int fx = (static_cast<int>(cfg.demoscene_fx) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.demoscene_fx = static_cast<DemosceneFxLevel>(fx);
-        } else if (cursor == 11 && (dir != 0 || activate)) {
+        } else if (cursor == 14 && (dir != 0 || activate)) {
             cfg.anamorphic_flares = !cfg.anamorphic_flares;
-        } else if (cursor == 12 && dir != 0) {
+        } else if (cursor == 15 && dir != 0) {
             cfg.fov_fps  = clamp_val(cfg.fov_fps  + static_cast<f32>(dir) * 5.0f, 75.0f, 120.0f);
             cfg.fov_6dof = clamp_val(cfg.fov_6dof + static_cast<f32>(dir) * 5.0f, 80.0f, 125.0f);
-        } else if (cursor == 13 && (dir != 0 || activate)) {
+        } else if (cursor == 16 && (dir != 0 || activate)) {
             const u32 caps[5] = {0, 60, 120, 144, 240};
             int idx = 0;
             for (int i = 0; i < 5; ++i) if (cfg.fps_cap == caps[i]) idx = i;
             cfg.fps_cap = caps[(idx + (dir != 0 ? dir : 1) + 5) % 5];
-        } else if (cursor == 14 && (dir != 0 || activate)) {
+        } else if (cursor == 17 && (dir != 0 || activate)) {
             cfg.third_person = !cfg.third_person;
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CAMERA: %s!", cfg.third_person ? "3RD-PERSON" : "1ST-PERSON");
             saved_flash = 1.8f;
-        } else if (cursor == 15 && activate) {
+        } else if (cursor == 18 && activate) {
             act.apply_video_res = true;
             act.save_config_now = true;
-            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u (%s) & SAVED!",
+            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u @ %u%% (%s) & SAVED!",
                           cfg.fullscreen ? "FULLSCREEN" : "WINDOWED",
-                          cfg.window_width, cfg.window_height,
+                          cfg.window_width, cfg.window_height, cfg.render_scale_pct,
                           cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR" : "AUTO"));
             saved_flash = 2.6f;
-        } else if (cursor == 16 && activate) {
+        } else if (cursor == 19 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
             cursor = 4;
@@ -2503,7 +2524,7 @@ void build_hud_and_menu_ui(
                                                                 : "Advanced - Sound, Video & C64 FX";
     ui.text_script_centered(0.50f, 0.120f, 0.030f, title, 1.0f, 0.94f, 0.72f, 1.0f, true);
 
-    char rows[18][96];
+    char rows[22][96];
     i32 count = page_item_count(ui_state.page);
 
     if (ui_state.page == MenuPage::Main) {
@@ -2573,28 +2594,35 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[8],  sizeof(rows[8]),  "   HDR OUTPUT       : < %s >",
                       cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR10 / EDR" : "AUTO"));
         std::snprintf(rows[9],  sizeof(rows[9]),  "C. GRAPHICS QUALITY : < %s >", graphics_quality_label(cfg.graphics_quality));
-        std::snprintf(rows[10], sizeof(rows[10]), "   DEMOSCENE C64 FX : < %s >", demoscene_fx_label(cfg.demoscene_fx));
-        std::snprintf(rows[11], sizeof(rows[11]), "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
-        std::snprintf(rows[12], sizeof(rows[12]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
+        std::snprintf(rows[10], sizeof(rows[10]), "   TEXTURE FILTER   : < %s >", tex_filter_label(cfg.tex_filter));
+        const char* aa_lbl = (cfg.fxaa_enabled && cfg.rcas_sharpen) ? "FXAA + RCAS SHARPEN"
+                           : (cfg.fxaa_enabled ? "FXAA ONLY" : (cfg.rcas_sharpen ? "RCAS SHARPEN ONLY" : "OFF"));
+        std::snprintf(rows[11], sizeof(rows[11]), "   AA + SHARPENING  : < %s >", aa_lbl);
+        const char* ss_tag = (cfg.render_scale_pct > 100u) ? "SSAA"
+                           : (cfg.render_scale_pct < 100u ? "PERF + RCAS" : "NATIVE");
+        std::snprintf(rows[12], sizeof(rows[12]), "   SUPERSAMPLING    : < %u%% (%s) >", cfg.render_scale_pct, ss_tag);
+        std::snprintf(rows[13], sizeof(rows[13]), "   DEMOSCENE C64 FX : < %s >", demoscene_fx_label(cfg.demoscene_fx));
+        std::snprintf(rows[14], sizeof(rows[14]), "   ANAMORPHIC FLARE : < %s >", cfg.anamorphic_flares ? "ON" : "OFF");
+        std::snprintf(rows[15], sizeof(rows[15]), "   FIELD OF VIEW    : < %.0f DEG >", cfg.fov_fps);
         if (cfg.fps_cap == 0) {
-            std::snprintf(rows[13], sizeof(rows[13]), "   FPS CAP          : < UNCAPPED >");
+            std::snprintf(rows[16], sizeof(rows[16]), "   FPS CAP          : < UNCAPPED >");
         } else {
-            std::snprintf(rows[13], sizeof(rows[13]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
+            std::snprintf(rows[16], sizeof(rows[16]), "   FPS CAP          : < %u FPS >", cfg.fps_cap);
         }
-        std::snprintf(rows[14], sizeof(rows[14]), "   CAMERA VIEW      : < %s > [V]",
+        std::snprintf(rows[17], sizeof(rows[17]), "   CAMERA VIEW      : < %s > [V]",
                       cfg.third_person ? "3RD-PERSON" : "1ST-PERSON");
-        std::snprintf(rows[15], sizeof(rows[15]), ">>> APPLY VIDEO, RES & HDR + SAVE <<<");
-        std::snprintf(rows[16], sizeof(rows[16]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[18], sizeof(rows[18]), ">>> APPLY VIDEO, SSAA & HDR + SAVE <<<");
+        std::snprintf(rows[19], sizeof(rows[19]), "<- BACK TO MAIN MENU");
     }
 
     const f32 list_top = 0.215f;
     const f32 row_h    = 0.60f / static_cast<f32>(count);
-    const f32 font_h   = clamp_val(row_h * 0.56f, 0.015f, 0.025f);
+    const f32 font_h   = clamp_val(row_h * 0.56f, 0.013f, 0.025f);
 
     for (i32 r = 0; r < count; ++r) {
         f32 ry = list_top + static_cast<f32>(r) * row_h;
         bool sel = (r == ui_state.cursor);
-        bool is_apply = (ui_state.page == MenuPage::Advanced && r == 15);
+        bool is_apply = (ui_state.page == MenuPage::Advanced && r == 18);
         if (sel) {
             ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0025f, 1.0f, 0.84f, 0.24f, 1.0f,
                           is_apply ? 0.08f : 0.42f, is_apply ? 0.48f : 0.08f, is_apply ? 0.22f : 0.14f, 0.96f);

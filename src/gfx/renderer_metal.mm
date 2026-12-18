@@ -31,7 +31,8 @@ struct MetalImpl {
     id<MTLFunction>            ui_fs           = nil;
     id<MTLDepthStencilState>   depth_sky_eq    = nil;
     id<MTLDepthStencilState>   depth_revz      = nil;
-    id<MTLSamplerState>        linear_sampler  = nil;
+    id<MTLSamplerState>        linear_sampler  = nil;  // Post-process ClampToEdge linear sampler
+    id<MTLSamplerState>        pbr_samplers[3] = {};   // 0=Bilinear, 1=Trilinear, 2=Trilinear+16x Aniso (Repeat!)
 
     bool    supports_edr     = false;
     HdrMode applied_hdr_mode = HdrMode::Auto;
@@ -262,9 +263,22 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
     sd.minFilter    = MTLSamplerMinMagFilterLinear;
     sd.magFilter    = MTLSamplerMinMagFilterLinear;
+    sd.mipFilter    = MTLSamplerMipFilterNotMipmapped;
     sd.sAddressMode = MTLSamplerAddressModeClampToEdge;
     sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
     m->linear_sampler = [m->device newSamplerStateWithDescriptor:sd];
+
+    // 3 Live-Switchable PBR Texture2DArray Samplers (Repeat): 0=Bilinear, 1=Trilinear, 2=Trilinear+16x Aniso!
+    for (u32 s = 0; s < 3u; ++s) {
+        MTLSamplerDescriptor* psd = [[MTLSamplerDescriptor alloc] init];
+        psd.minFilter     = MTLSamplerMinMagFilterLinear;
+        psd.magFilter     = MTLSamplerMinMagFilterLinear;
+        psd.mipFilter     = (s == 0u) ? MTLSamplerMipFilterNotMipmapped : MTLSamplerMipFilterLinear;
+        psd.sAddressMode  = MTLSamplerAddressModeRepeat;
+        psd.tAddressMode  = MTLSamplerAddressModeRepeat;
+        psd.maxAnisotropy = (s == 2u) ? 16 : 1;
+        m->pbr_samplers[s] = [m->device newSamplerStateWithDescriptor:psd];
+    }
 
     m->inflight_sem = dispatch_semaphore_create(kMaxFramesInFlight);
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
@@ -273,24 +287,37 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
         m->ui_vb[i]  = [m->device newBufferWithLength:6 * 1024 * 1024 options:MTLResourceStorageModeShared];
     }
 
-    // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all M-series cores!).
+    // Multi-threaded startup procedural PBR Texture2DArray baking (8 seamless 128x128 layers x 8 Toksvig mips!).
     ProceduralAtlas atlas{};
     bake_christmas_texture_atlas(atlas);
+    PbrTextureArrayMips arr_mips{};
+    build_pbr_texture_array_mips(atlas, arr_mips);
     {
-        MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                      width:ProceduralAtlas::kWidth
-                                                                                     height:ProceduralAtlas::kHeight
-                                                                                  mipmapped:NO];
-        td.storageMode = MTLStorageModeShared;
-        td.usage       = MTLTextureUsageShaderRead;
-        MTLRegion reg  = MTLRegionMake2D(0, 0, ProceduralAtlas::kWidth, ProceduralAtlas::kHeight);
-        NSUInteger bpr = ProceduralAtlas::kWidth * 4;
+        MTLTextureDescriptor* td = [[MTLTextureDescriptor alloc] init];
+        td.textureType      = MTLTextureType2DArray;
+        td.pixelFormat      = MTLPixelFormatRGBA8Unorm;
+        td.width            = PbrTextureArrayMips::kBaseSize;
+        td.height           = PbrTextureArrayMips::kBaseSize;
+        td.arrayLength      = PbrTextureArrayMips::kLayers;
+        td.mipmapLevelCount = PbrTextureArrayMips::kMipLevels;
+        td.storageMode      = MTLStorageModeShared;
+        td.usage            = MTLTextureUsageShaderRead;
 
         m->proc_albedo_tex = [m->device newTextureWithDescriptor:td];
-        [m->proc_albedo_tex replaceRegion:reg mipmapLevel:0 withBytes:atlas.albedo_sparkle.data() bytesPerRow:bpr];
-
-        m->proc_nrm_tex = [m->device newTextureWithDescriptor:td];
-        [m->proc_nrm_tex replaceRegion:reg mipmapLevel:0 withBytes:atlas.normal_rough.data() bytesPerRow:bpr];
+        m->proc_nrm_tex    = [m->device newTextureWithDescriptor:td];
+        for (u32 layer = 0; layer < PbrTextureArrayMips::kLayers; ++layer) {
+            for (u32 mip = 0; mip < PbrTextureArrayMips::kMipLevels; ++mip) {
+                u32 dim = max_val(1u, PbrTextureArrayMips::kBaseSize >> mip);
+                MTLRegion reg = MTLRegionMake2D(0, 0, dim, dim);
+                NSUInteger bpr = dim * 4u;
+                [m->proc_albedo_tex replaceRegion:reg mipmapLevel:mip slice:layer
+                                        withBytes:arr_mips.albedo_mips[layer][mip].data()
+                                      bytesPerRow:bpr bytesPerImage:bpr * dim];
+                [m->proc_nrm_tex    replaceRegion:reg mipmapLevel:mip slice:layer
+                                        withBytes:arr_mips.normal_mips[layer][mip].data()
+                                      bytesPerRow:bpr bytesPerImage:bpr * dim];
+            }
+        }
     }
 
     ensure_render_targets(m, win.width, win.height);
@@ -345,10 +372,11 @@ bool RendererMetal::draw_frame(
             return true;
         }
 
-        // Render 3D HDR scene at configured Video Resolution (720p/1080p/QHD/4K/5120x1440/Custom),
-        // while Pass 2 composites + draws the 2D Dashboard & Config Menu at 100% razor-sharp native Retina!
-        u32 rt_w = clamp_val(cfg.window_width, 640u, 5120u);
-        u32 rt_h = clamp_val(cfg.window_height, 360u, 2880u);
+        // Render 3D HDR scene at configured Video Resolution * Supersampling Render Scale (75%..200% SSAA!),
+        // while Pass 2 composites + runs FXAA/RCAS + draws 2D HUD at 100% razor-sharp native Retina!
+        u32 scale_pct = clamp_val(cfg.render_scale_pct, 75u, 200u);
+        u32 rt_w = clamp_val((cfg.window_width  * scale_pct + 50u) / 100u, 640u, 7680u);
+        u32 rt_h = clamp_val((cfg.window_height * scale_pct + 50u) / 100u, 360u, 4320u);
         ensure_render_targets(m, rt_w, rt_h);
 
         u32 fi = m->frame_idx;
@@ -393,9 +421,10 @@ bool RendererMetal::draw_frame(
             [enc setDepthStencilState:m->depth_revz];
             [enc setFrontFacingWinding:MTLWindingCounterClockwise];
             [enc setCullMode:MTLCullModeBack];
+            u32 sf = min_val(static_cast<u32>(cfg.tex_filter), 2u);
             [enc setFragmentTexture:m->proc_albedo_tex atIndex:kM1MetalPbrAlbedoTexIndex];
             [enc setFragmentTexture:m->proc_nrm_tex    atIndex:kM1MetalPbrNormalTexIndex];
-            [enc setFragmentSamplerState:m->linear_sampler atIndex:kM1MetalPbrSamplerIndex];
+            [enc setFragmentSamplerState:m->pbr_samplers[sf] atIndex:kM1MetalPbrSamplerIndex];
 
             if (m->static_ic > 0 && m->static_vb && m->static_ib) {
                 [enc setVertexBuffer:m->static_vb offset:0 atIndex:kM1MetalVertBufIndex];
