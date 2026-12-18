@@ -4,6 +4,8 @@
 #define NOMINMAX
 #include <windows.h>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include "audio/sound_engine.h"
@@ -15,8 +17,10 @@
 #include "platform/platform.h"
 #include "ui/hud_menu.h"
 
-int main(int argc, char** argv) {
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     using namespace cd;
+    int    argc = __argc;
+    char** argv = __argv;
 
     Config cfg{};
     if (!load_config("config.ini", cfg)) {
@@ -32,7 +36,7 @@ int main(int argc, char** argv) {
     // Built-in Headless Dedicated Server mode (`ChristmasDreams.exe --dedicated --level 1 --port 27125 --bots 7`)!
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--dedicated") == 0 || std::strcmp(argv[i], "-dedicated") == 0) {
-            if (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole()) {
+            if (AttachConsole(ATTACH_PARENT_PROCESS)) {
                 std::freopen("CONOUT$", "w", stdout);
             }
             maybe_run_dedicated_server(argc, argv, cfg, &platform_time_sec, [](u32 ms) { Sleep(ms); });

@@ -70,6 +70,28 @@ jobs:
         shell: pwsh
         run: .\build\Release\test_m0_core.exe
 
+      - name: Authenticode Code-Sign ChristmasDreams.exe (when signing secret is configured)
+        shell: pwsh
+        env:
+          WIN_SIGN_PFX_BASE64: ${{ secrets.WIN_SIGN_PFX_BASE64 }}
+          WIN_SIGN_PFX_PASSWORD: ${{ secrets.WIN_SIGN_PFX_PASSWORD }}
+        run: |
+          $exe = "build/Release/ChristmasDreams.exe"
+          if ($env:WIN_SIGN_PFX_BASE64 -and $env:WIN_SIGN_PFX_PASSWORD) {
+            $pfx = "$env:RUNNER_TEMP\cdi_codesign.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_SIGN_PFX_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            & $signtool.FullName sign /f $pfx /p $env:WIN_SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "CDInteractive - Christmas Dreams" /du "https://github.com/fjhuerta-67/christmas-dreams" $exe
+            if ($LASTEXITCODE -ne 0) { Remove-Item -Force $pfx -ErrorAction SilentlyContinue; exit $LASTEXITCODE }
+            & $signtool.FullName verify /pa /v $exe
+            Remove-Item -Force $pfx -ErrorAction SilentlyContinue
+            Write-Host "SIGNED & VERIFIED ChristmasDreams.exe with Authenticode SHA-256 + RFC-3161 timestamp!"
+          } else {
+            Write-Host "WIN_SIGN_PFX_BASE64 secret not configured yet -> shipping hardened unsigned PE (see docs/CODE_SIGNING.md)."
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          Write-Host "SHA256(ChristmasDreams.exe) = $hash"
+
       - name: Enforce Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
         shell: pwsh
         run: python tools/check_size.py build/Release/ChristmasDreams.exe 737280

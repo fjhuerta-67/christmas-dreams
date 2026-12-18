@@ -4,35 +4,16 @@
 #define NOMINMAX
 #include <windows.h>
 #include <mmsystem.h>
+#include <xinput.h>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "platform/platform.h"
 
 namespace cd {
 
 namespace {
-
-// Minimal ABI-exact XInput structs (dynamically loaded from xinput1_4 / 1_3 / 9_1_0 — 0 extra .lib dependencies!)
-struct CdXInputGamepad {
-    WORD  wButtons;
-    BYTE  bLeftTrigger;
-    BYTE  bRightTrigger;
-    SHORT sThumbLX;
-    SHORT sThumbLY;
-    SHORT sThumbRX;
-    SHORT sThumbRY;
-};
-struct CdXInputState {
-    DWORD           dwPacketNumber;
-    CdXInputGamepad Gamepad;
-};
-struct CdXInputVibration {
-    WORD wLeftMotorSpeed;
-    WORD wRightMotorSpeed;
-};
-using XInputGetStateFn = DWORD(WINAPI*)(DWORD, CdXInputState*);
-using XInputSetStateFn = DWORD(WINAPI*)(DWORD, CdXInputVibration*);
 
 struct Win32State {
     PlatformWindow*     win   = nullptr;
@@ -46,11 +27,9 @@ struct Win32State {
     LARGE_INTEGER       qpc_start{};
     int                 wheel_accum   = 0;
 
-    // Universal PC Gamepad state (Layer 1: XInput 0..3, Layer 2: winmm joyGetPosEx HID/DirectInput 0..15)
-    bool             xinput_probed = false;
-    XInputGetStateFn xinput_get    = nullptr;
-    XInputSetStateFn xinput_set    = nullptr;
+    // Universal PC Gamepad state (Layer 1: Standard XInput 0..3, Layer 2: winmm joyGetPosEx HID/DirectInput 0..15)
     DWORD            active_xslot  = 0;
+    bool             xinput_active = false;
     bool             prev_a = false, prev_b = false, prev_x = false, prev_y = false;
     bool             prev_lb = false, prev_rb = false, prev_r3 = false;
     bool             prev_start = false, prev_back = false;
@@ -87,52 +66,41 @@ void poll_windows_gamepad(PlatformInputState& input) {
     input.pad_start = input.pad_back = false;
     input.pad_a_edge = input.pad_lb_edge = input.pad_rb_edge = false;
 
-    if (!g_w32.xinput_probed) {
-        g_w32.xinput_probed = true;
-        const char* dlls[3] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
-        for (int i = 0; i < 3 && !g_w32.xinput_get; ++i) {
-            if (HMODULE mod = LoadLibraryA(dlls[i])) {
-                g_w32.xinput_get = reinterpret_cast<XInputGetStateFn>(GetProcAddress(mod, "XInputGetState"));
-                g_w32.xinput_set = reinterpret_cast<XInputSetStateFn>(GetProcAddress(mod, "XInputSetState"));
-            }
-        }
-    }
-
     bool dup = false, ddown = false, dleft = false, dright = false;
     f32 raw_lx = 0.0f, raw_ly = 0.0f, raw_rx = 0.0f, raw_ry = 0.0f;
+    g_w32.xinput_active = false;
 
-    // Layer 1: Native XInput (Xbox Series X|S, Xbox One, Xbox 360, 8BitDo X-mode, ROG Ally, Steam Input, DS4Windows)
-    if (g_w32.xinput_get) {
-        for (DWORD slot = 0; slot < 4u; ++slot) {
-            CdXInputState xs{};
-            if (g_w32.xinput_get(slot, &xs) == 0u) {
-                const auto& gp = xs.Gamepad;
-                input.pad_connected = true;
-                g_w32.active_xslot  = slot;
-                std::snprintf(input.pad_label, sizeof(input.pad_label), "XBOX/XINPUT P%u", static_cast<unsigned>(slot + 1u));
-                raw_lx = clamp_val(static_cast<f32>(gp.sThumbLX) / 32767.0f, -1.0f, 1.0f);
-                raw_ly = clamp_val(static_cast<f32>(gp.sThumbLY) / 32767.0f, -1.0f, 1.0f);
-                raw_rx = clamp_val(static_cast<f32>(gp.sThumbRX) / 32767.0f, -1.0f, 1.0f);
-                raw_ry = clamp_val(static_cast<f32>(gp.sThumbRY) / 32767.0f, -1.0f, 1.0f);
-                input.pad_lt = (gp.bLeftTrigger  > 30u) ? clamp_val(static_cast<f32>(gp.bLeftTrigger  - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
-                input.pad_rt = (gp.bRightTrigger > 30u) ? clamp_val(static_cast<f32>(gp.bRightTrigger - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
-                WORD b = gp.wButtons;
-                dup    = (b & 0x0001u) != 0u;
-                ddown  = (b & 0x0002u) != 0u;
-                dleft  = (b & 0x0004u) != 0u;
-                dright = (b & 0x0008u) != 0u;
-                input.pad_start = (b & 0x0010u) != 0u;
-                input.pad_back  = (b & 0x0020u) != 0u;
-                input.pad_l3    = (b & 0x0040u) != 0u;
-                input.pad_r3    = (b & 0x0080u) != 0u;
-                input.pad_lb    = (b & 0x0100u) != 0u;
-                input.pad_rb    = (b & 0x0200u) != 0u;
-                input.pad_a     = (b & 0x1000u) != 0u;
-                input.pad_b     = (b & 0x2000u) != 0u;
-                input.pad_x     = (b & 0x4000u) != 0u;
-                input.pad_y     = (b & 0x8000u) != 0u;
-                break;
-            }
+    // Layer 1: Standard XInput (Xbox Series X|S, Xbox One, Xbox 360, 8BitDo X-mode, ROG Ally, Steam Input, DS4Windows)
+    for (DWORD slot = 0; slot < 4u; ++slot) {
+        XINPUT_STATE xs{};
+        if (XInputGetState(slot, &xs) == ERROR_SUCCESS) {
+            const auto& gp = xs.Gamepad;
+            input.pad_connected = true;
+            g_w32.xinput_active = true;
+            g_w32.active_xslot  = slot;
+            std::snprintf(input.pad_label, sizeof(input.pad_label), "XBOX/XINPUT P%u", static_cast<unsigned>(slot + 1u));
+            raw_lx = clamp_val(static_cast<f32>(gp.sThumbLX) / 32767.0f, -1.0f, 1.0f);
+            raw_ly = clamp_val(static_cast<f32>(gp.sThumbLY) / 32767.0f, -1.0f, 1.0f);
+            raw_rx = clamp_val(static_cast<f32>(gp.sThumbRX) / 32767.0f, -1.0f, 1.0f);
+            raw_ry = clamp_val(static_cast<f32>(gp.sThumbRY) / 32767.0f, -1.0f, 1.0f);
+            input.pad_lt = (gp.bLeftTrigger  > 30u) ? clamp_val(static_cast<f32>(gp.bLeftTrigger  - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
+            input.pad_rt = (gp.bRightTrigger > 30u) ? clamp_val(static_cast<f32>(gp.bRightTrigger - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
+            WORD b = gp.wButtons;
+            dup    = (b & 0x0001u) != 0u;
+            ddown  = (b & 0x0002u) != 0u;
+            dleft  = (b & 0x0004u) != 0u;
+            dright = (b & 0x0008u) != 0u;
+            input.pad_start = (b & 0x0010u) != 0u;
+            input.pad_back  = (b & 0x0020u) != 0u;
+            input.pad_l3    = (b & 0x0040u) != 0u;
+            input.pad_r3    = (b & 0x0080u) != 0u;
+            input.pad_lb    = (b & 0x0100u) != 0u;
+            input.pad_rb    = (b & 0x0200u) != 0u;
+            input.pad_a     = (b & 0x1000u) != 0u;
+            input.pad_b     = (b & 0x2000u) != 0u;
+            input.pad_x     = (b & 0x4000u) != 0u;
+            input.pad_y     = (b & 0x8000u) != 0u;
+            break;
         }
     }
 
@@ -314,11 +282,13 @@ KeyCode win_vk_to_keycode(WPARAM wp) {
     if (wp >= '0' && wp <= '9') return static_cast<KeyCode>(static_cast<u32>(KeyCode::Num0) + static_cast<u32>(wp - '0'));
     if (wp >= VK_NUMPAD0 && wp <= VK_NUMPAD9) return static_cast<KeyCode>(static_cast<u32>(KeyCode::Num0) + static_cast<u32>(wp - VK_NUMPAD0));
     switch (wp) {
-        case VK_SPACE:   return KeyCode::Space;
+        case VK_SPACE:    return KeyCode::Space;
         case VK_SHIFT:
-        case VK_LSHIFT:  return KeyCode::LShift;
+        case VK_LSHIFT:
+        case VK_RSHIFT:   return KeyCode::LShift;
         case VK_CONTROL:
-        case VK_LCONTROL:return KeyCode::LCtrl;
+        case VK_LCONTROL:
+        case VK_RCONTROL: return KeyCode::LCtrl;
         case VK_TAB:     return KeyCode::Tab;
         case VK_UP:      return KeyCode::Up;
         case VK_DOWN:    return KeyCode::Down;
@@ -346,6 +316,10 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_KILLFOCUS:
             set_mouse_lock_impl(hwnd, false);
+            if (g_w32.input) {
+                std::memset(g_w32.input->key_down, 0, sizeof(g_w32.input->key_down));
+                g_w32.input->mouse_left = false;
+            }
             return 0;
         case WM_MOUSEMOVE:
             if (g_w32.input && g_w32.win && g_w32.win->width > 0 && g_w32.win->height > 0) {
@@ -396,11 +370,22 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_SYSKEYDOWN:
-            if (g_w32.input && wp == VK_RETURN && ((lp & (1 << 29)) != 0) && ((lp & (1 << 30)) == 0)) {
-                g_w32.input->req_toggle_fullscreen = true;  // Alt+Enter -> Borderless Fullscreen (Direct Flip!)
-                return 0;
+            if (g_w32.input) {
+                KeyCode kc = win_vk_to_keycode(wp);
+                if (kc != KeyCode::None) g_w32.input->key_down[static_cast<u32>(kc)] = true;
+                if (wp == VK_RETURN && ((lp & (1 << 29)) != 0) && ((lp & (1 << 30)) == 0)) {
+                    g_w32.input->req_toggle_fullscreen = true;  // Alt+Enter -> Borderless Fullscreen (Direct Flip!)
+                    return 0;
+                }
             }
             return DefWindowProcA(hwnd, msg, wp, lp);
+        case WM_KEYUP:
+        case WM_SYSKEYUP:
+            if (g_w32.input) {
+                KeyCode kc = win_vk_to_keycode(wp);
+                if (kc != KeyCode::None) g_w32.input->key_down[static_cast<u32>(kc)] = false;
+            }
+            return (msg == WM_KEYUP) ? 0 : DefWindowProcA(hwnd, msg, wp, lp);
         case WM_SYSCHAR:
             if (wp == VK_RETURN && ((lp & (1 << 29)) != 0)) return 0;  // Silence Windows Alt+Enter beep
             return DefWindowProcA(hwnd, msg, wp, lp);
@@ -413,41 +398,44 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_KEYDOWN:
-            if (g_w32.input && ((lp & (1 << 30)) == 0)) {
+            if (g_w32.input) {
                 KeyCode kc = win_vk_to_keycode(wp);
-                if (kc != KeyCode::None) g_w32.input->menu_ev.any_key = kc;
-                if (kc >= KeyCode::Num0 && kc <= KeyCode::Num9) {
-                    g_w32.input->menu_ev.typed_digit = static_cast<char>('0' + (static_cast<int>(kc) - static_cast<int>(KeyCode::Num0)));
+                if (kc != KeyCode::None) g_w32.input->key_down[static_cast<u32>(kc)] = true;
+                if ((lp & (1 << 30)) == 0) {
+                    if (kc != KeyCode::None) g_w32.input->menu_ev.any_key = kc;
+                    if (kc >= KeyCode::Num0 && kc <= KeyCode::Num9) {
+                        g_w32.input->menu_ev.typed_digit = static_cast<char>('0' + (static_cast<int>(kc) - static_cast<int>(KeyCode::Num0)));
+                    }
+                    if (wp == '1') g_w32.input->req_weapon      = 0;  // 1: Flute
+                    if (wp == '2') g_w32.input->req_weapon      = 1;  // 2: CandyThrower
+                    if (wp == '3') g_w32.input->req_weapon      = 2;  // 3: Party Popper
+                    if (wp == '4') g_w32.input->req_weapon      = 3;  // 4: Confetti Grenade Launcher
+                    if (wp == '5') g_w32.input->req_weapon      = 4;  // 5: Whipped Cream BFG
+                    if (wp == VK_TAB)    g_w32.input->req_toggle_mode       = true;
+                    if (wp == VK_F1)     g_w32.input->req_mode_fps          = true;
+                    if (wp == VK_F2)     g_w32.input->req_mode_6dof         = true;
+                    if (wp == VK_OEM_4)  g_w32.input->req_level_step        = -1;  // '[' Prev Level
+                    if (wp == VK_OEM_6)  g_w32.input->req_level_step        =  1;  // ']' Next Level
+                    if (wp == VK_F4)     g_w32.input->req_fx_toggle         =  8;  // F4 -> Cycle All 7 Reality-Bending FX Modes!
+                    if (wp == VK_F5)     g_w32.input->req_fx_toggle         =  1;  // F5 -> 8-Bit Mode!
+                    if (wp == VK_F6)     g_w32.input->req_fx_toggle         =  2;  // F6 -> Old CRT TV Mode!
+                    if (wp == VK_F7)     g_w32.input->req_fx_toggle         =  3;  // F7 -> Hallucination Mode!
+                    if (wp == VK_F8)     g_w32.input->req_fx_toggle         =  4;  // F8 -> Lower 3D Disco Ball!
+                    if (wp == VK_F9)     g_w32.input->req_ending_video      = true; // F9 -> Watch Old-School Cartoon Ending!
+                    if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
+                    if (wp == VK_F12)    g_w32.input->req_secret_credits    = true; // F12 -> Hidden CDInteractive Credits!
+                    if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
+                    if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
+                    if (wp == 'Z')       g_w32.input->req_zoom_cycle        = true; // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
+                    if (wp == 'N')       g_w32.input->req_new_seed          = true;
+                    if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
+                    if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
+                    if (wp == VK_DOWN)   g_w32.input->menu_ev.nav_down    = true;
+                    if (wp == VK_LEFT)   g_w32.input->menu_ev.nav_left    = true;
+                    if (wp == VK_RIGHT)  g_w32.input->menu_ev.nav_right   = true;
+                    if (wp == VK_RETURN) g_w32.input->menu_ev.nav_enter   = true;
+                    if (wp == VK_BACK)   g_w32.input->menu_ev.backspace   = true;
                 }
-                if (wp == '1') g_w32.input->req_weapon      = 0;  // 1: Flute
-                if (wp == '2') g_w32.input->req_weapon      = 1;  // 2: CandyThrower
-                if (wp == '3') g_w32.input->req_weapon      = 2;  // 3: Party Popper
-                if (wp == '4') g_w32.input->req_weapon      = 3;  // 4: Confetti Grenade Launcher
-                if (wp == '5') g_w32.input->req_weapon      = 4;  // 5: Whipped Cream BFG
-                if (wp == VK_TAB)    g_w32.input->req_toggle_mode       = true;
-                if (wp == VK_F1)     g_w32.input->req_mode_fps          = true;
-                if (wp == VK_F2)     g_w32.input->req_mode_6dof         = true;
-                if (wp == VK_OEM_4)  g_w32.input->req_level_step        = -1;  // '[' Prev Level
-                if (wp == VK_OEM_6)  g_w32.input->req_level_step        =  1;  // ']' Next Level
-                if (wp == VK_F4)     g_w32.input->req_fx_toggle         =  8;  // F4 -> Cycle All 7 Reality-Bending FX Modes!
-                if (wp == VK_F5)     g_w32.input->req_fx_toggle         =  1;  // F5 -> 8-Bit Mode!
-                if (wp == VK_F6)     g_w32.input->req_fx_toggle         =  2;  // F6 -> Old CRT TV Mode!
-                if (wp == VK_F7)     g_w32.input->req_fx_toggle         =  3;  // F7 -> Hallucination Mode!
-                if (wp == VK_F8)     g_w32.input->req_fx_toggle         =  4;  // F8 -> Lower 3D Disco Ball!
-                if (wp == VK_F9)     g_w32.input->req_ending_video      = true; // F9 -> Watch Old-School Cartoon Ending!
-                if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
-                if (wp == VK_F12)    g_w32.input->req_secret_credits    = true; // F12 -> Hidden CDInteractive Credits!
-                if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
-                if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
-                if (wp == 'Z')       g_w32.input->req_zoom_cycle        = true; // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
-                if (wp == 'N')       g_w32.input->req_new_seed          = true;
-                if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
-                if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
-                if (wp == VK_DOWN)   g_w32.input->menu_ev.nav_down    = true;
-                if (wp == VK_LEFT)   g_w32.input->menu_ev.nav_left    = true;
-                if (wp == VK_RIGHT)  g_w32.input->menu_ev.nav_right   = true;
-                if (wp == VK_RETURN) g_w32.input->menu_ev.nav_enter   = true;
-                if (wp == VK_BACK)   g_w32.input->menu_ev.backspace   = true;
             }
             return 0;
         case WM_INPUT: {
@@ -475,17 +463,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u32 height) {
-    // Enable Per-Monitor DPI Awareness V2 dynamically (0 extra libs) so 4K/QHD Fullscreen uses exact physical pixels!
-    if (HMODULE u32mod = GetModuleHandleA("user32.dll")) {
-        using SetDpiCtxFn = BOOL(WINAPI*)(void*);
-        if (auto fn = reinterpret_cast<SetDpiCtxFn>(GetProcAddress(u32mod, "SetProcessDpiAwarenessContext"))) {
-            fn(reinterpret_cast<void*>(static_cast<intptr_t>(-4)));  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-        } else {
-            using SetDpiAwareFn = BOOL(WINAPI*)();
-            if (auto fn2 = reinterpret_cast<SetDpiAwareFn>(GetProcAddress(u32mod, "SetProcessDPIAware"))) fn2();
-        }
-    }
-
+    // Per-Monitor V2 DPI Awareness is declared natively in win32/christmas_dreams.manifest.
     QueryPerformanceFrequency(&g_w32.qpc_freq);
     QueryPerformanceCounter(&g_w32.qpc_start);
 
@@ -494,6 +472,7 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
     wc.style         = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc   = wnd_proc;
     wc.hInstance     = hinst;
+    wc.hIcon         = LoadIconA(hinst, MAKEINTRESOURCEA(101));
     wc.hCursor       = LoadCursorA(nullptr, IDC_ARROW);
     wc.lpszClassName = "ChristmasDreamsWndClass";
     RegisterClassA(&wc);
@@ -656,22 +635,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
         DispatchMessageA(&msg);
     }
 
-    auto down = [](int vk) -> bool { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    for (int ch = 'A'; ch <= 'Z'; ++ch) {
-        input.key_down[static_cast<u32>(KeyCode::A) + static_cast<u32>(ch - 'A')] = down(ch);
-    }
-    for (int d = '0'; d <= '9'; ++d) {
-        input.key_down[static_cast<u32>(KeyCode::Num0) + static_cast<u32>(d - '0')] = down(d);
-    }
-    input.key_down[static_cast<u32>(KeyCode::Space)]  = down(VK_SPACE);
-    input.key_down[static_cast<u32>(KeyCode::LShift)] = down(VK_SHIFT);
-    input.key_down[static_cast<u32>(KeyCode::LCtrl)]  = down(VK_CONTROL);
-    input.key_down[static_cast<u32>(KeyCode::Tab)]    = down(VK_TAB);
-    input.key_down[static_cast<u32>(KeyCode::Up)]     = down(VK_UP);
-    input.key_down[static_cast<u32>(KeyCode::Down)]   = down(VK_DOWN);
-    input.key_down[static_cast<u32>(KeyCode::Left)]   = down(VK_LEFT);
-    input.key_down[static_cast<u32>(KeyCode::Right)]  = down(VK_RIGHT);
-
+    // Focused-window keyboard state is tracked cleanly via WM_KEYDOWN / WM_KEYUP / WM_KILLFOCUS.
     input.key_w     = input.is_bound_down(KeyCode::W);
     input.key_a     = input.is_bound_down(KeyCode::A);
     input.key_s     = input.is_bound_down(KeyCode::S);
@@ -693,11 +657,11 @@ void platform_set_title(PlatformWindow& win, const char* title) {
 }
 
 void platform_set_rumble(f32 low_freq, f32 high_freq) {
-    if (!g_w32.xinput_set) return;
-    CdXInputVibration vib{};
+    if (!g_w32.xinput_active) return;
+    XINPUT_VIBRATION vib{};
     vib.wLeftMotorSpeed  = static_cast<WORD>(clamp_val(low_freq,  0.0f, 1.0f) * 65535.0f);
     vib.wRightMotorSpeed = static_cast<WORD>(clamp_val(high_freq, 0.0f, 1.0f) * 65535.0f);
-    g_w32.xinput_set(g_w32.active_xslot, &vib);
+    XInputSetState(g_w32.active_xslot, &vib);
 }
 
 f64 platform_time_sec() {

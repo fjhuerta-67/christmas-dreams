@@ -41,8 +41,8 @@ endif()
 if(MSVC)
     target_compile_definitions(cd_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     target_compile_options(cd_core PUBLIC
-        /W4 /GR- /EHs-c-
-        $<$<CONFIG:Release>:/O1 /Os /Ob1 /GF /GL /Gw /Gy /Zc:inline /GS->
+        /W4 /GR- /EHs-c- /GS
+        $<$<CONFIG:Release>:/O1 /Os /Ob1 /GF /GL /Gw /Gy /Zc:inline /guard:cf>
     )
 elseif(APPLE)
     target_compile_options(cd_core PUBLIC
@@ -63,7 +63,7 @@ if(NOT ANDROID)
     if(APPLE)
         target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
     elseif(MSVC)
-        target_link_options(test_m0_core PRIVATE /STACK:8388608)
+        target_link_options(test_m0_core PRIVATE /STACK:8388608 /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA $<$<CONFIG:Release>:/LTCG /GUARD:CF>)
     else()
         target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
     endif()
@@ -111,21 +111,24 @@ if(WIN32)
         set(VULKAN_HEADERS_DIR "$ENV{VULKAN_SDK}/Include")
     endif()
 
-    add_executable(ChristmasDreams
+    add_executable(ChristmasDreams WIN32
         src/main_win32.cpp
         src/platform/platform_win32.cpp
         src/gfx/vk_loader.cpp
         src/gfx/renderer_vk.cpp
+        win32/christmas_dreams.manifest
+        win32/christmas_dreams.rc
     )
-    target_link_libraries(ChristmasDreams PRIVATE cd_core user32 kernel32)
+    target_link_libraries(ChristmasDreams PRIVATE cd_core user32 kernel32 xinput9_1_0)
     if(VULKAN_HEADERS_DIR)
         target_include_directories(ChristmasDreams PRIVATE "${VULKAN_HEADERS_DIR}")
     endif()
 
     if(MSVC)
         target_link_options(ChristmasDreams PRIVATE
-            /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /STACK:8388608
-            $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF=8 /DEBUG:NONE /INCREMENTAL:NO>
+            /SUBSYSTEM:WINDOWS /STACK:8388608
+            /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /CETCOMPAT
+            $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /GUARD:CF /INCREMENTAL:NO>
         )
     endif()
 endif()
