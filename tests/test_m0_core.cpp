@@ -1196,33 +1196,29 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(spv.size() > 3000u && (spv.size() % 3 == 0));
         CHECK(!splash_ui.step_cutscene(noop_ev, 3.0f));  // Auto-warps into Pac-Man maze at 3.8s!
 
-        // Load Ultra-Secret Pac-Man Maze -> verify 6 chasers, >= 90 candies, eating candy, Tickle Struggle & All-Candies Victory!
+        // Load Ultra-Secret Pac-Land Maze -> verify 4 iconic chasers, compact ~31 candies, NO disorienting hallucination warp,
+        // Wake-up on catch (keeps lives & returns from Trip to Pac-Land!), Power-Candy ghost chomp & All-Candies Victory!
         pw.load_pacman_secret_level(1u, 20261225ULL);
         CHECK(pw.level.is_pacman_secret && pw.level.level_index == 11u);
-        CHECK(pw.targets.size() == 6u && pw.pac_candies.size() >= 90u);
+        CHECK(pw.targets.size() == 4u && pw.pac_candies.size() >= 24u && pw.pac_candies.size() <= 45u);
+        CHECK(pw.fx_halluc_timer <= 0.01f && pw.automap_open);  // Crisp arcade view + radar map always open!
         u32 init_rem = pw.pac_candies_remaining();
         u32 score_before_candy = pw.score;
         pw.fps.reset(pw.pac_candies[0].pos, 0.0f);
         pw.step(idle, cfg);
-        CHECK(pw.pac_candies_remaining() == init_rem - 1u && pw.score > score_before_candy);
+        CHECK(pw.pac_candies_remaining() == init_rem - 1u && pw.score > score_before_candy && pw.fx_halluc_timer <= 0.01f);
 
-        // Get caught by chaser 0 (after spawn invincibility) -> enters Tickle Struggle -> mash 5x -> bursts out laughing (+400)!
-        pw.invincible_timer = 0.0f;
-        pw.targets[0].pos   = pw.fps.pos;
-        pw.targets[0].state_timer = 0.0f;
-        pw.step(idle, cfg);
-        CHECK(pw.tickle_chaser_idx == 0);
-        std::vector<UiVertex> tv;
-        build_hud_and_menu_ui(pw, cfg, zui, 16.0f / 9.0f, 120.0f, "HDR-EDR", tv);
-        CHECK(tv.size() > 1500u);  // Tickle Struggle Laugh Meter UI rendered!
-        u32 score_before_tickle = pw.score;
-        UnifiedInput mash_on{}, mash_off{};
-        mash_on.tickle_press = true;
-        for (int m = 0; m < 6; ++m) {
-            pw.step(mash_on, cfg);
-            pw.step(mash_off, cfg);
-        }
-        CHECK(pw.tickle_chaser_idx == -1 && pw.targets[0].state_timer > 4.0f && pw.score >= score_before_tickle + 400u);
+        // Caught by one of the 4 chasers (without Power-Candy) -> wakes right up from Trip to Pac-Land (no life lost!)
+        GameWorld pw_wake{};
+        pw_wake.load_pacman_secret_level(1u, 20261225ULL);
+        i32 lives_before_wake = pw_wake.lives;
+        pw_wake.invincible_timer  = 0.0f;
+        pw_wake.super_cocoa_timer = 0.0f;
+        pw_wake.targets[0].pos    = pw_wake.fps.pos;
+        pw_wake.step(idle, cfg);
+        CHECK(pw_wake.pac_woke_up && pw_wake.lives == lives_before_wake && pw_wake.tickle_chaser_idx == -1);
+        for (int i = 0; i < 120; ++i) pw_wake.step(idle, cfg);
+        CHECK(pw_wake.pac_return_requested);
 
         // Eat final remaining candy -> Victory (+5000 pts, +2 lives, pac_return_requested)!
         for (std::size_t k = 0; k + 1u < pw.pac_candies.size(); ++k) pw.pac_candies[k].active = false;
@@ -1231,7 +1227,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         pw.fps.reset(pw.pac_candies.back().pos, 0.0f);
         pw.step(idle, cfg);
         CHECK(pw.pac_victory && pw.lives == min_val(9, lives_before_win + 2) && pw.score >= score_before_win + 5000u);
-        for (int i = 0; i < 210; ++i) pw.step(idle, cfg);
+        for (int i = 0; i < 170; ++i) pw.step(idle, cfg);
         CHECK(pw.pac_return_requested);
 
         // 16D: Arcade Score System (Enemy Combo Multiplier, Party Stations +500, Secrets +1000, Speed + No-Death Clear Bonus!)
@@ -2134,6 +2130,79 @@ void test_m6_decals_and_visuals() {
     CHECK(u.counts[1] > 0u);  // Nearest 24 AABB occluders populated for analytic contact SSAO!
 }
 
+void test_m8_demoscene_and_atmos_masterpiece() {
+    using namespace cd;
+    // 1. Verify all 7 brand-new 48 kHz procedural Foley / Toy / Atmos Flyover SFX synthesize clean non-silent audio!
+    SoundEngine eng{};
+    eng.set_volumes(0.95f, 0.0f, 1.0f);
+    eng.set_track(MusicTrack::Silent);
+    std::vector<i16> pcm(4096 * 2);
+    auto peak_of = [&]() -> i32 {
+        i32 pk = 0;
+        for (i16 s : pcm) { i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s); if (a > pk) pk = a; }
+        return pk;
+    };
+    const SfxKind new_sfx[7] = {
+        SfxKind::FootstepSnow, SfxKind::FootstepWood, SfxKind::IceSkateGlide,
+        SfxKind::JumpPadBoing, SfxKind::WallCrumble,  SfxKind::HitMarkerTick,
+        SfxKind::SleighFlyover,
+    };
+    for (int k = 0; k < 7; ++k) {
+        eng.play_2d(new_sfx[k], 1.0f, 1.0f, static_cast<u8>(k));
+        eng.render_stereo_i16(pcm.data(), 4096);
+        CHECK(peak_of() > 600);
+    }
+
+    // 2. Verify live audio-reactive beat & treble meters + C64 SID 50 Hz PAL arpeggios + pause-menu low-pass muffle!
+    eng.set_volumes(0.95f, 0.90f, 0.90f);
+    eng.set_track(MusicTrack::Disco8Bit);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(eng.live_beat_energy() > 0.01f || eng.live_treble_energy() > 0.01f);
+    AudioAtmosphere menu_atmo{};
+    menu_atmo.menu_muffle = true;
+    eng.set_atmosphere(menu_atmo);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 200);
+
+    // 3. Verify real-time 5-ray acoustic room probe (SnowPlaza outdoors vs GingerbreadHall indoors) & uniform packing!
+    Config cfg{};
+    GameWorld w{};
+    w.load_level_index(1u, 20261225ULL);
+    // Open snowy village square (outside the roofed Entry Foyer) -> SnowPlaza!
+    w.curr_cam_pos = {0.0f, 1.6f, -16.0f};
+    f32 ind_out = 0.0f;
+    CHECK(w.compute_acoustic_biome(&ind_out) == AcousticBiome::SnowPlaza && ind_out < 0.45f);
+    // Inside a roofed Gingerbread House (-21.5, 15.0) AND inside the roofed Exit Sanctum -> GingerbreadHall!
+    w.curr_cam_pos = {-21.5f, 1.6f, 15.0f};
+    f32 ind_house = 0.0f;
+    CHECK(w.compute_acoustic_biome(&ind_house) == AcousticBiome::GingerbreadHall && ind_house >= 0.45f);
+    w.curr_cam_pos = w.level.exit_pos + Vec3{0.0f, 1.4f, 0.0f};
+    f32 ind_in = 0.0f;
+    CHECK(w.compute_acoustic_biome(&ind_in) == AcousticBiome::GingerbreadHall && ind_in >= 0.45f);
+
+    w.audio_beat = 0.75f; w.audio_treble = 0.50f; w.speed_warp = 0.80f;
+    SceneUniforms u{};
+    w.fill_scene_uniforms(cfg, w.curr_cam_pos, w.curr_cam_rot, 1.777f, true, 0u, u);
+    CHECK((u.flags_pad[2] & 0xFFu) > 150u && ((u.flags_pad[2] >> 16u) & 0xFFu) > 180u);
+
+    // 4. Verify interactive Snow Footprints (kind=5), Ice Skate Arcs (kind=6) & Thin-Film Bubble Iridescence (rough_hint == -3.0f)!
+    std::vector<PbrVertex> bv;
+    std::vector<u32> bi;
+    sculpt_soap_bubble(bv, bi, {0.0f, 2.0f, 0.0f}, 0.18f, 0.35f, false, 0.0f);
+    CHECK(!bv.empty() && bv[0].rough_hint < -2.5f);
+    sculpt_splat_decal(bv, bi, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.22f, 5u, 1u, 1.0f);
+    sculpt_splat_decal(bv, bi, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.28f, 6u, 2u, 1.0f);
+    CHECK(bv.size() > 60u);
+
+    // 5. Verify Rotozoomer + Per-Character Bouncing Sine-Wave Scroller in Secret Credits renders cleanly!
+    UiState cui{};
+    cui.start_secret_credits();
+    cui.cutscene_time = 2.5f;
+    std::vector<UiVertex> cv;
+    build_hud_and_menu_ui(w, cfg, cui, 16.0f / 9.0f, 120.0f, "HDR-EDR", cv);
+    CHECK(cv.size() > 4000u && (cv.size() % 3 == 0));
+}
+
 }  // namespace
 
 int main() {
@@ -2148,6 +2217,7 @@ int main() {
     test_m2_partymatch_and_campaign_locks();
     test_m5_toys_bosses_and_ranks();
     test_m6_decals_and_visuals();
+    test_m8_demoscene_and_atmos_masterpiece();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

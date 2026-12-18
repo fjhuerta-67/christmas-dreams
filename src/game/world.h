@@ -197,6 +197,7 @@ struct GameWorld {
     bool ultra_secret_triggered = false;  // Touched secret portal -> launch 8-bit Dancing Splash!
     bool ultra_secret_used      = false;  // Prevents re-triggering the same portal instantly on return!
     bool pac_victory            = false;
+    bool pac_woke_up            = false;  // Caught by one of the 4 Pac-Land chasers -> wake right back up to campaign!
     f32  pac_victory_timer      = 0.0f;
     bool pac_return_requested   = false;
     i32  tickle_chaser_idx      = -1;     // >= 0 when a chaser caught you -> MASH to tickle!
@@ -286,6 +287,15 @@ struct GameWorld {
     f32  streak_timer     = 0.0f;
     u32  crack_broken_cnt = 0u;
 
+    // M8 Audio-Reactive Shaders, Speed Warp, Foley Footsteps & Indoor Room Acoustics!
+    f32  audio_beat       = 0.0f;
+    f32  audio_treble     = 0.0f;
+    f32  speed_warp       = 0.0f;
+    f32  prev_bob_step    = 0.0f;
+    f32  skate_sfx_cd     = 0.0f;
+    f32  sleigh_flyover_cd = 6.0f;
+    u32  footprint_side   = 0u;
+
     // Fixed-tick interpolation state for silky 120-240+ FPS rendering + 1st/3rd Person Camera ('V')!
     bool third_person   = false;
     f32  prev_tp_t      = 0.0f;
@@ -322,7 +332,8 @@ struct GameWorld {
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
     void toggle_special_fx(u32 slot_1_to_8);  // 1=8-Bit, 2=CRT, 3=Trip, 4=Disco, 5=Snow, 6=Noir, 7=Flat2D, 8=F4 Cycle!
     f32  current_crt_intensity() const;
-    AudioAtmosphere compute_audio_atmosphere(bool active_gameplay = true) const;
+    AudioAtmosphere compute_audio_atmosphere(bool active_gameplay = true, bool menu_open = false) const;
+    AcousticBiome   compute_acoustic_biome(f32* out_indoor = nullptr) const;
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }

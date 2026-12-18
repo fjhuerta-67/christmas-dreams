@@ -411,12 +411,16 @@ void android_game_thread(AndroidApp* app) {
         f32 aspect   = static_cast<f32>(win.width) / static_cast<f32>(max_val(win.height, 1u));
 
         ListenerPose lp{};
-        lp.pos = cam_pos;
-        lp.rot = cam_rot;
+        lp.pos   = cam_pos;
+        lp.vel   = (world.level.mode == LevelMode::Flight6DoF) ? world.dof6.vel : world.fps.vel;
+        lp.rot   = cam_rot;
+        lp.biome = world.compute_acoustic_biome();
         audio.set_listener(lp);
-        audio.set_atmosphere(world.compute_audio_atmosphere(!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None));
+        audio.set_atmosphere(world.compute_audio_atmosphere(!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None, ui_state.menu_open));
         for (const auto& ev : world.pending_sfx) audio.push_event(ev);
         world.pending_sfx.clear();
+        world.audio_beat   = audio.live_beat_energy();
+        world.audio_treble = audio.live_treble_energy();
 
         SceneUniforms uniforms{};
         world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);

@@ -432,18 +432,18 @@ int main(int argc, char** argv) {
         f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
 
         ListenerPose lpose{};
-        lpose.pos = cam_pos;
-        lpose.vel = (world.level.mode == LevelMode::Flight6DoF) ? world.dof6.vel : world.fps.vel;
-        lpose.rot = cam_rot;
-        lpose.biome = (world.level.is_pacman_secret || world.level.level_index == 6u || world.fx_disco_timer > 0.0f)
-                          ? AcousticBiome::PsychedelicDisco
-                          : (world.level.mode == LevelMode::Flight6DoF ? AcousticBiome::MoonlitIceCavern : AcousticBiome::SnowPlaza);
+        lpose.pos   = cam_pos;
+        lpose.vel   = (world.level.mode == LevelMode::Flight6DoF) ? world.dof6.vel : world.fps.vel;
+        lpose.rot   = cam_rot;
+        lpose.biome = world.compute_acoustic_biome();
         audio.set_listener(lpose);
         const bool live_play = !ui_state.menu_open && ui_state.cutscene == CutsceneMode::None;
         platform_set_rumble(live_play ? world.rumble_low : 0.0f, live_play ? world.rumble_high : 0.0f);
-        audio.set_atmosphere(world.compute_audio_atmosphere(live_play));
+        audio.set_atmosphere(world.compute_audio_atmosphere(live_play, ui_state.menu_open));
         for (const auto& ev : world.pending_sfx) audio.push_event(ev);
         world.pending_sfx.clear();
+        world.audio_beat   = audio.live_beat_energy();
+        world.audio_treble = audio.live_treble_energy();
 
         SceneUniforms uniforms{};
         world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);

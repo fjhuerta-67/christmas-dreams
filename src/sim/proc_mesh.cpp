@@ -2028,10 +2028,11 @@ void sculpt_soap_bubble(
         0.58f + 0.42f * std::cos(h + 4.188f),
     };
     if (!popping) {
-        mesh_add_sphere(verts, indices, pos, {radius, radius * 0.96f, radius}, 8, 6, col, MAT_GLACIAL_ICE, 1.95f, -2.0f);
+        // M8 Physical Thin-Film Soap-Bubble Iridescence (rough_hint = -3.0 -> optical rainbow interference in pbr_fs!)
+        mesh_add_sphere(verts, indices, pos, {radius, radius * 0.96f, radius}, 8, 6, col, MAT_GLACIAL_ICE, 1.95f, -3.0f);
         // Glossy white soap-bubble highlight glint!
         f32 hr = radius * 0.30f;
-        mesh_add_sphere(verts, indices, pos + Vec3{radius * 0.38f, radius * 0.42f, radius * 0.25f}, {hr, hr, hr}, 5, 4, {1.0f, 1.0f, 1.0f}, MAT_ORNAMENT_BRASS, 4.8f, -2.0f);
+        mesh_add_sphere(verts, indices, pos + Vec3{radius * 0.38f, radius * 0.42f, radius * 0.25f}, {hr, hr, hr}, 5, 4, {1.0f, 1.0f, 1.0f}, MAT_ORNAMENT_BRASS, 4.8f, -3.0f);
     } else {
         // Crisp 0.11s *POP!* expanding rainbow mist ring + 3 bursting micro-droplets!
         f32 fade = clamp_val(1.0f - pop_t, 0.05f, 1.0f);
@@ -2370,7 +2371,8 @@ void sculpt_splat_decal(
     f32 r = radius * (0.45f + 0.55f * fade_alpha);
 
     // Choose festive surface splat palette & material:
-    // 0=Flute Gold Star, 1=Candy Glaze, 2=Confetti Ring, 3=Whipped Cream BFG, 4=Frost Crater
+    // 0=Flute Gold Star, 1=Candy Glaze, 2=Confetti Ring, 3=Whipped Cream BFG, 4=Frost Crater,
+    // 5=Blue-Shadowed Snow Boot Footprint, 6=Crisp White Ice-Skate Blade Scratch Arc!
     Vec3 main_col{1.0f, 0.96f, 0.86f};
     Vec3 core_col{1.0f, 0.14f, 0.30f};
     MaterialId mat = MAT_ICING_CREAM;
@@ -2379,19 +2381,23 @@ void sculpt_splat_decal(
     else if (kind == 1u) { main_col = {0.98f, 0.10f, 0.26f}; core_col = {1.00f, 0.98f, 0.96f}; mat = MAT_CANDY_CANE;     em = 1.6f * fade_alpha; }
     else if (kind == 2u) { main_col = {0.98f, 0.22f, 0.86f}; core_col = {1.00f, 0.86f, 0.18f}; mat = MAT_TOY_ENAMEL;     em = 2.6f * fade_alpha; }
     else if (kind == 3u) { main_col = {1.00f, 0.97f, 0.90f}; core_col = {0.96f, 0.10f, 0.20f}; mat = MAT_ICING_CREAM;    em = 1.8f * fade_alpha; }
+    else if (kind == 5u) { main_col = {0.58f, 0.74f, 0.94f}; core_col = {0.42f, 0.58f, 0.84f}; mat = MAT_POWDER_SNOW;    em = 0.0f; }
+    else if (kind == 6u) { main_col = {0.92f, 0.98f, 1.00f}; core_col = {0.72f, 0.94f, 1.00f}; mat = MAT_GLACIAL_ICE;    em = 0.85f * fade_alpha; }
     else                 { main_col = {0.52f, 0.92f, 1.00f}; core_col = {0.94f, 0.99f, 1.00f}; mat = MAT_GLACIAL_ICE;    em = 2.0f * fade_alpha; }
 
     // Offset slightly along outward surface normal (0.035m) -> ZERO Z-fighting on snow/walls!
-    Vec3 org = pos + n * 0.035f;
+    Vec3 org = pos + n * ((kind >= 5u) ? 0.022f : 0.035f);
     constexpr int kSegs = 8;
     u32 base = static_cast<u32>(verts.size());
     f32 mf = static_cast<f32>(mat);
     verts.push_back({org.x, org.y, org.z, mf, n.x, n.y, n.z, em, core_col.x, core_col.y, core_col.z, -2.0f});
     for (int k = 0; k < kSegs; ++k) {
         f32 ang = static_cast<f32>(k) * (kTwoPi / static_cast<f32>(kSegs)) + static_cast<f32>(seed % 17u) * 0.37f;
-        // Organic scalloped splat edge for Whipped Cream / Candy / Confetti!
+        // Organic scalloped splat edge for Whipped Cream / Confetti, oval boot for snow prints, elongated blade scratch for ice!
+        f32 rx = (kind == 6u) ? (r * 2.2f) : ((kind == 5u) ? (r * 1.45f) : r);
+        f32 ry = (kind == 6u) ? (r * 0.24f) : ((kind == 5u) ? (r * 0.72f) : r);
         f32 lobe = (kind == 3u || kind == 2u) ? (0.76f + 0.32f * ((k & 1) ? 1.0f : 0.2f)) : 1.0f;
-        Vec3 pt = org + (tr * std::cos(ang) + tu * std::sin(ang)) * (r * lobe);
+        Vec3 pt = org + (tr * (std::cos(ang) * rx) + tu * (std::sin(ang) * ry)) * lobe;
         verts.push_back({pt.x, pt.y, pt.z, mf, n.x, n.y, n.z, em * 0.72f, main_col.x, main_col.y, main_col.z, -2.0f});
     }
     for (int k = 0; k < kSegs; ++k) {

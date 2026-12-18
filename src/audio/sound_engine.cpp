@@ -458,6 +458,51 @@ void SoundEngine::spawn_voice(const SoundEvent& ev) {
             v.dur = 1.65f;
             v.f0  = (380.0f + rnd0 * 240.0f) * v.pitch;
             break;
+        case SfxKind::FootstepSnow:
+            v.dur = 0.13f;
+            v.f0  = (920.0f + rnd0 * 240.0f) * v.pitch;
+            v.f1  = (2850.0f + rnd1 * 650.0f) * v.pitch;
+            break;
+        case SfxKind::FootstepWood:
+            v.dur = 0.11f;
+            v.f0  = (142.0f + rnd0 * 32.0f) * v.pitch;
+            v.f1  = (410.0f + rnd1 * 80.0f) * v.pitch;
+            break;
+        case SfxKind::IceSkateGlide:
+            v.dur = 0.24f;
+            v.f0  = (4600.0f + rnd0 * 1400.0f) * v.pitch;
+            break;
+        case SfxKind::JumpPadBoing:
+            v.dur = 0.42f;
+            v.f0  = 165.0f * v.pitch;
+            v.f1  = 540.0f * v.pitch;
+            break;
+        case SfxKind::WallCrumble:
+            v.dur = 0.92f;
+            v.f0  = 46.0f;
+            v.f1  = 340.0f + rnd0 * 180.0f;
+            break;
+        case SfxKind::HitMarkerTick: {
+            v.dur = (ev.extra >= 2u) ? 0.16f : 0.065f;
+            static constexpr f32 kPent[6] = {1.0f, 1.1225f, 1.2599f, 1.4983f, 1.6818f, 2.0f};
+            f32 step_m = kPent[min_val<u32>(ev.extra, 5u)];
+            v.f0  = 1850.0f * step_m;
+            v.f1  = 880.0f * step_m;
+            break;
+        }
+        case SfxKind::SleighFlyover:
+            v.dur = 1.45f;
+            v.f0  = 3150.0f + rnd0 * 480.0f;
+            v.f1  = 4720.0f + rnd1 * 620.0f;
+            break;
+    }
+
+    // Pro Studio Sidechain Ducking (~3.2 dB music dip on big BFG / Explosion / Wall Crumble / Santa Roar hits!)
+    if (ev.kind == SfxKind::WeaponWhippedCreamBfg ||
+        ev.kind == SfxKind::WeaponConfettiGrenadeBoom ||
+        ev.kind == SfxKind::WallCrumble ||
+        ev.kind == SfxKind::VoiceSantaHoHoHo) {
+        duck_env_ = min_val(duck_env_, 0.64f);
     }
 }
 
@@ -517,8 +562,12 @@ void SoundEngine::step_music_sample(
         switch (sc.style) {
             case TrackStyle::RetroChiptune:
             case TrackStyle::Disco8BitHiFi: {
-                f32 env = std::exp(-note_age * 2.4f) * (1.0f - std::exp(-note_age * 260.0f));
-                ch_lead = blep_pulse(lead_ph_, dt, 0.25f) * env * 0.22f;
+                // Authentic Commodore 64 SID 6581/8580 sweeping Pulse-Width Modulation (PWM) lead!
+                f32 pw  = 0.18f + 0.30f * (0.5f + 0.5f * std::sin(note_age * 4.6f));
+                f32 env = std::exp(-note_age * 2.2f) * (1.0f - std::exp(-note_age * 280.0f));
+                f32 s1  = blep_pulse(lead_ph_, dt, pw);
+                f32 s2  = blep_pulse(lead2_ph_, dt * 1.0035f, 1.0f - pw) * 0.42f;
+                ch_lead = (s1 + s2) * env * 0.19f;
                 break;
             }
             case TrackStyle::CelestaFairy:
@@ -562,16 +611,18 @@ void SoundEngine::step_music_sample(
         }
     }
 
-    // 2. SPARKLING ARPEGGIO / CELESTA HARP (Spatialized wide + height layer!)
-    u32 arp_div = (sc.style == TrackStyle::RetroChiptune || sc.style == TrackStyle::Disco8BitHiFi) ? 3000u : (sc.step_samples / 2u);
-    u32 arp_idx = static_cast<u32>((sample_idx / max_val(arp_div, 512u)) % 3u);
+    // 2. SPARKLING ARPEGGIO / CELESTA HARP + AUTHENTIC 50 Hz PAL C64 SID FAST 3-NOTE ARPEGGIO!
+    const bool sid_arp = (sc.style == TrackStyle::RetroChiptune || sc.style == TrackStyle::Disco8BitHiFi || bit8_env_ > 0.35f);
+    u32 arp_div = sid_arp ? 960u : (sc.step_samples / 2u);  // 48000 / 960 = exact 50 Hz PAL C64 SID frame rate!
+    u32 arp_idx = static_cast<u32>((sample_idx / max_val(arp_div, 480u)) % 3u);
     f32 arp_hz  = midi_to_hz(static_cast<f32>(cur_chord_[arp_idx]) + (sc.style == TrackStyle::MoonlitChoir ? 12.0f : 0.0f));
     f32 arp_dt  = arp_hz * kInvSr;
     arp_ph_ += arp_dt; if (arp_ph_ >= 1.0f) arp_ph_ -= 1.0f;
     arp_mod_ph_ += arp_dt * 3.0f; if (arp_mod_ph_ >= 1.0f) arp_mod_ph_ -= 1.0f;
     f32 ch_arp = 0.0f;
-    if (sc.style == TrackStyle::RetroChiptune || sc.style == TrackStyle::Disco8BitHiFi) {
-        ch_arp = blep_pulse(arp_ph_, arp_dt, 0.16f) * (0.35f + 0.65f * (1.0f - step_frac)) * 0.085f;
+    if (sid_arp) {
+        f32 sid_pw = 0.20f + 0.22f * (0.5f + 0.5f * std::sin(static_cast<f32>(sample_idx) * 0.00018f));
+        ch_arp = blep_pulse(arp_ph_, arp_dt, sid_pw) * (0.38f + 0.62f * (1.0f - step_frac)) * 0.092f;
     } else {
         f32 harp_t = static_cast<f32>(sample_idx % max_val(arp_div, 512u)) * kInvSr;
         f32 henv = std::exp(-harp_t * 6.0f) * (1.0f - std::exp(-harp_t * 320.0f));
@@ -632,11 +683,22 @@ void SoundEngine::step_music_sample(
         ch_bass += ks * 0.45f;
     }
 
-    // Dynamic Bass Punch & Intensity Swell during lurking tension & Boss Battles!
+    // Dynamic Bass Punch, Pro Sidechain Ducking Recovery & Real-Time Audio-Reactive Shader Meters!
+    duck_env_ += 0.00010f * (1.0f - duck_env_);  // Smooth ~210ms studio sidechain recovery
     const f32 bass_boost = 1.0f + tension_env_ * 0.42f + boss_env_ * 0.58f;
-    const f32 dyn_vol    = music_vol * (1.0f + tension_env_ * 0.10f + boss_env_ * 0.16f);
+    const f32 dyn_vol    = music_vol * duck_env_ * (1.0f + tension_env_ * 0.10f + boss_env_ * 0.16f);
     ch_bass *= bass_boost;
     ch_sub  *= bass_boost;
+
+    // Publish lock-free live beat (sub/kick) & treble (bells/arp) envelopes for audio-reactive GPU shaders!
+    f32 raw_beat   = clamp_val(std::fabs(ch_sub) * 2.8f + std::fabs(ch_bass) * 1.1f, 0.0f, 1.0f);
+    f32 raw_treble = clamp_val(std::fabs(ch_perc) * 5.0f + std::fabs(ch_arp) * 3.6f, 0.0f, 1.0f);
+    beat_env_   += ((raw_beat   > beat_env_)   ? 0.018f : 0.00045f) * (raw_beat   - beat_env_);
+    treble_env_ += ((raw_treble > treble_env_) ? 0.022f : 0.00060f) * (raw_treble - treble_env_);
+    if ((++meter_ctr_ & 127u) == 0u) {
+        beat_energy_.store(beat_env_, std::memory_order_relaxed);
+        treble_energy_.store(treble_env_, std::memory_order_relaxed);
+    }
 
     // Wide 7.1.4 orchestral soundstage placement!
     out_l      = (ch_lead + ch_bass + ch_arp * 1.15f + ch_pad_l * 0.70f + ch_perc * 0.75f) * dyn_vol;
@@ -645,6 +707,21 @@ void SoundEngine::step_music_sample(
     out_rear_l = (ch_pad_l * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * dyn_vol;
     out_rear_r = (ch_pad_r * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * dyn_vol;
     out_top    = (ch_arp * 0.55f + (ch_pad_l + ch_pad_r) * 0.40f + ch_perc * 0.45f) * dyn_vol;
+
+    // Cozy Pause-Menu / Low-Vitality Warm Low-Pass Sweep (~850 Hz mellow velvet filter!)
+    if (muffle_env_ > 0.01f) {
+        f32 a = clamp_val(0.88f - muffle_env_ * 0.78f, 0.085f, 0.88f);
+        music_lp_l_ += a * (out_l - music_lp_l_);
+        music_lp_r_ += a * (out_r - music_lp_r_);
+        out_l = out_l * (1.0f - muffle_env_) + music_lp_l_ * muffle_env_;
+        out_r = out_r * (1.0f - muffle_env_) + music_lp_r_ * muffle_env_;
+        out_rear_l *= (1.0f - 0.45f * muffle_env_);
+        out_rear_r *= (1.0f - 0.45f * muffle_env_);
+        out_top    *= (1.0f - 0.55f * muffle_env_);
+    } else {
+        music_lp_l_ = out_l;
+        music_lp_r_ = out_r;
+    }
 
     // Subtle 8-Bit C64/NES Sample-and-Hold Retro Crunch when 8-Bit FX Mode is active!
     if (bit8_env_ > 0.01f) {
@@ -681,6 +758,9 @@ void SoundEngine::step_atmosphere_714(
     slew(bit8_env_,    clamp_val(atmo.fx_8bit,      0.0f, 1.0f), 0.00025f, 0.000100f);
     slew(snow_env_,    clamp_val(atmo.fx_snow,      0.0f, 1.0f), 0.00016f, 0.000070f);
     slew(comic_env_,   clamp_val(atmo.fx_2d,        0.0f, 1.0f), 0.00025f, 0.000100f);
+    slew(indoor_env_,  clamp_val(atmo.indoor_factor, 0.0f, 1.0f), 0.00022f, 0.000160f);
+    f32 muf_tgt = atmo.menu_muffle ? 0.92f : (atmo.low_vitality > 0.65f ? (atmo.low_vitality - 0.65f) * 1.4f : 0.0f);
+    slew(muffle_env_,  clamp_val(muf_tgt, 0.0f, 0.95f), 0.00030f, 0.000240f);
 
     if (master_v <= 0.001f) return;
 
@@ -819,11 +899,11 @@ void SoundEngine::step_atmosphere_714(
         ch[5] += noir_s * 0.45f;
     }
 
-    // 3D. BLIZZARD WHITEOUT SNOWSTORM: Continuous Swirling Overhead Polar Wind across Ceiling & Surrounds!
+    // 3D. BLIZZARD WHITEOUT SNOWSTORM: Continuous Swirling Overhead Polar Wind (muffled naturally when sheltered indoors!)
     if (snow_env_ > 0.01f) {
         snow_az_ += 1.15f * kInvSr; if (snow_az_ >= kTwoPi) snow_az_ -= kTwoPi;
-        f32 wf   = 320.0f + 220.0f * (0.5f + 0.5f * std::sin(snow_az_ * 2.0f));
-        f32 wind = step_formant(pink, wf, 190.0f, wnd_y1_, wnd_y2_) * snow_env_ * 0.30f * master_v;
+        f32 wf   = (320.0f - indoor_env_ * 130.0f) + 220.0f * (0.5f + 0.5f * std::sin(snow_az_ * 2.0f));
+        f32 wind = step_formant(pink, wf, 190.0f, wnd_y1_, wnd_y2_) * snow_env_ * (1.0f - indoor_env_ * 0.58f) * 0.30f * master_v;
         f32 xl   = 0.5f - 0.45f * std::sin(snow_az_);
         f32 xr   = 0.5f + 0.45f * std::sin(snow_az_);
         ch[0]  += wind * xl * 0.45f;
@@ -1133,6 +1213,80 @@ f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send)
             f32 env  = std::sin(u * kPi);
             s = (w1 * 0.68f + w2 * 0.32f) * env * 0.46f;
             out_sub_send = w1 * env * 0.24f;
+            break;
+        }
+        case SfxKind::FootstepSnow: {
+            // Dual-burst fresh powder snow crunch (heel + toe granular micro-ice crush!)
+            f32 wn = fast_white_noise(v.rng);
+            f32 g1 = step_formant(wn, v.f0, 420.0f, v.bp1_y1, v.bp1_y2);
+            f32 g2 = step_formant(wn, v.f1, 900.0f, v.bp2_y1, v.bp2_y2);
+            f32 grain = (0.55f + 0.45f * std::sin(t * 140.0f)) * std::sin(u * kPi) * std::exp(-u * 2.1f);
+            s = (g1 * 0.60f + g2 * 0.55f) * grain * 0.42f;
+            break;
+        }
+        case SfxKind::FootstepWood: {
+            // Warm hollow wooden house floor / stairs thump!
+            v.phase0 += v.f0 * kInvSr;
+            v.phase1 += v.f1 * kInvSr;
+            f32 body = std::sin(kTwoPi * v.phase0) * std::exp(-t * 42.0f);
+            f32 tap  = std::sin(kTwoPi * v.phase1) * std::exp(-t * 95.0f) * 0.45f;
+            f32 clk  = fast_white_noise(v.rng) * std::exp(-t * 160.0f) * 0.18f;
+            s = (body + tap + clk) * 0.48f;
+            out_sub_send = body * 0.12f;
+            break;
+        }
+        case SfxKind::IceSkateGlide: {
+            // Crisp metallic steel-on-ice skating blade scrape!
+            f32 wn = fast_white_noise(v.rng);
+            f32 f_sw = v.f0 * (0.82f + 0.34f * std::sin(u * kPi));
+            f32 blade = step_formant(wn, f_sw, 520.0f, v.bp1_y1, v.bp1_y2);
+            f32 env   = std::sin(u * kPi) * std::exp(-u * 1.2f);
+            s = blade * env * 0.38f;
+            break;
+        }
+        case SfxKind::JumpPadBoing: {
+            // Elastic FM Gumdrop spring *BOING-WHOOSH!* + punchy 52 Hz LFE launch!
+            f32 sw = v.f0 + (v.f1 - v.f0) * (1.0f - std::exp(-u * 4.5f));
+            f32 wob = 1.0f + 0.14f * std::sin(t * 58.0f) * std::exp(-u * 2.2f);
+            v.phase0 += sw * wob * kInvSr;
+            v.phase1 += 52.0f * (1.3f - 0.5f * u) * kInvSr;
+            f32 env = (1.0f - std::exp(-t * 140.0f)) * std::exp(-u * 3.2f);
+            s = (std::sin(kTwoPi * v.phase0) * 0.65f + std::sin(kTwoPi * v.phase0 * 2.0f) * 0.25f) * env * 0.62f;
+            out_sub_send = std::sin(kTwoPi * v.phase1) * std::exp(-u * 4.5f) * 0.55f;
+            break;
+        }
+        case SfxKind::WallCrumble: {
+            // 46 Hz LFE structural boom + cascading cookie-brick clatter!
+            f32 wn = fast_white_noise(v.rng);
+            v.phase0 += v.f0 * (1.25f - 0.45f * u) * kInvSr;
+            f32 sub  = std::sin(kTwoPi * v.phase0) * std::exp(-u * 3.8f);
+            f32 brk1 = step_formant(wn, v.f1 * (1.2f - 0.5f * u), 220.0f, v.bp1_y1, v.bp1_y2);
+            f32 brk2 = step_formant(wn, 1450.0f - 600.0f * u, 420.0f, v.bp2_y1, v.bp2_y2);
+            f32 pat  = (0.45f + 0.55f * std::fabs(std::sin(t * 34.0f + 1.1f * std::sin(t * 13.0f))));
+            f32 env  = std::exp(-u * 2.4f);
+            s = (sub * 0.55f + (brk1 * 0.65f + brk2 * 0.42f) * pat) * env * 0.72f;
+            out_sub_send = sub * 0.78f;
+            break;
+        }
+        case SfxKind::HitMarkerTick: {
+            // Crisp CoD/Quake tactical *TCIK!* + escalating pentatonic Joy-Streak sparkle!
+            v.phase0 += v.f0 * kInvSr;
+            v.phase1 += v.f1 * kInvSr;
+            f32 tcik = (std::sin(kTwoPi * v.phase0) * 0.72f + fast_white_noise(v.rng) * 0.28f) * std::exp(-t * 95.0f);
+            f32 ding = (v.extra >= 2u) ? (std::sin(kTwoPi * v.phase1) * std::exp(-t * 22.0f) * 0.36f) : 0.0f;
+            s = (tcik * 0.58f + ding) * 0.62f;
+            break;
+        }
+        case SfxKind::SleighFlyover: {
+            // Sparkling overhead Atmos ceiling sleigh-bells + polar slipstream swoosh!
+            f32 wn = fast_white_noise(v.rng);
+            v.phase0 += v.f0 * dop * kInvSr;
+            v.phase1 += v.f1 * dop * kInvSr;
+            f32 jingle = (0.45f + 0.55f * std::fabs(std::sin(t * 22.0f)));
+            f32 bells  = (std::sin(kTwoPi * v.phase0) + 0.7f * std::sin(kTwoPi * v.phase1)) * jingle;
+            f32 air    = step_formant(wn, 780.0f * dop, 340.0f, v.bp1_y1, v.bp1_y2);
+            f32 env    = std::sin(u * kPi);
+            s = (bells * 0.28f + air * 0.32f) * env * 0.56f;
             break;
         }
     }

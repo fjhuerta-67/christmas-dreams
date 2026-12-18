@@ -2443,75 +2443,70 @@ void generate_pacman_secret_level(u32 from_level_1_to_10, u64 seed, LevelData& o
     out.seed             = seed ? seed : 0x20261225ULL;
     out.is_pacman_secret = true;
 
-    // Iconic 15x15 symmetrical Pac-Man Candy Maze (4.4m cells = 66m x 66m watertight neon labyrinth!)
-    static const char* kPacMaze[15] = {
-        "###############",
-        "#O.....#.....O#",
-        "#.##.#.#.#.##.#",
-        "#.............#",
-        "#.##.#.#.#.##.#",
-        "#....#...#....#",
-        "###.##   ##.###",
-        "#......G......#",
-        "###.##GGG##.###",
-        "#....#...#....#",
-        "#.##.#.#.#.##.#",
-        "#..#...P...#..#",
-        "#.##.#.#.#.##.#",
-        "#O...........O#",
-        "###############",
+    // Snappy 11x11 classic arcade Pac-Land Candy Maze (4.2m cells = 46m x 46m, 31 candies, 4 iconic chasers!)
+    static const char* kPacMaze[11] = {
+        "###########",
+        "#O . # . O#",
+        "#.##.#.##.#",
+        "# . . . . #",
+        "#.##   ##.#",
+        "# . G G . #",
+        "# .#G G#. #",
+        "# . .P. . #",
+        "#.##.#.##.#",
+        "#O . . . O#",
+        "###########",
     };
 
-    const f32 cell = 4.4f;
-    const f32 half = 7.5f * cell;  // 33.0m
-    // Distinct neon Pac-Man maze color palette per parent level L1..L10!
+    const f32 cell = 4.2f;
+    const f32 half = 5.5f * cell;  // 23.1m
+    // Distinct crisp neon Pac-Land arcade palette per parent level L1..L10!
     f32 hue = static_cast<f32>(from_lvl) * 0.6283f;
-    Vec3 wall_col{0.35f + 0.50f * std::cos(hue + 3.8f), 0.25f + 0.50f * std::cos(hue + 1.8f), 0.65f + 0.35f * std::cos(hue)};
+    Vec3 wall_col{0.30f + 0.45f * std::cos(hue + 3.8f), 0.25f + 0.45f * std::cos(hue + 1.8f), 0.68f + 0.30f * std::cos(hue)};
     Vec3 rail_col{0.55f + 0.45f * std::cos(hue),        0.55f + 0.45f * std::cos(hue + 2.1f), 0.55f + 0.45f * std::cos(hue + 4.2f)};
 
     // Watertight glowing neon floor + invisible sky cap so nobody can ever jump out!
-    add_subdivided_floor_rect(out, -half - 2.0f, -half - 2.0f, half + 2.0f, half + 2.0f, 0.0f, 16, 16, {0.10f, 0.08f, 0.22f}, MAT_GLACIAL_ICE);
+    add_subdivided_floor_rect(out, -half - 2.0f, -half - 2.0f, half + 2.0f, half + 2.0f, 0.0f, 12, 12, {0.10f, 0.08f, 0.22f}, MAT_GLACIAL_ICE);
     out.colliders.push_back({{-half - 2.0f, 12.0f, -half - 2.0f}, {half + 2.0f, 13.5f, half + 2.0f}});
 
-    const CastKind chasers[6] = {
-        CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin,
-        CastKind::Reindeer,  CastKind::PolarBear, CastKind::SantaBoss,
+    // Classic 4 Pac-Man ghosts/chasers (Blinky, Pinky, Inky, Clyde)!
+    const CastKind chasers[4] = {
+        CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::SantaBoss,
     };
     u32 chaser_i = 0;
 
-    for (int r = 0; r < 15; ++r) {
-        for (int c = 0; c < 15; ++c) {
+    for (int r = 0; r < 11; ++r) {
+        for (int c = 0; c < 11; ++c) {
             char ch = kPacMaze[r][c];
-            f32 wx = (static_cast<f32>(c) - 7.0f) * cell;
-            f32 wz = (static_cast<f32>(r) - 7.0f) * cell;
+            f32 wx = (static_cast<f32>(c) - 5.0f) * cell;
+            f32 wz = (static_cast<f32>(r) - 5.0f) * cell;
             if (ch == '#') {
-                // Glowing 3.2m neon Pac-Man maze block + luminous top rail!
-                bool outer = (r == 0 || r == 14 || c == 0 || c == 14);
-                f32 wh = outer ? 4.4f : 3.1f;
+                bool outer = (r == 0 || r == 10 || c == 0 || c == 10);
+                f32 wh = outer ? 4.2f : 3.0f;
                 f32 pad = cell * 0.5f + 0.04f;
                 add_solid_box(out, {wx - pad, 0.0f, wz - pad}, {wx + pad, wh, wz + pad}, wall_col, MAT_TOY_ENAMEL, 0.28f, outer);
                 mesh_add_box(out.vertices, out.indices, {wx - pad + 0.15f, wh, wz - pad + 0.15f}, {wx + pad - 0.15f, wh + 0.28f, wz + pad - 0.15f}, rail_col, MAT_ORNAMENT_BRASS, 3.8f);
             } else if (ch == '.' || ch == 'O') {
                 out.pac_candies.push_back({{wx, 1.05f, wz}, ch == 'O'});
                 if (ch == 'O') {
-                    out.lights.push_back({{wx, 3.0f, wz}, 22.0f, rail_col, 24.0f});
+                    out.lights.push_back({{wx, 3.0f, wz}, 20.0f, rail_col, 24.0f});
                 }
             } else if (ch == 'P') {
                 out.spawn_pos = {wx, 1.35f, wz};
                 out.spawn_rot = Quat::identity();
-            } else if (ch == 'G' || (ch == ' ' && (c == 6 || c == 8))) {
-                if (chaser_i < 6u) {
+            } else if (ch == 'G') {
+                if (chaser_i < 4u) {
                     CastKind ck = chasers[chaser_i++];
-                    out.targets.push_back({ck, {wx, 1.15f, wz}, {1.0f, 0.0f, 0.0f}, 4.0f, 1.6f, (ck == CastKind::SantaBoss ? 1.15f : 0.90f), 100.0f});
+                    out.targets.push_back({ck, {wx, 1.15f, wz}, {1.0f, 0.0f, 0.0f}, 4.0f, 1.6f, (ck == CastKind::SantaBoss ? 1.10f : 0.88f), 100.0f});
                 }
             }
         }
     }
-    // Neon psychedelic overhead maze lighting grid!
-    for (f32 lx : {-20.0f, 0.0f, 20.0f}) {
-        for (f32 lz : {-20.0f, 0.0f, 20.0f}) {
+    // Crisp neon overhead arcade maze lighting grid!
+    for (f32 lx : {-14.0f, 0.0f, 14.0f}) {
+        for (f32 lz : {-14.0f, 0.0f, 14.0f}) {
             Vec3 lc = ((static_cast<int>(lx + lz) & 8) == 0) ? rail_col : Vec3{0.20f, 0.96f, 1.0f};
-            out.lights.push_back({{lx, 5.5f, lz}, 24.0f, lc, 18.0f});
+            out.lights.push_back({{lx, 5.5f, lz}, 22.0f, lc, 18.0f});
         }
     }
 

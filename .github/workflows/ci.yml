@@ -198,8 +198,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>0.7.1</string>
-            <key>CFBundleShortVersionString</key><string>0.7.1</string>
+            <key>CFBundleVersion</key><string>0.8.0</string>
+            <key>CFBundleShortVersionString</key><string>0.8.0</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -423,7 +423,9 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (Milestones 2–7 Complete!):**
+          **Highlights (v0.8.0 — Milestones 2–8 Complete!):**
+          * **12 Demoscene & Dolby Atmos Masterpiece Tricks (M8):** **Audio-Reactive World Lighting/Aurora/Raster Bars**, **3-Layer Parallax Glacial Ice**, **Pixar Fake-3D Cozy Cottage Window Interiors**, **Physical Thin-Film Rainbow Soap-Bubble Iridescence**, ***Frozen*-Style Diamond Snow Sparkle**, **Kinetic Radial Warp Speed-Lines**, **Dual-Octave 6DoF Tunnel Caustics**, **Snow Boot Footprints & Ice-Skate Arcs**, **Amiga/C64 Candy-Cane Rotozoomer + Bouncing Sine Scroller** in Secret Credits, **7 New 48 kHz Procedural Foley/Flyover SFX**, **Graduated Multi-Ray Wall Diffraction**, **5-Ray Real-Time Indoor/Outdoor Reverb**, **Pro Studio Sidechain Ducking & Pause-Menu Low-Pass Muffle**, **Authentic C64 SID 50 Hz PAL Arpeggios + PWM Lead**, and **Atmos Overhead Sleigh Flyovers**!
+          * **Snappy Classic Pac-Land Secret Maze Overhaul:** Crystal-clear HDR neon visuals (disorienting hallucination warp removed), compact arcade layout with **4 iconic chasers**, live **Pac-Land Radar Map**, Power-Pellet ghost chomping, and clean instant wake-up back to the campaign if caught (zero campaign lives lost)!
           * **Duke-3D World Toys & Dedicated Mid-Bosses (M5):** Interactive **Gumdrop Jump-Pads**, **Moving Candy-Cane Elevators**, **Slippery Glacial Ice Skating Rinks**, **Blastable Cracked Secret Walls**, dedicated 6DoF Mid-Bosses (**L5 Clockwork Nutcracker Mech** & **L8 Queen Frost-Owl**), **Gamepad Rumble/Haptics**, crisp crosshair **Hit-Markers & Joy Streaks**, and Doom-style **End-of-Level \`S/A/B/C\` Rank Tally** saved to \`config.ini\`!
           * **Pixar-Crisp Visuals (M6):** Analytic **Contact SSAO** under houses, stairs, snowmen & props, subtle **Volumetric Aurora / Polar Moon God-Rays**, and ring-buffered **3D Snow / Confetti / Whipped-Cream Splat Decals**!
           * **Real 16-Player Internet & LAN Cross-Play PartyMatch (M2):** Play over the Internet via **RFC-5389 STUN + UDP NAT Hole-Punching**, auto-discovered **LAN**, or built-in \`--dedicated\` cloud server mode (\`< 15 KB/s\` at 16 players, up to 15 AI bots)!

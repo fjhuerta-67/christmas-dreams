@@ -126,9 +126,11 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
     uint lvl     = max(u.counts.w & 0xFu, 1u);
     uint demo_fx = (u.counts.w >> 4u) & 3u;  // 0=Subtle, 1=ClassicC64, 2=FullPsychedelic
     float fx     = (demo_fx == 0u) ? 0.24 : (demo_fx == 2u ? 1.48 : 0.92);
-    // Live Hallucination & Elf DJ Disco surges crank VIC-II Next Level sky tricks into overdrive!
+    // Live Hallucination, Elf DJ Disco & M8 Audio-Reactive Beat/Treble surges drive VIC-II sky tricks!
     float surge  = saturate(u.fx_weights.z * 0.95 + u.fx_weights.w * 0.85);
-    float fx_eff = fx + surge * 0.85;
+    float a_beat = float(u.flags_pad.z & 0xFFu) / 255.0;
+    float a_treb = float((u.flags_pad.z >> 8u) & 0xFFu) / 255.0;
+    float fx_eff = (fx + surge * 0.85) * (1.0 + a_beat * 0.36 + a_treb * 0.20);
 
     // Apply subtle live Tech-Tech horizontal scanline twist + FLD vertical stretch on dedicated levels or during surges!
     float tt_amt = ((lvl == 3u || lvl == 5u || lvl == 6u) ? 0.55 : 0.0) * fx + surge * 0.95;
@@ -230,7 +232,7 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
                 float3 c_mid  = (lvl == 10u) ? float3(1.0, 0.82, 0.24) : float3(0.10, 0.58, 1.00);
                 float3 c_high = float3(0.48, 0.32, 1.00);
                 float3 col = lerp(c_low, lerp(c_mid, c_high, saturate(y * 1.3)), fl * 0.38 + saturate(y));
-                aur += col * curtain * ribbon * alt_fade * (1.45 / (1.0 + fl * 0.35));
+                aur += col * curtain * ribbon * alt_fade * (1.45 / (1.0 + fl * 0.35)) * (1.0 + a_beat * 0.34 + a_treb * 0.18);
             }
             sky += aur;
 
@@ -555,6 +557,8 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     uint quality   = (u.flags_pad.x >> 19u) & 3u;  // 0=Low, 1=Medium, 2=High, 3=Ultra
     float3 cam_pos = u.cam_pos_time.xyz;
     float sim_time = u.cam_pos_time.w;
+    float a_beat   = float(u.flags_pad.z & 0xFFu) / 255.0;
+    float a_treb   = float((u.flags_pad.z >> 8u) & 0xFFu) / 255.0;
 
     float3 P = i.world_pos;
     float3 N_geom = normalize(i.normal);
@@ -571,11 +575,24 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float  sheen     = 0.0;
     float3 sss_col   = float3(0.0, 0.0, 0.0);
     float3 sparkle   = float3(0.0, 0.0, 0.0);
+    float3 interior_em = float3(0.0, 0.0, 0.0);
+    bool   is_interior_win = false;
 
-    // Toy-Story Smooth Gouraud Character Mode (rough_h < -0.5): ZERO world-space texture swimming on faces/bodies!
+    // Toy-Story Smooth Gouraud Character Mode (rough_h < -0.5) & M8 Physical Thin-Film Soap-Bubble Iridescence (rough_h < -2.5)!
     if (i.rough_h < -0.5) {
         N = N_geom;
-        if (i.rough_h < -1.5) {
+        if (i.rough_h < -2.5) {
+            // M8 True Optical Thin-Film Soap-Bubble Rainbow Interference (Bubble-Blower Jetpack!)
+            float ndv_b = saturate(dot(N_geom, V));
+            float film_t = 2.6 * ndv_b + sim_time * 0.45 + dot(P, float3(0.65, 0.85, 0.55));
+            float3 irid = 0.52 + 0.48 * cos(6.28318 * (film_t + float3(0.0, 0.33, 0.67)));
+            float rim_b = pow(saturate(1.0 - ndv_b), 2.2);
+            albedo    = lerp(i.color * 0.42, irid * 1.18, 0.55 + 0.45 * rim_b);
+            roughness = 0.05;
+            clearcoat = 1.0;
+            sss_col   = irid * 0.25;
+            sparkle  += irid * rim_b * (1.85 + a_treb * 1.25);
+        } else if (i.rough_h < -1.5) {
             // Glossy Pixar Toy-Enamel (Penguin tuxedo, button eyes, beaks, candy glaze!)
             roughness = 0.14;
             clearcoat = 0.72;
@@ -608,7 +625,7 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         else if (mat == 1u) uv_scale = 0.52;  // Royal icing swirls
         else if (mat == 2u) uv_scale = 0.58;  // Diagonal candy-cane stripes
         else if (mat == 3u) uv_scale = 0.18;  // Wind-rippled snow dunes
-        else if (mat == 4u) uv_scale = 0.34;  // Carved igloo ice blocks + Voronoi cracks
+        else if (mat == 4u) uv_scale = 0.34;  // Carved igloo ice blocks + 3-layer Parallax Voronoi cracks!
         else if (mat == 5u) uv_scale = 0.72;  // Brushed brass + etched snowflakes
         else if (mat == 6u) uv_scale = 0.80;  // Holiday crimson tartan velvet
         else                uv_scale = 0.60;  // Clean festive satin gift wrap
@@ -627,6 +644,8 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         clearcoat = (mat == 6u) ? 0.0 : nrm_rc.a;
         sheen     = (mat == 6u) ? nrm_rc.a : 0.0;
 
+        float2 v_tan = float2(dot(V, T), dot(V, B)) / max(abs(dot(V, N_geom)), 0.28);
+
         if (mat == 0u) {
             float icing_mask = smoothstep(0.32, 0.68, nrm_rc.a);
             albedo = lerp(i.color * alb_sp.rgb * 1.48, alb_sp.rgb, icing_mask);
@@ -641,17 +660,59 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         } else if (mat == 3u) {
             sss_col = float3(0.16, 0.42, 0.68);
             float glint = pow(saturate(dot(reflect(-V, N), normalize(float3(0.2, 0.85, -0.4)))), 14.0);
+            // M8 "Frozen"-Style View-Dependent Diamond Micro-Facet Snow Sparkle!
+            float3 s_cell = floor(P * 11.0);
+            float3 v_q    = floor(V * 8.0 + 0.5);
+            float micro_h = hash31(s_cell + v_q * 1.37);
+            float micro_g = smoothstep(0.968, 0.999, micro_h) * smoothstep(30.0, 2.0, dist);
             float sp_boost = (quality >= 3u) ? 1.55 : (quality == 0u ? 0.45 : 1.0);
-            sparkle = float3(0.92, 1.05, 1.30) * alb_sp.a * (0.35 + 4.8 * glint) * micro_fade * sp_boost;
+            sparkle = float3(0.92, 1.05, 1.32) * (alb_sp.a * (0.35 + 4.8 * glint) + micro_g * (3.8 + a_treb * 1.6)) * micro_fade * sp_boost;
         } else if (mat == 4u) {
-            albedo = lerp(alb_sp.rgb, alb_sp.rgb * i.color * 1.35, 0.55);
+            // M8 3-Layer Parallax Glacial Ice Depth Refraction (looks 30 cm thick with deep frozen fissures & bubbles!)
+            float3 base_ice = lerp(alb_sp.rgb, alb_sp.rgb * i.color * 1.35, 0.55);
+            if (quality >= 1u && dist < 38.0) {
+                float p_fade = smoothstep(38.0, 10.0, dist);
+                float ice_lod = clamp(dist * 0.05, 0.0, 2.0);
+                float4 mid_ice  = proc_albedo.SampleLevel(pbr_samp, float3(raw_uv - v_tan * 0.055, 4.0), ice_lod);
+                float4 deep_ice = proc_albedo.SampleLevel(pbr_samp, float3(raw_uv - v_tan * 0.135, 4.0), ice_lod + 0.6);
+                float3 deep_tint = deep_ice.rgb * float3(0.26, 0.68, 1.05);
+                float3 mid_tint  = mid_ice.rgb  * float3(0.58, 0.90, 1.12);
+                albedo = lerp(base_ice, base_ice * 0.52 + mid_tint * 0.30 + deep_tint * 0.28, p_fade * 0.85);
+                sparkle += float3(0.45, 0.92, 1.25) * mid_ice.a * p_fade * 0.65;
+            } else {
+                albedo = base_ice;
+            }
             sss_col = float3(0.18, 0.62, 0.92);
         } else if (mat == 5u) {
             sparkle = i.color * alb_sp.a * micro_fade * 0.9;
         } else if (mat == 6u) {
             albedo = lerp(i.color * alb_sp.rgb, float3(1.0, 0.84, 0.30), alb_sp.a * 0.42);
         } else {
-            if (i.rough_h > 0.001) {
+            // M8 Pixar / Spider-Man Fake-3D Cozy Parallax Interior Mapping on Glowing Holiday Cottage Windows!
+            if (quality >= 1u && i.emissive > 3.5 && abs(N_geom.y) < 0.35 && dist < 52.0 &&
+                i.color.r > 0.85 && i.color.g > 0.55 && i.color.b < 0.45) {
+                is_interior_win = true;
+                float2 wuv = float2(frac(world_uv.x * 0.92), frac(P.y * 0.92)) - 0.5;
+                float2 vt_up = float2(v_tan.x, (B.y < 0.0) ? -v_tan.y : v_tan.y);
+                float2 room_uv = wuv - vt_up * 0.24;
+                // Warm flickering hearth firelight at bottom + cozy parallax Christmas tree silhouette!
+                float flicker = 0.86 + 0.14 * sin(sim_time * 9.5 + P.x * 2.7 + P.z * 3.1) + a_beat * 0.22;
+                float hearth  = exp(-length(room_uv - float2(0.0, -0.36)) * 4.2) * flicker;
+                float ty = room_uv.y + 0.26;
+                float tree_w = saturate(0.24 - ty * 0.44);
+                float in_tree = step(0.0, ty) * step(ty, 0.52) * step(abs(room_uv.x - 0.10), tree_w);
+                float tree_bulb = smoothstep(0.92, 0.99, sin(room_uv.x * 48.0 + sim_time * 3.0) * sin(room_uv.y * 54.0 - sim_time * 2.5)) * in_tree;
+                float frost_edge = smoothstep(0.32, 0.52, max(abs(wuv.x), abs(wuv.y)));
+                float3 room_col = float3(0.92, 0.56, 0.22) * (0.45 + 0.55 * flicker)
+                                + float3(1.15, 0.42, 0.10) * hearth * 1.1;
+                room_col = lerp(room_col, float3(0.08, 0.42, 0.18), in_tree * 0.78);
+                room_col += float3(1.0, 0.22, 0.28) * tree_bulb * 1.6;
+                room_col = lerp(room_col, float3(0.86, 0.95, 1.05), frost_edge * 0.48);
+                interior_em = room_col * (i.emissive * 0.92);
+                albedo = float3(0.25, 0.20, 0.18);
+                roughness = 0.08;
+                clearcoat = 0.85;
+            } else if (i.rough_h > 0.001) {
                 albedo = i.color;
                 clearcoat = 0.35;
             } else {
@@ -806,6 +867,13 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
             float gwave = pow(saturate(sin(length(P.xz) * 0.35 - sim_time * 2.2)), 4.0);
             demo_glow = float3(1.0, 0.82, 0.24) * gwave * 0.35 * fade_fx;
         }
+        // M8 Dual-Octave Refracted Polar Moon Glacial Caustics rippling across all 6DoF Ice Tunnels (L3, L5, L8)!
+        if (is_6dof && quality >= 1u) {
+            float c1 = sin(P.x * 0.52 + sin(P.z * 0.40 + sim_time * 1.15)) * cos(P.y * 0.50 + cos(P.x * 0.36 - sim_time * 0.92));
+            float c2 = sin(P.z * 0.85 - sim_time * 1.45 + P.y * 0.35) * cos(P.x * 0.78 + sim_time * 1.05);
+            float caust = pow(abs(c1 * 0.65 + c2 * 0.35), 2.8);
+            demo_glow += float3(0.24, 0.88, 1.18) * caust * (0.42 + a_beat * 0.35) * fade_fx;
+        }
     }
 
     // 8B. Live 3D Mirror Disco Ball Light-Dot Projection across all nearby ChristmasLand surfaces!
@@ -823,12 +891,14 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
             float spot = smoothstep(0.28, 0.07, length(df));
             float3 dcol = c64_palette((dcell.x * 0.13 + dcell.y * 0.21) + sim_time * 0.35);
             float att = smoothstep(60.0, 6.0, d_ball) * disco_w;
-            float beat = 0.65 + 0.35 * sin(sim_time * 12.98);  // 124 BPM club pulse!
+            float beat = 0.65 + 0.35 * sin(sim_time * 12.98) + a_beat * 0.48;  // Live audio-synced club pulse!
             demo_glow += dcol * (spot * 2.1 * beat + 0.12 * beat) * att;
         }
     }
 
-    float3 color = Lo + refl_col + sparkle + vol_halo + demo_glow + (i.color * i.emissive);
+    // Audio-reactive fairy lights & emissive glow boost (subtly dances in lockstep with live music beat & bells!)
+    float3 em_col = is_interior_win ? interior_em : (i.color * i.emissive * (1.0 + a_beat * 0.32 + a_treb * 0.22));
+    float3 color = Lo + refl_col + sparkle + vol_halo + demo_glow + em_col;
 
     // M4 Flat 2D Comic / Paper-Mario Mode (packed in flags_pad.y bits 16..23):
     // Flattens 3D PBR speculars into crisp 3-band posterized flat cel-shading!
@@ -1167,6 +1237,23 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     float3 final_hdr = hdr + bloom * (1.0 - fx_2d * 0.85) + flare * (1.0 - fx_2d * 0.95) + god_rays;
     float2 centered = sample_uv - float2(0.5, 0.5);
     final_hdr *= (1.0 - dot(centered, centered) * 0.24);
+
+    // M8 Kinetic Radial Warp Speed-Lines (6DoF Boost, Gumdrop Jump-Pad Launch & Whipped-Cream BFG Recoil!)
+    float speed_warp = float((u.flags_pad.z >> 16u) & 0xFFu) / 255.0;
+    float hurt_pulse = float((u.flags_pad.z >> 24u) & 0xFFu) / 255.0;
+    if (speed_warp > 0.04 && fx_8bit < 0.5) {
+        float r_c = length(centered);
+        float ang = atan2(centered.y, centered.x);
+        float streak = pow(saturate(sin(ang * 28.0 + sin(ang * 7.0) * 1.4) * 0.5 + 0.5), 9.0);
+        float dash   = 0.5 + 0.5 * sin(r_c * 34.0 - sim_time * 36.0 + ang * 3.0);
+        float rim_w  = smoothstep(0.24, 0.62, r_c);
+        float3 wcol  = is_6dof ? float3(0.45, 0.92, 1.35) : float3(1.15, 0.88, 0.36);
+        final_hdr += wcol * streak * dash * rim_w * speed_warp * 0.55;
+    }
+    if (hurt_pulse > 0.04) {
+        float hrim = smoothstep(0.26, 0.68, length(centered));
+        final_hdr += float3(1.05, 0.12, 0.18) * hrim * hurt_pulse * 0.42;
+    }
 
     // M4 Mode #5: Blizzard Whiteout Snowstorm (swirling icy wind haze + crystalline frosted screen rim!)
     if (fx_snow > 0.01) {

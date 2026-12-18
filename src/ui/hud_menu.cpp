@@ -1594,8 +1594,26 @@ void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
     const f32 t = ui_state.cutscene_time;
     const int frame = static_cast<int>(t * 6.5f);
 
-    // 1. Deep Obsidian Demoscene Void + 3D Scrolling Starfield!
+    // 1. Deep Obsidian Demoscene Void + Classic Amiga/C64 Candy-Cane Rotozoomer + 3D Scrolling Starfield!
     ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.015f, 0.012f, 0.048f, 1.0f);
+    {
+        // Classic 1990s Amiga/C64 Rotozoomer Checkerboard Grid rotating & breathing behind the Hall of Fame!
+        const f32 ca = std::cos(t * 0.45f), sa = std::sin(t * 0.45f);
+        const f32 zoom = 0.068f + 0.024f * std::sin(t * 0.85f);
+        for (int gy = -5; gy <= 5; ++gy) {
+            for (int gx = -8; gx <= 8; ++gx) {
+                if (((gx + gy) & 1) != 0) continue;
+                f32 rx = (static_cast<f32>(gx) * ca - static_cast<f32>(gy) * sa) * zoom + 0.50f;
+                f32 ry = (static_cast<f32>(gx) * sa + static_cast<f32>(gy) * ca) * zoom * 1.45f + 0.50f;
+                if (rx < -0.08f || rx > 1.08f || ry < -0.08f || ry > 1.08f) continue;
+                f32 ph = t * 1.8f + static_cast<f32>(gx * 0.35f + gy * 0.42f);
+                ui.quad(rx - zoom * 0.42f, ry - zoom * 0.58f, zoom * 0.84f, zoom * 1.16f,
+                        0.45f + 0.45f * std::sin(ph),
+                        0.25f + 0.35f * std::sin(ph + 2.1f),
+                        0.55f + 0.45f * std::sin(ph + 4.2f), 0.11f);
+            }
+        }
+    }
     for (int s = 0; s < 42; ++s) {
         f32 spd = 0.04f + 0.05f * static_cast<f32>(s % 4);
         f32 sx  = std::fmod(static_cast<f32>(s) * 0.037f + t * spd, 1.0f);
@@ -1648,12 +1666,32 @@ void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
     ui.text_centered_fit(0.50f, 0.654f, 0.48f, 0.015f, "100% PROCEDURAL ART, 3D SCULPTS, MAPS & ORCHESTRAL SYNTHESIS", 1.00f, 0.54f, 0.92f);
     ui.text_centered_fit(0.50f, 0.692f, 0.48f, 0.014f, "SECRET ACCESS: [F12]  |  TYPE 'CDI'  |  CLICK 'CDi'  |  PAD LB+RB+BACK", 0.56f, 1.00f, 0.68f);
 
-    // 6. Classic Sinusoidal Demoscene Greeting Ticker + Return Prompt!
+    // 6. Classic Amiga/C64 Per-Character Bouncing Sinusoidal Demoscene Greeting Scroller + Return Prompt!
     f32 pulse = 0.72f + 0.28f * std::sin(t * 6.0f);
-    f32 wave_y = 0.794f + std::sin(t * 4.2f) * 0.008f;
-    ui.text_centered_fit(0.50f, wave_y, 0.86f, 0.020f,
-                         "*** MERRY CHRISTMAS FROM JAVIER HUERTA & ANTIGRAVITY AT CDINTERACTIVE! ***",
-                         1.0f, 0.92f * pulse + 0.08f, 0.36f);
+    {
+        static constexpr const char kScroll[] =
+            "   *** MERRY CHRISTMAS FROM JAVIER HUERTA & ANTIGRAVITY AT CDINTERACTIVE!   "
+            "SPECIAL THANKS TO ARTURO GARZA!   100% PROCEDURAL UNDER 720 KB!   "
+            "GREETZ TO THE C64 & AMIGA DEMOSCENE! ***   ";
+        const std::size_t slen = sizeof(kScroll) - 1u;
+        const f32 char_step = 0.019f;
+        const f32 total_w   = static_cast<f32>(slen) * char_step;
+        const f32 scroll_x  = std::fmod(t * 0.18f, total_w);
+        char one[2] = {' ', '\0'};
+        for (std::size_t ci = 0; ci < slen; ++ci) {
+            f32 x = 0.98f + static_cast<f32>(ci) * char_step - scroll_x;
+            while (x < -0.05f) x += total_w;
+            if (x < 0.03f || x > 0.95f) continue;
+            one[0] = kScroll[ci];
+            if (one[0] == ' ') continue;
+            f32 wy = 0.795f + std::sin(x * 16.0f - t * 6.2f) * 0.018f;
+            f32 ph = x * 5.0f + t * 2.8f;
+            ui.text(x, wy, 0.022f, one,
+                    0.58f + 0.42f * std::sin(ph),
+                    0.58f + 0.42f * std::sin(ph + 2.1f),
+                    0.58f + 0.42f * std::sin(ph + 4.2f));
+        }
+    }
 
     ui.box_framed(0.28f, 0.862f, 0.44f, 0.064f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.24f, 0.96f, 0.42f, 0.06f, 0.14f, 0.92f);
     ui.text_centered_fit(0.50f, 0.884f, 0.40f, 0.020f, "PRESS ESC / ENTER / CLICK / B TO RETURN", 1.0f, 0.98f, 0.86f);
@@ -2364,7 +2402,7 @@ void build_hud_and_menu_ui(
         }
         ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.019f, buf, 0.32f, 1.00f, 0.92f);
     } else if (world.level.is_pacman_secret) {
-        std::snprintf(buf, sizeof(buf), "PAC-MAN CANDIES LEFT: %u / %zu | TICKLE CHASERS!",
+        std::snprintf(buf, sizeof(buf), "PAC-LAND CANDIES: %u / %zu | DODGE 4 CHASERS!",
                       world.pac_candies_remaining(), world.pac_candies.size());
         ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.020f, buf, 1.00f, 0.88f, 0.24f);
     } else if (!is_6dof) {
@@ -2756,7 +2794,9 @@ void build_hud_and_menu_ui(
     if (world.automap_open && !ui_state.menu_open) {
         const f32 mx0 = 0.695f, my0 = 0.074f, mw = 0.288f, mh = 0.420f;
         ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.03f, 0.07f, 0.14f, 0.84f);
-        ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f, "DOOM AUTOMAP [M]", 1.0f, 0.88f, 0.36f);
+        ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f,
+                         world.level.is_pacman_secret ? "PAC-LAND MAP [M]" : "DOOM AUTOMAP [M]",
+                         1.0f, 0.88f, 0.36f);
 
         // Compute tight bounding box dynamically from level colliders so EVERY Mega-Map fills the automap cleanly!
         f32 min_x = 1e6f, max_x = -1e6f, min_z = 1e6f, max_z = -1e6f;
@@ -2834,11 +2874,23 @@ void build_hud_and_menu_ui(
                 if (c.power) ui.dot(cx, cy, 0.0075f, 1.00f, 0.28f, 0.96f, 1.0f);
                 else         ui.dot(cx, cy, 0.0036f, 1.00f, 0.92f, 0.24f, 0.95f);
             }
-            for (const auto& ch : world.targets) {
+            static constexpr f32 kGhostRgb[4][3] = {
+                {1.00f, 0.16f, 0.22f},  // Blinky Red
+                {1.00f, 0.54f, 0.86f},  // Pinky Pink
+                {0.18f, 0.94f, 1.00f},  // Inky Cyan
+                {1.00f, 0.64f, 0.14f},  // Clyde Orange
+            };
+            const bool ghosts_scared = (world.invincible_timer > 0.0f && world.super_cocoa_timer > 0.0f);
+            for (std::size_t gi = 0; gi < world.targets.size(); ++gi) {
+                const auto& ch = world.targets[gi];
                 f32 tx, ty;
                 to_map(ch.pos.x, ch.pos.z, tx, ty);
-                if (ch.state_timer > 0.0f) ui.dot(tx, ty, 0.0065f, 0.22f, 0.96f, 1.00f, 0.95f);
-                else                       ui.dot(tx, ty, 0.0072f, 1.00f, 0.16f, 0.36f, 1.00f);
+                if (ch.state_timer > 0.0f || ghosts_scared) {
+                    ui.dot(tx, ty, 0.0070f, 0.22f, 0.52f, 1.00f, 0.96f);
+                } else {
+                    const f32* gc = kGhostRgb[gi & 3u];
+                    ui.dot(tx, ty, 0.0078f, gc[0], gc[1], gc[2], 1.00f);
+                }
             }
         } else {
             Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;

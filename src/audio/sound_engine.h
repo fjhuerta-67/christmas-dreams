@@ -69,6 +69,14 @@ enum class SfxKind : u8 {
     PlayerNibble,
     ArmorRicochet,   // Crisp metallic *TINK-BOING!* when shooting an immune enemy with wrong weapon!
     BlizzardWind,    // Swirling howling polar blizzard wind across Atmos surround & ceiling channels!
+    // M8 Physical Procedural Foley, Toys & Atmos Ceiling Flyovers!
+    FootstepSnow,    // Crisp granular fresh-powder snow crunch synced to walk bob
+    FootstepWood,    // Warm hollow gingerbread-house / wooden stairs footstep
+    IceSkateGlide,   // High-Q metallic ice-skate blade glide scrape on frozen rinks
+    JumpPadBoing,    // Elastic FM spring *BOING-WHOOSH!* + LFE launch punch
+    WallCrumble,     // 44 Hz LFE rubble boom + cascading cookie-brick clatter
+    HitMarkerTick,   // Crisp tactical crosshair hit *TCIK!* + escalating pentatonic streak chime
+    SleighFlyover,   // Sparkling metallic sleigh-bells sweeping across Atmos ceiling height speakers!
 };
 
 struct SoundEvent {
@@ -101,8 +109,10 @@ struct AudioAtmosphere {
     f32  fx_8bit      = 0.0f;  // [0..1] 8-Bit C64/NES Mode -> crisp subtle SID sample-hold grit & sparkle!
     f32  fx_snow      = 0.0f;  // [0..1] Blizzard Whiteout -> continuous swirling overhead polar wind bed!
     f32  fx_2d        = 0.0f;  // [0..1] Flat 2D Comic Mode -> subtle crisp halftone paper rustle!
-    Vec3 threat_pos   = {};    // World-space nearest hidden/ambushing threat or boss -> spherical directional foreboding drone!
-    bool has_threat   = false;
+    Vec3 threat_pos    = {};    // World-space nearest hidden/ambushing threat or boss -> spherical directional foreboding drone!
+    bool has_threat    = false;
+    bool menu_muffle   = false; // Smooth warm low-pass sweep over music when Config Menu / pause is open!
+    f32  indoor_factor = 0.0f;  // [0..1] Real-time ray-probed indoor enclosure -> muffles outside wind & warms room acoustics!
 };
 
 // M3 48 kHz / 32-bit Float Spherical 3D Audio Engine:
@@ -162,10 +172,12 @@ public:
         u32 max_objects,
         u32 frame_count);
 
-    // Exposed live musical harmony & adaptive tempo telemetry (for auto-harmonizing weapons & DSP verification!)
+    // Exposed live musical harmony, adaptive tempo & real-time audio-reactive shader telemetry!
     u8  current_chord_midi(u32 idx_0_to_2) const { return cur_chord_[idx_0_to_2 % 3u]; }
     f64 music_position_samples() const { return music_pos_; }
     f32 active_tempo_scale() const { return 1.0f + tension_env_ * 0.14f + boss_env_ * 0.12f; }
+    f32 live_beat_energy() const { return beat_energy_.load(std::memory_order_relaxed); }
+    f32 live_treble_energy() const { return treble_energy_.load(std::memory_order_relaxed); }
 
 private:
     struct Voice {
@@ -238,6 +250,8 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> atmos_active_{false};
     std::atomic<u32>  active_channels_{2};
+    std::atomic<f32>  beat_energy_{0.0f};
+    std::atomic<f32>  treble_energy_{0.0f};
     char              backend_label_[40] = "HEADLESS 48K 32F";
 
     // Audio-thread synth state (single-writer!)
@@ -287,6 +301,14 @@ private:
     f32   bit8_hold_l_    = 0.0f;
     f32   bit8_hold_r_    = 0.0f;
     u32   bit8_ctr_       = 0u;
+    f32   duck_env_       = 1.0f;   // Pro studio sidechain ducking envelope (explosions / BFG / bosses)
+    f32   muffle_env_     = 0.0f;   // Smooth menu / critical low-vitality warm low-pass sweep
+    f32   indoor_env_     = 0.0f;   // Smooth indoor shelter wind attenuation
+    f32   music_lp_l_     = 0.0f;
+    f32   music_lp_r_     = 0.0f;
+    f32   beat_env_       = 0.0f;
+    f32   treble_env_     = 0.0f;
+    u32   meter_ctr_      = 0u;
     u32   atmo_rng_       = 0x40602026u;
 
     Voice voices_[kMaxVoices]{};

@@ -179,6 +179,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     ultra_secret_triggered = false;
     ultra_secret_used      = false;
     pac_victory            = false;
+    pac_woke_up            = false;
     pac_victory_timer      = 0.0f;
     pac_return_requested   = false;
     tickle_chaser_idx      = -1;
@@ -367,15 +368,16 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     rebuild_active_colliders();
 
     crumb_meter            = 100.0f;
-    invincible_timer       = 2.0f;  // 2s head-start out of spawn!
+    invincible_timer       = 2.2f;  // 2.2s head-start out of spawn!
     super_cocoa_timer      = 0.0f;
-    fx_halluc_timer        = 99.0f;
+    fx_halluc_timer        = 0.0f;  // Clean neon Pac-Land arcade clarity (no disorienting wavy warp!)
     fx_disco_timer         = 0.0f;
     disco_drop_t           = 0.0f;
     eaten_phase            = EatenPhase::Alive;
     eaten_timer            = 0.0f;
     ultra_secret_triggered = false;
     pac_victory            = false;
+    pac_woke_up            = false;
     pac_victory_timer      = 0.0f;
     pac_return_requested   = false;
     tickle_chaser_idx      = -1;
@@ -384,12 +386,12 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     prev_tickle_down       = false;
     zoom_toggle_level      = 0;
     zoom_mag               = 1.0f;
-    automap_open           = true;  // Classic Pac-Man radar open in corner!
+    automap_open           = true;  // Classic Pac-Land radar open in corner!
     sim_time               = 0.0f;
     fire_cooldown          = 0.0f;
     weapon_recoil          = 0.0f;
-    std::snprintf(pickup_banner, sizeof(pickup_banner), "EAT ALL %zu CANDIES! TICKLE CHASERS!", pac_candies.size());
-    pickup_banner_timer    = 3.6f;
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "PAC-LAND! EAT ALL %zu CANDIES! DODGE 4 CHASERS!", pac_candies.size());
+    pickup_banner_timer    = 3.2f;
 
     curr_cam_pos  = fps.eye_position();
     curr_cam_rot  = fps.camera_rotation();
@@ -423,11 +425,14 @@ void GameWorld::emit_sfx(SfxKind kind, const Vec3& pos, const Vec3& vel, f32 gai
     ev.vel   = vel;
     ev.gain  = gain;
     ev.pitch = pitch;
-    // Live 3D Ray Acoustic Occlusion: muffled low-pass behind solid gingerbread/ice walls!
+    // Live 3D Multi-Ray Acoustic Diffraction Occlusion: doorway edge diffraction (0.38) vs deep solid wall (0.82)!
     if (!is_2d) {
         f32 dist = length(pos - curr_cam_pos);
         if (dist > 1.5f && dist < 85.0f && !enemy_has_los(pos, curr_cam_pos, active_colliders)) {
-            ev.occlusion = 0.78f;
+            Vec3 side = normalize_or(cross(pos - curr_cam_pos, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f}) * 1.35f;
+            bool diffracted = enemy_has_los(pos + side, curr_cam_pos, active_colliders) ||
+                              enemy_has_los(pos - side, curr_cam_pos, active_colliders);
+            ev.occlusion = diffracted ? 0.38f : 0.82f;
         }
     }
     pending_sfx.push_back(ev);
@@ -658,15 +663,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     f32 target_mag = (eff_zoom_lvl == 2u) ? 5.0f : (eff_zoom_lvl == 1u ? 2.5f : 1.0f);
     zoom_mag = lerp_val(zoom_mag, target_mag, clamp_val(kSimDt * 14.0f, 0.0f, 1.0f));
 
-    // ULTRA-SECRET PSYCHEDELIC PAC-MAN CANDY MAZE MODE (Eat all candy, tickle chasers to make them laugh!)
+    // ULTRA-SECRET CLASSIC ARCADE PAC-LAND MAZE (Crisp visuals, 31 candies, 4 chasers, wake-up on catch -> return to campaign!)
     if (level.is_pacman_secret) {
-        fx_halluc_timer = max_val(fx_halluc_timer, 5.0f);  // Always ultra-psychedelic!
-        bool tickle_down = in.tickle_press || in.fire_pulse || in.jump;
-        bool tickle_edge = tickle_down && !prev_tickle_down;
-        prev_tickle_down = tickle_down;
+        fx_halluc_timer = 0.0f;  // Keep Pac-Land visually crisp & non-disorienting!
 
-        // Victory celebration -> return to main campaign level with +2 lives & full ammo!
-        if (pac_victory) {
+        // Victory celebration OR Caught Wake-Up -> smoothly return from your "Trip to Pac-Land"!
+        if (pac_victory || pac_woke_up) {
             pac_victory_timer += kSimDt;
             for (std::size_t ci = 0; ci < confetti_bursts.size(); ) {
                 confetti_bursts[ci].age += kSimDt;
@@ -675,61 +677,16 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     confetti_bursts.pop_back();
                 } else ++ci;
             }
-            if (pac_victory_timer >= 3.2f || (pac_victory_timer >= 0.9f && in.respawn_press)) {
+            const f32 auto_ret = pac_woke_up ? 1.55f : 2.40f;
+            if (pac_victory_timer >= auto_ret || (pac_victory_timer >= 0.65f && in.respawn_press)) {
                 pac_return_requested = true;
             }
             return;
         }
 
-        // Tickle Struggle when a chaser catches you!
-        if (tickle_chaser_idx >= 0 && static_cast<std::size_t>(tickle_chaser_idx) < targets.size()) {
-            auto& ch = targets[static_cast<std::size_t>(tickle_chaser_idx)];
-            tickle_timer -= kSimDt;
-            // Keep giggling chaser bouncing right in front of your face!
-            Vec3 face_p = fps.pos + curr_cam_rot.forward() * 1.85f;
-            ch.pos = {face_p.x, 1.15f + std::fabs(std::sin(sim_time * 16.0f)) * 0.25f, face_p.z};
-            ch.laugh_phase += kSimDt * 14.0f;
-            if (tickle_edge) {
-                tickle_progress += 24.0f;
-                ch.hit_flash     = 1.0f;
-                ++bubble_pop_events;  // Playful giggle pop!
-                emit_sfx(SfxKind::TickleGiggle, ch.pos, {}, 0.95f, 0.90f + tickle_progress * 0.005f, false);
-            }
-            if (tickle_progress >= 100.0f) {
-                // TICKLE SUCCESS! Chaser bursts out laughing & flees to Ghost Pen!
-                ch.ai_state       = EnemyAiState::Stunned;
-                ch.state_timer    = 8.5f;
-                ch.hit_flash      = 1.0f;
-                ch.pos            = ch.base_pos;
-                tickle_chaser_idx = -1;
-                tickle_progress   = 0.0f;
-                invincible_timer  = max_val(invincible_timer, 1.8f);
-                face_happy_timer  = 2.0f;
-                ++oven_ding_events;
-                emit_sfx(SfxKind::VoiceAllyCheer, ch.pos, {}, 1.05f, 1.0f, false);
-                add_score(400u, "TICKLE LAUGH!");
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "HAHAHA! YOU TICKLED THEM!");
-                pickup_banner_timer = 2.4f;
-            } else if (tickle_timer <= 0.0f) {
-                i32 att = tickle_chaser_idx;
-                tickle_chaser_idx = -1;
-                tickle_progress   = 0.0f;
-                ch.pos            = ch.base_pos;
-                record_nibble(att, 40.0f);
-                face_hurt_timer = 0.8f;
-                if (crumb_meter <= 0.0f) start_eaten_sequence(att);
-                else {
-                    invincible_timer = 1.6f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "TOO SLOW TO TICKLE! RUN!");
-                    pickup_banner_timer = 2.0f;
-                }
-            }
-            return;
-        }
-
-        // Brisk Pac-Man arcade FPS movement (+30% speed, +60% during Power-Candy Sugar-Rush!)
+        // Brisk Pac-Man arcade FPS movement (+38% speed, +65% during Rainbow Power-Candy Sugar-Rush!)
         FpsInput fi{};
-        f32 spd_m     = (invincible_timer > 0.0f && super_cocoa_timer > 0.0f) ? 1.55f : 1.28f;
+        f32 spd_m     = (invincible_timer > 0.0f && super_cocoa_timer > 0.0f) ? 1.65f : 1.38f;
         fi.move_right = in.move_right * spd_m;
         fi.move_fwd   = in.move_fwd   * spd_m;
         fi.look_dx    = in.look_dx;
@@ -742,10 +699,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         curr_cam_rot  = fps.camera_rotation();
         curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
 
-        // Gobble Pac-Man Candies on contact!
+        // Gobble Pac-Land Candies on contact!
         for (auto& c : pac_candies) {
             if (!c.active) continue;
-            if (length(fps.pos - c.pos) <= 2.25f) {
+            if (length(fps.pos - c.pos) <= 2.35f) {
                 c.active         = false;
                 face_happy_timer = 0.55f;
                 if (c.power) {
@@ -754,8 +711,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     ++oven_ding_events;
                     emit_sfx(SfxKind::PacPowerSurge, c.pos, {}, 1.05f, 1.0f, true);
                     add_score(500u, "POWER CANDY!");
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "RAINBOW POWER CANDY! 8S SUGAR RUSH!");
-                    pickup_banner_timer = 2.8f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "RAINBOW POWER CANDY! CHASE THE 4 GHOSTS!");
+                    pickup_banner_timer = 2.6f;
                 } else {
                     ++bubble_pop_events;
                     emit_sfx(SfxKind::PacCandyWaka, c.pos, {}, 0.72f, 1.0f, true, static_cast<u8>(pac_waka_parity++));
@@ -763,7 +720,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
             }
         }
-        // Check Pac-Man Victory (ALL candies eaten!)
+        // Check Pac-Land Victory (ALL candies eaten!)
         if (pac_candies_remaining() == 0u) {
             pac_victory         = true;
             pac_victory_timer   = 0.0f;
@@ -774,16 +731,16 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? 12  : ammo_cream;
             ++oven_ding_events;
             emit_sfx(SfxKind::SecretFlourish, fps.pos, {}, 1.15f, 1.0f, true);
-            add_score(5000u, "ULTRA SECRET CLEARED!");
+            add_score(5000u, "PAC-LAND CLEARED!");
             for (int k = 0; k < 3; ++k) {
                 confetti_bursts.push_back({fps.pos + Vec3{(k - 1) * 3.0f, 2.2f, -2.5f}, 0.0f, 1.4f, static_cast<u32>(k + 11)});
             }
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "ALL CANDY EATEN! +5000 PTS & +2 LIVES!");
-            pickup_banner_timer = 4.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "PAC-LAND CLEARED! +5000 PTS & +2 LIVES!");
+            pickup_banner_timer = 3.5f;
             return;
         }
 
-        // Pac-Man Chasers pursue relentlessly through the neon corridors!
+        // Classic 4 Pac-Land Chasers pursue through the neon corridors!
         for (std::size_t i = 0; i < targets.size(); ++i) {
             auto& t = targets[i];
             t.hit_flash   = max_val(0.0f, t.hit_flash - kSimDt * 4.0f);
@@ -796,10 +753,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             Vec3 to_p = fps.pos - t.pos;
             to_p.y = 0.0f;
             f32 d = length(to_p);
-            f32 spd = 5.4f + static_cast<f32>(i % 4) * 0.55f;
+            f32 spd = 5.2f + static_cast<f32>(i % 4) * 0.50f;
             if (d > 0.1f) {
                 Vec3 dir = to_p * (1.0f / d);
-                // Smart Pac-Man corridor sliding: try primary axis, then perpendicular axis if blocked!
                 if (move_enemy_solid(t.pos, t.radius, dir * (spd * kSimDt), active_colliders, false)) {
                     Vec3 alt = (std::fabs(dir.x) > std::fabs(dir.z))
                                    ? Vec3{0.0f, 0.0f, (to_p.z >= 0.0f ? 1.0f : -1.0f)}
@@ -807,19 +763,23 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     move_enemy_solid(t.pos, t.radius, alt * (spd * kSimDt), active_colliders, false);
                 }
             }
-            // Contact -> Auto-laugh if Power-Candy active, otherwise trigger TICKLE STRUGGLE!
-            if (d <= t.radius + 1.10f) {
+            // Contact -> Auto-send back to pen if Power-Candy active; otherwise wake up cleanly from Trip to Pac-Land!
+            if (d <= t.radius + 1.05f) {
                 if (invincible_timer > 0.0f && super_cocoa_timer > 0.0f) {
                     t.ai_state    = EnemyAiState::Stunned;
-                    t.state_timer = 8.0f;
+                    t.state_timer = 7.0f;
                     t.pos         = t.base_pos;
                     ++oven_ding_events;
                     emit_sfx(SfxKind::VoiceAllyCheer, t.pos, {}, 1.0f, 1.0f, false);
-                    add_score(400u, "POWER TICKLE!");
+                    add_score(400u, "GHOST CHOMP!");
                 } else if (invincible_timer <= 0.0f) {
-                    tickle_chaser_idx = static_cast<i32>(i);
-                    tickle_progress   = 0.0f;
-                    tickle_timer      = 4.5f;
+                    pac_woke_up       = true;
+                    pac_victory_timer = 0.0f;
+                    face_hurt_timer   = 0.8f;
+                    ++oven_ding_events;
+                    emit_sfx(SfxKind::OvenDing, fps.pos, {}, 1.05f, 0.90f, true);
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "TRIP TO PAC-LAND OVER! RETURNING WITH BONUS POINTS!");
+                    pickup_banner_timer = 2.6f;
                     break;
                 }
             }
@@ -890,13 +850,48 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     fps.vel.z   += jp.launch_hz.z;
                     fps.grounded = false;
                     jump_pad_cd  = 0.38f;
+                    speed_warp   = max_val(speed_warp, 0.88f);
                     add_rumble(0.45f, 0.72f);
-                    emit_sfx(SfxKind::BubblePop, jp.pos, {}, 1.05f, 0.68f, false);
-                    emit_sfx(SfxKind::PickupChime, jp.pos, {}, 0.70f, 1.45f, true);
+                    emit_sfx(SfxKind::JumpPadBoing, jp.pos, {}, 1.05f, 1.0f, false);
+                    emit_sfx(SfxKind::PickupChime, jp.pos, {}, 0.65f, 1.45f, true);
                     break;
                 }
             }
         }
+
+        // M8 Surface-Aware Procedural Foley (Snow Crunch / Wood Stairs / Ice Skate Scrape) + Interactive Snow Footprints & Skate Arcs!
+        skate_sfx_cd = max_val(0.0f, skate_sfx_cd - kSimDt);
+        f32 hspd = std::sqrt(fps.vel.x * fps.vel.x + fps.vel.z * fps.vel.z);
+        if (fps.grounded && hspd > 2.2f) {
+            if (on_ice_now) {
+                if (skate_sfx_cd <= 0.0f) {
+                    skate_sfx_cd = clamp_val(0.42f - hspd * 0.012f, 0.16f, 0.36f);
+                    emit_sfx(SfxKind::IceSkateGlide, fps.pos - Vec3{0.0f, fps.radius, 0.0f}, fps.vel, clamp_val(hspd / 16.0f, 0.25f, 0.78f), 0.90f + clamp_val(hspd / 24.0f, 0.0f, 0.32f), true);
+                    spawn_decal(Vec3{fps.pos.x, fps.pos.y - fps.radius + 0.01f, fps.pos.z}, {0.0f, 1.0f, 0.0f}, 0.26f, 6u);
+                }
+            } else {
+                f32 step_idx = std::floor(fps.bob_phase / kPi);
+                if (step_idx > prev_bob_step) {
+                    f32 ind = 0.0f;
+                    compute_acoustic_biome(&ind);
+                    bool wood = (ind > 0.40f) || ((fps.pos.y - fps.radius) > 0.85f);
+                    f32 fp_pitch = 0.92f + static_cast<f32>((footprint_side++ & 3u)) * 0.055f;
+                    emit_sfx(wood ? SfxKind::FootstepWood : SfxKind::FootstepSnow,
+                             fps.pos - Vec3{0.0f, fps.radius, 0.0f}, {}, 0.42f, fp_pitch, true);
+                    if (!wood && (fps.pos.y - fps.radius) < 0.45f) {
+                        Vec3 side_v{std::cos(fps.yaw), 0.0f, -std::sin(fps.yaw)};
+                        f32 lat = (footprint_side & 1u) ? 0.18f : -0.18f;
+                        spawn_decal(Vec3{fps.pos.x + side_v.x * lat, fps.pos.y - fps.radius + 0.01f, fps.pos.z + side_v.z * lat},
+                                    {0.0f, 1.0f, 0.0f}, 0.19f, 5u);
+                    }
+                }
+                prev_bob_step = step_idx;
+            }
+        } else {
+            prev_bob_step = std::floor(fps.bob_phase / kPi);
+        }
+        f32 warp_tgt = (fps.vel.y > 9.0f) ? clamp_val((fps.vel.y - 8.0f) / 14.0f, 0.0f, 0.85f) : 0.0f;
+        speed_warp += clamp_val(kSimDt * 5.0f, 0.0f, 1.0f) * (warp_tgt - speed_warp);
 
         // Belt-and-suspenders safety net: impossible to ever fall into the void!
         if (fps.pos.y < -12.0f) {
@@ -956,6 +951,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             emit_sfx(SfxKind::VoicePterodactylWing, dof6.pos - dof6.rot.up() * 1.4f, dof6.vel, 0.42f * spd_f, 0.92f + spd_f * 0.20f, false);
         }
         prev_wing_phase = dof6.wing_phase;
+        // 6DoF Boost Kinetic Speed-Lines Warp!
+        f32 d6_spd = length(dof6.vel);
+        f32 warp_tgt = clamp_val((d6_spd - 17.0f) / 18.0f, 0.0f, 1.0f) * (di.boost ? 1.0f : 0.45f);
+        speed_warp += clamp_val(kSimDt * 5.0f, 0.0f, 1.0f) * (warp_tgt - speed_warp);
 
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
@@ -1204,6 +1203,19 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         Vec3 wind_p = player_pos + Vec3{std::cos(ang) * 9.0f, 5.5f, std::sin(ang) * 9.0f};
         emit_sfx(SfxKind::BlizzardWind, wind_p, {-std::sin(ang) * 14.0f, 0.0f, std::cos(ang) * 14.0f}, 0.82f, 0.92f + 0.16f * std::sin(ang), false);
         blizzard_wind_cd = 1.20f;
+    }
+    // M8 True Atmos Overhead Ceiling Storytelling: periodic 3D Santa Sleigh-Bells sweeping front-ceiling -> rear-ceiling!
+    sleigh_flyover_cd = max_val(0.0f, sleigh_flyover_cd - kSimDt);
+    if (sleigh_flyover_cd <= 0.0f && !level.is_pacman_secret) {
+        f32 ind = 0.0f;
+        compute_acoustic_biome(&ind);
+        if (ind < 0.35f) {
+            Vec3 fwd = curr_cam_rot.forward();
+            Vec3 fly_start = player_pos + fwd * 14.0f + Vec3{0.0f, 8.5f, 0.0f};
+            Vec3 fly_vel   = -fwd * 22.0f;
+            emit_sfx(SfxKind::SleighFlyover, fly_start, fly_vel, 0.55f, 1.0f, false);
+        }
+        sleigh_flyover_cd = (level.level_index == 10u) ? 9.5f : 18.0f;
     }
 
     // Smooth mechanical winch lowering & retracting of the 3D Mirror Disco Ball!
@@ -2072,7 +2084,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; noise_r =  0.0f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
                 case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; noise_r = 24.0f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
                 case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; noise_r = 32.0f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
-                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    speed_warp = max_val(speed_warp, 0.72f); emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
             if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
@@ -2330,6 +2342,10 @@ void GameWorld::trigger_hitmarker(bool crit, bool immune) {
     hitmarker_timer  = crit ? 0.28f : 0.16f;
     hitmarker_crit   = crit;
     hitmarker_immune = immune;
+    if (!immune) {
+        u8 stk = static_cast<u8>(min_val(crit ? max_val(streak_count, 2u) : streak_count, 5u));
+        emit_sfx(SfxKind::HitMarkerTick, curr_cam_pos, {}, crit ? 0.88f : 0.62f, 1.0f, true, stk);
+    }
 }
 
 void GameWorld::spawn_decal(const Vec3& pos, const Vec3& normal, f32 radius, u8 kind) {
@@ -2385,7 +2401,7 @@ bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos)
     rebuild_active_colliders();
     add_score(1000u, "CRACKED SECRET WALL!");
     add_rumble(0.95f, 0.85f);
-    emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, ctr, {}, 1.20f, 0.82f, false);
+    emit_sfx(SfxKind::WallCrumble, ctr, {}, 1.20f, 1.0f, false);
     emit_sfx(SfxKind::SecretFlourish, ctr, {}, 1.05f, 1.08f, true);
     std::snprintf(pickup_banner, sizeof(pickup_banner), "SMASHED! %s", cw.label[0] ? cw.label : "SECRET VAULT OPEN!");
     pickup_banner_timer = 3.4f;
@@ -3135,11 +3151,54 @@ void GameWorld::fill_scene_uniforms(
     u32 b_noir = static_cast<u32>(clamp_val(fx_noir_timer * 1.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
     u32 b_2d   = static_cast<u32>(clamp_val(fx_2d_timer   * 1.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
     u.flags_pad[1] = (b_snow & 0xFFu) | ((b_noir & 0xFFu) << 8u) | ((b_2d & 0xFFu) << 16u);
+
+    // M8 Pack Audio-Reactive Beat/Treble & Kinetic Speed-Warp into unused flags_pad[2] (0 bytes struct growth!):
+    //   bits 0..7 = live LFE music beat, bits 8..15 = live treble shimmer, bits 16..23 = radial speed-lines warp, bits 24..31 = hurt pulse!
+    u32 b_beat   = static_cast<u32>(clamp_val(audio_beat,   0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_treble = static_cast<u32>(clamp_val(audio_treble, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_warp   = static_cast<u32>(clamp_val(speed_warp,   0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_hurt   = static_cast<u32>(clamp_val(face_hurt_timer, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u.flags_pad[2] = (b_beat & 0xFFu) | ((b_treble & 0xFFu) << 8u) | ((b_warp & 0xFFu) << 16u) | ((b_hurt & 0xFFu) << 24u);
 }
 
-AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay) const {
+AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
+    if (out_indoor) *out_indoor = 0.0f;
+    if (level.is_pacman_secret || level.level_index == 6u || fx_disco_timer > 0.0f) {
+        return AcousticBiome::PsychedelicDisco;
+    }
+    if (level.mode == LevelMode::Flight6DoF) {
+        return AcousticBiome::MoonlitIceCavern;
+    }
+    // 5-Ray Real-Time Acoustic Room Probe (+Y ceiling slab + 4 horizontal walls -> detects Houses, Tunnels & Sanctums!)
+    const Vec3 p = curr_cam_pos;
+    bool has_ceil = false;
+    {
+        f32 t = 0.0f;
+        for (const auto& box : active_colliders) {
+            if (box.min.y < p.y + 0.15f) continue;
+            if ((box.max.x - box.min.x) < 1.5f || (box.max.z - box.min.z) < 1.5f) continue;
+            if (ray_vs_aabb(p, Vec3{0.0f, 1.0f, 0.0f}, 12.5f, box, t)) {
+                has_ceil = true;
+                break;
+            }
+        }
+    }
+    int walls = 0;
+    if (!enemy_has_los(p, p + Vec3{ 9.5f, 0.0f,  0.0f}, active_colliders)) ++walls;
+    if (!enemy_has_los(p, p + Vec3{-9.5f, 0.0f,  0.0f}, active_colliders)) ++walls;
+    if (!enemy_has_los(p, p + Vec3{ 0.0f, 0.0f,  9.5f}, active_colliders)) ++walls;
+    if (!enemy_has_los(p, p + Vec3{ 0.0f, 0.0f, -9.5f}, active_colliders)) ++walls;
+    f32 ind = has_ceil ? clamp_val(0.45f + static_cast<f32>(walls) * 0.14f, 0.0f, 1.0f)
+                       : clamp_val(static_cast<f32>(walls) * 0.10f, 0.0f, 0.35f);
+    if (out_indoor) *out_indoor = ind;
+    return (ind >= 0.45f) ? AcousticBiome::GingerbreadHall : AcousticBiome::SnowPlaza;
+}
+
+AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay, bool menu_open) const {
     AudioAtmosphere out{};
+    out.menu_muffle = menu_open;
     if (!active_gameplay || is_eaten()) return out;
+    compute_acoustic_biome(&out.indoor_factor);
 
     const Vec3 player_pos = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
     const bool is_6dof    = (level.mode == LevelMode::Flight6DoF);
