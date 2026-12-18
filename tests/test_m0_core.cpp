@@ -1103,10 +1103,12 @@ void test_dashboard_config_menu_and_treat_jar() {
         zw.step(ztap, cfg);        // 5.0x -> Off
         CHECK(zw.zoom_toggle_level == 0u);
 
-        // 16B: Option C Eaten Sequence (Beat 1 3D Chomp-Cam + Crumbs -> Beat 2 Bite Cartoon + BURP! -> Oven DING Respawn & 0-Lives Game Over!)
+        // 16B: Option C Eaten Sequence (Beat 1 3D Chomp-Cam + Crumbs -> Beat 2 Bite Cartoon + BURP! -> In-Place Oven DING Respawn & 0-Lives Game Over!)
         GameWorld ew{};
         ew.load_level_index(1u, 20261225ULL);
         CHECK(ew.lives == 3 && !ew.is_eaten());
+        Vec3 death_pos = ew.level.spawn_pos + Vec3{9.0f, 0.0f, -6.0f};
+        ew.fps.reset(death_pos, 1.25f);
         ew.start_eaten_sequence(0);
         CHECK(ew.eaten_phase == EatenPhase::ChompCam3D);
         CHECK(ew.eaten_crumbs.size() == 28u && ew.crunch_events == 1u);
@@ -1126,7 +1128,21 @@ void test_dashboard_config_menu_and_treat_jar() {
             if (!ew.is_eaten()) break;
         }
         CHECK(saw_cartoon && saw_burp && !euv.empty());
-        CHECK(!ew.is_eaten() && ew.oven_ding_events == 1u && ew.invincible_timer > 2.0f && ew.crumb_meter > 99.0f);
+        CHECK(!ew.is_eaten() && ew.oven_ding_events == 1u && ew.invincible_timer > 3.0f && ew.crumb_meter > 99.0f);
+        // Must respawn RIGHT WHERE IT DIED (not reset back to level.spawn_pos)!
+        CHECK(length(ew.fps.pos - death_pos) < 0.05f && std::fabs(ew.fps.yaw - 1.25f) < 0.05f);
+
+        // Verify 6DoF flight level also respawns right where it died!
+        GameWorld ew6{};
+        ew6.load_level_index(3u, 20261225ULL);
+        Vec3 death_pos6 = ew6.level.spawn_pos + Vec3{4.0f, 2.5f, -8.0f};
+        ew6.dof6.reset(death_pos6, ew6.level.spawn_rot);
+        ew6.start_eaten_sequence(0);
+        for (int i = 0; i < 240; ++i) {
+            ew6.step(idle, cfg);
+            if (!ew6.is_eaten()) break;
+        }
+        CHECK(!ew6.is_eaten() && ew6.lives == 2 && length(ew6.dof6.pos - death_pos6) < 0.05f);
 
         // Drain remaining lives -> 0 lives enters Cartoon Oven Game Over screen; Space/Enter sets rebake_requested!
         ew.lives = 1;

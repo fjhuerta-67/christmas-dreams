@@ -185,6 +185,8 @@ struct GameWorld {
     f32        eaten_timer        = 0.0f;
     CastKind   eaten_by_kind      = CastKind::GigglyElf;
     Vec3       eaten_spot{};
+    f32        eaten_yaw           = 0.0f;
+    Quat       eaten_rot           = Quat::identity();
     Vec3       eaten_attacker_pos{};
     bool       eaten_second_crunch = false;
     bool       eaten_burp_fired    = false;

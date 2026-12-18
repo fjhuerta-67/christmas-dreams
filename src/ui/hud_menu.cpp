@@ -2663,11 +2663,13 @@ void build_hud_and_menu_ui(
             ui.quad(0.022f, dy + 0.077f, 0.276f * sh_f, 0.011f, 0.26f, 0.92f, 1.00f, 0.96f);
         }
 
-        ui.text(0.020f, dy + 0.098f, 0.020f, "LIVES:", 1.0f, 0.84f, 0.28f);
-        for (int lv = 0; lv < world.lives && lv < 8; ++lv) {
-            f32 lx = 0.115f + static_cast<f32>(lv) * 0.026f;
-            ui.dot(lx, dy + 0.108f, 0.015f, 0.74f, 0.42f, 0.18f, 1.0f);
-            ui.dot(lx, dy + 0.108f, 0.007f, 1.00f, 0.86f, 0.24f, 1.0f);
+        char lives_lbl[24];
+        std::snprintf(lives_lbl, sizeof(lives_lbl), "LIVES %d:", world.lives);
+        ui.text(0.020f, dy + 0.098f, 0.020f, lives_lbl, 1.0f, 0.84f, 0.28f);
+        for (int lv = 0; lv < world.lives && lv < 7; ++lv) {
+            f32 lx = 0.145f + static_cast<f32>(lv) * 0.024f;
+            ui.dot(lx, dy + 0.108f, 0.014f, 0.74f, 0.42f, 0.18f, 1.0f);
+            ui.dot(lx, dy + 0.108f, 0.0065f, 1.00f, 0.86f, 0.24f, 1.0f);
         }
     }
 

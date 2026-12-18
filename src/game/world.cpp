@@ -607,18 +607,23 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             bool allow_skip = (ct >= 1.75f) && in.respawn_press;
             if (ct >= 2.55f || allow_skip) {
                 if (lives > 0) {
-                    // Warm Golden Bakery Oven *DING!* Respawn with 3.0s Fresh-Baked Spawn Protection!
+                    // Warm Golden Bakery Oven *DING!* Respawn RIGHT WHERE YOU DIED with 3.5s Fresh-Baked Spawn Protection!
                     eaten_phase         = EatenPhase::Alive;
                     eaten_timer         = 0.0f;
                     crumb_meter         = 100.0f;
-                    invincible_timer    = max_val(invincible_timer, 3.0f);
+                    invincible_timer    = max_val(invincible_timer, 3.5f);
                     nibble_cooldown     = 1.2f;
                     face_happy_timer    = 1.8f;
                     ++oven_ding_events;
-                    emit_sfx(SfxKind::OvenDing, level.spawn_pos, {}, 1.0f, 1.0f, true);
-                    fps.reset(level.spawn_pos, 0.0f);
+                    bool spot_safe = std::isfinite(eaten_spot.x) && std::isfinite(eaten_spot.y) && std::isfinite(eaten_spot.z) &&
+                                     (level.mode == LevelMode::Flight6DoF || eaten_spot.y >= -4.0f);
+                    Vec3 respawn_pos = spot_safe ? eaten_spot : level.spawn_pos;
+                    f32  respawn_yaw = spot_safe ? eaten_yaw  : 0.0f;
+                    Quat respawn_rot = spot_safe ? eaten_rot  : level.spawn_rot;
+                    emit_sfx(SfxKind::OvenDing, respawn_pos, {}, 1.0f, 1.0f, true);
+                    fps.reset(respawn_pos, respawn_yaw);
                     if (has_jetpack) fps.jetpack_fuel = 1.0f;
-                    dof6.reset(level.spawn_pos, level.spawn_rot);
+                    dof6.reset(respawn_pos, respawn_rot);
                     curr_cam_pos  = (level.mode == LevelMode::OnFootFPS) ? fps.eye_position() : dof6.eye_position();
                     curr_cam_rot  = (level.mode == LevelMode::OnFootFPS) ? fps.camera_rotation() : dof6.camera_rotation();
                     curr_body_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.pos - Vec3{0.0f, fps.radius, 0.0f}) : dof6.pos;
@@ -2231,6 +2236,8 @@ void GameWorld::start_eaten_sequence(i32 attacker_id) {
     zoom_toggle_level   = 0;
     zoom_mag            = 1.0f;
     eaten_spot          = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    eaten_yaw           = fps.yaw;
+    eaten_rot           = dof6.rot;
     eaten_attacker_pos  = eaten_spot + curr_cam_rot.forward() * 1.4f;
     eaten_by_kind       = CastKind::GigglyElf;
     if (attacker_id >= 0 && static_cast<std::size_t>(attacker_id) < targets.size()) {
