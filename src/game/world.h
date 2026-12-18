@@ -30,6 +30,7 @@ struct UnifiedInput {
     bool respawn_press = false;  // Space / Enter / Click -> Re-bake level, skip bite beat, or tickle!
     bool tickle_press  = false;  // Click / Space / E mash while caught in Ultra-Secret Pac-Man Maze!
     i32  select_weapon = -1;     // 0..4 selects Friendship Arsenal slot (-1 = no change)
+    i32  weapon_cycle  = 0;      // -1 / +1 mouse wheel or controller weapon cycle through unlocked guns!
 };
 
 struct TargetEntity {
@@ -51,12 +52,13 @@ struct TargetEntity {
     f32          hit_flash       = 0.0f;
     f32          los_lost_timer  = 0.0f;
     u32          boss_phase      = 1u;
+    u8           armor_tier      = 0u;     // 0=None, 1=Tin Plate (L3-5), 2=Glacial Ice Mail (L6-8), 3=Royal Gold Plate (L9-10)!
     bool         is_ally         = false;
     bool         alerted         = false;  // Starts false (RoomGuard) until LOS or loud-weapon P_NoiseAlert!
 };
 
-// M4 Tactical Strategy: strict weapon-vs-enemy armor immunity matrix!
-bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase = 1u, f32 hit_dist = 5.0f);
+// M4 Tactical Strategy: strict weapon-vs-enemy & progressive armor immunity matrix!
+bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase = 1u, f32 hit_dist = 5.0f, u8 armor_tier = 0u);
 
 struct ProjectileEntity {
     ProjectileKind kind       = ProjectileKind::Snowball;
@@ -72,6 +74,7 @@ struct ProjectileEntity {
 struct PickupEntity {
     PickupKind kind          = PickupKind::PeppermintCandyJar;
     Vec3       base_pos;
+    Vec3       cur_pos;      // Smoothly glides toward player during MagnetStarCharm bonus!
     bool       active        = true;
     f32        respawn_timer = 0.0f;
 };
@@ -161,6 +164,7 @@ struct GameWorld {
     bool     scope_has_target     = false;
     f32      scope_target_rem_pct = 0.0f;  // Remaining % before befriended
     CastKind scope_target_kind    = CastKind::CandyCane;
+    u8       scope_target_armor   = 0u;
 
     // Option C "Eaten!" Sequence (3D Chomp-Cam + Flying Crumbs + Cartoon Bite-by-Bite + BURP + Oven Respawn / Game Over!)
     EatenPhase eaten_phase        = EatenPhase::Alive;
@@ -200,8 +204,12 @@ struct GameWorld {
     i32  ammo_grenade        = 0;    // Max 20  (Confetti Grenade Launcher — unlock L3/L4!)
     i32  ammo_cream          = 0;    // Max 12  (Whipped Cream BFG — unlock L5/L6!)
     f32  crumb_meter         = 100.0f;
+    f32  shield_meter        = 0.0f; // Cyan Frost Overshield (0..100 from FrostShieldBell — absorbs nibbles first!)
     f32  invincible_timer    = 0.0f; // Ultimate Christmas Treat Jar (20s / 15s / 10s / 6s!)
     f32  super_cocoa_timer   = 0.0f; // 10s Turbo Speed + Double Joy Power!
+    f32  rapid_fire_timer    = 0.0f; // 12s Elf Turbo Clock (2.1x Rapid-Fire Overclock!)
+    f32  spring_boots_timer  = 0.0f; // 15s Bouncy Peppermint Springs (Super-Jump + Speed!)
+    f32  magnet_star_timer   = 0.0f; // 15s North Star Pickup Magnet + 2x Score Bonus!
     f32  nibble_cooldown     = 0.0f;
     f32  last_nibble_time    = -99.0f;
     i32  last_nibble_source  = -1;

@@ -30,6 +30,7 @@ struct TargetSpawn {
     f32      patrol_speed = 1.2f;
     f32      radius       = 0.9f;
     f32      max_joy      = 100.0f;
+    u8       armor_tier   = 0u;  // 0=None, 1=Tin Plate (L3-5), 2=Glacial Ice Mail (L6-8), 3=Royal Gold Plate (L9-10)!
 };
 
 struct PickupSpawn {

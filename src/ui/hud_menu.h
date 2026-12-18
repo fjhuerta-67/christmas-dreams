@@ -19,17 +19,21 @@ enum class CutsceneMode : u8 {
     LevelBriefing     = 1,  // Old-school Gingerbread Man pre-level briefing + 8-bit chiptune!
     CartoonEnding     = 2,  // 5-scene limited-motion old-school cartoon ending + finale chiptune!
     UltraSecretSplash = 3,  // "YOU FOUND THE ULTRA SECRET LEVEL!" + 8-Bit Dancing Gingerbread Man!
+    OpeningBackstory  = 4,  // CDInteractive Presents: 3-chapter animated Opening Backstory at launch!
+    SecretCredits     = 5,  // Hidden CDInteractive C64 Demoscene Credits Hall of Fame (F12 / "CDI" / hidden CDi crest)!
 };
 
 struct MenuActions {
-    bool resume_game     = false;
-    bool quit_game       = false;
-    bool toggle_mode     = false;
-    bool load_level_now  = false;
-    u32  target_level    = 0;      // 1..10 when load_level_now == true
-    bool save_config_now = false;
-    bool apply_video_res = false;
-    bool play_ending_now = false;  // Launch Old-School Limited-Motion Cartoon Ending!
+    bool resume_game         = false;
+    bool quit_game           = false;
+    bool toggle_mode         = false;
+    bool load_level_now      = false;
+    u32  target_level        = 0;      // 1..10 when load_level_now == true
+    bool save_config_now     = false;
+    bool apply_video_res     = false;
+    bool play_backstory_now  = false;  // Replay CDInteractive Opening Backstory!
+    bool play_ending_now     = false;  // Launch Old-School Limited-Motion Cartoon Ending!
+    bool open_secret_credits = false;  // Hidden CDInteractive Secret Credits unlocked!
 };
 
 struct MenuEvents {
@@ -58,9 +62,12 @@ struct UiState {
     i32          rebinding_slot = -1;  // 0..9 while waiting for user to press a key to bind
     i32          typing_field   = 0;   // 0=none, 1=custom_width, 2=custom_height
     char         edit_buf[8]    = {};
-    f32          saved_flash    = 0.0f;
-    char         status_msg[64] = {};
+    f32          saved_flash     = 0.0f;
+    char         status_msg[64]  = {};
+    u8           secret_code_idx = 0;  // Tracks hidden "C-D-I" studio sequence -> Secret CDInteractive Credits!
 
+    void start_opening_backstory();
+    void start_secret_credits();
     void start_level_briefing(u32 level_1_to_10);
     void start_cartoon_ending();
     void start_ultra_secret_splash(u32 from_level_1_to_10);
@@ -81,6 +88,7 @@ void build_hud_and_menu_ui(
     f32 fps,
     const char* hdr_label,
     std::vector<UiVertex>& out_verts,
-    const char* audio_label = nullptr);
+    const char* audio_label = nullptr,
+    const char* pad_label = nullptr);
 
 }  // namespace cd

@@ -45,6 +45,7 @@ static const Glyph5 kFont[] = {
     {'*', {0x14, 0x08, 0x3E, 0x08, 0x14}}, {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
     {',', {0x00, 0x50, 0x30, 0x00, 0x00}}, {'&', {0x36, 0x49, 0x55, 0x22, 0x50}},
     {'?', {0x02, 0x01, 0x51, 0x09, 0x06}}, {'\'', {0x00, 0x05, 0x03, 0x00, 0x00}},
+    {'@', {0x3E, 0x41, 0x5D, 0x55, 0x1E}},
 };
 
 const u8* find_glyph(char ch) {
@@ -330,7 +331,7 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 }
 
 i32 page_item_count(MenuPage p) {
-    if (p == MenuPage::Main) return 9;
+    if (p == MenuPage::Main) return 10;
     if (p == MenuPage::Controls) return 17;
     if (p == MenuPage::PartyMatch) return 9;
     return 17;  // Advanced: 4 Sound + 5 Video + 6 Quality/C64 FX/FOV/Cap/Camera + Apply + Back
@@ -877,7 +878,10 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
 
         // Classic Old-School Scrolling Cast Credits on the right half!
         static const char* kCredits[] = {
+            "CDINTERACTIVE PRESENTS",
             "CHRISTMAS DREAMS",
+            "DESIGNER: JAVIER HUERTA",
+            "DEVELOPER: ANTIGRAVITY",
             "--- STARRING ---",
             "GINGER THE GINGERBREAD MAN",
             "SANTA CLAUS (CHIEF FRIEND)",
@@ -980,14 +984,17 @@ void draw_sniper_scope(UiBuilder& ui, const GameWorld& w) {
     ui.text_centered_fit(cx - rx + 0.094f, cy + ry - 0.036f, 0.155f, 0.015f, sbuf, 1.0f, 0.92f, 0.56f);
 
     if (w.scope_has_target) {
-        bool eff = weapon_can_affect_cast(w.active_weapon, w.scope_target_kind, 1u, w.scope_dist);
-        std::snprintf(sbuf, sizeof(sbuf), "%s %s %.0fM (%.0f%%)",
+        bool eff = weapon_can_affect_cast(w.active_weapon, w.scope_target_kind, 1u, w.scope_dist, w.scope_target_armor);
+        const char* atag = (w.scope_target_armor >= 3u) ? "[GOLD] "
+                         : (w.scope_target_armor == 2u) ? "[ICE] "
+                         : (w.scope_target_armor == 1u) ? "[TIN] " : "";
+        std::snprintf(sbuf, sizeof(sbuf), "%s %s%s %.0fM (%.0f%%)",
                       eff ? "LOCK:" : "IMMUNE! SWITCH GUN:",
-                      cast_eater_name(w.scope_target_kind), w.scope_dist, w.scope_target_rem_pct);
-        ui.box_framed(cx - 0.21f, cy - ry + 0.012f, 0.42f, 0.034f, 0.0025f,
+                      atag, cast_eater_name(w.scope_target_kind), w.scope_dist, w.scope_target_rem_pct);
+        ui.box_framed(cx - 0.23f, cy - ry + 0.012f, 0.46f, 0.034f, 0.0025f,
                       eff ? 0.24f : 1.0f, eff ? 1.0f : 0.22f, eff ? 0.52f : 0.26f, 0.95f,
                       eff ? 0.04f : 0.22f, eff ? 0.16f : 0.04f, eff ? 0.10f : 0.06f, 0.88f);
-        ui.text_centered_fit(cx, cy - ry + 0.020f, 0.40f, 0.016f, sbuf,
+        ui.text_centered_fit(cx, cy - ry + 0.020f, 0.44f, 0.016f, sbuf,
                              eff ? 0.88f : 1.0f, eff ? 1.0f : 0.82f, eff ? 0.72f : 0.44f);
     } else {
         std::snprintf(sbuf, sizeof(sbuf), "RANGE %.0fM", w.scope_dist);
@@ -1335,7 +1342,253 @@ void draw_tickle_overlay(UiBuilder& ui, const GameWorld& w) {
     ui.text_centered_fit(0.50f, 0.696f, 0.58f, 0.023f, tbuf, 1.0f, 0.98f, 0.72f);
 }
 
+// ==================== OPENING STORYBOOK BACKSTORY ("CDInteractive Presents...") ====================
+void draw_opening_backstory(UiBuilder& ui, const UiState& ui_state) {
+    const f32 t = ui_state.cutscene_time;
+    const int frame = static_cast<int>(t * 6.0f);
+
+    int page = 0;
+    f32 pt   = t;
+    if      (t < 7.2f)  { page = 0; pt = t; }
+    else if (t < 14.4f) { page = 1; pt = t - 7.2f; }
+    else                { page = 2; pt = t - 14.4f; }
+
+    // 1. Deep Polar Midnight Backdrop + Classic C64 Demoscene Animated Rasterbar Ribbon!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.015f, 0.025f, 0.075f, 1.0f);
+    for (int r = 0; r < 8; ++r) {
+        f32 ry = 0.014f + static_cast<f32>(r) * 0.0085f + std::sin(t * 3.0f + static_cast<f32>(r) * 0.6f) * 0.004f;
+        f32 ph = t * 2.4f + static_cast<f32>(r) * 0.75f;
+        ui.quad(0.0f, ry, 1.0f, 0.007f,
+                0.55f + 0.45f * std::sin(ph),
+                0.55f + 0.45f * std::sin(ph + 2.1f),
+                0.55f + 0.45f * std::sin(ph + 4.2f), 0.72f);
+    }
+
+    // Gentle falling snow across the whole cinema frame!
+    for (int s = 0; s < 26; ++s) {
+        f32 sx = std::fmod(static_cast<f32>(s) * 0.041f + std::sin(t * 1.4f + static_cast<f32>(s)) * 0.022f + 1.0f, 1.0f);
+        f32 sy = std::fmod(static_cast<f32>(s) * 0.073f + t * (0.06f + 0.02f * static_cast<f32>(s % 3)), 1.0f);
+        ui.dot(sx, sy, 0.005f + 0.002f * static_cast<f32>(s % 2), 0.94f, 0.97f, 1.0f, 0.72f);
+    }
+
+    // 2. Studio Presentation Header ("CDInteractive Presents")
+    ui.text_script_centered(0.50f, 0.032f, 0.026f, "CDInteractive Presents", 1.00f, 0.86f, 0.30f, 1.0f, true);
+
+    // 3. Golden Cinema Storybook Frame
+    const f32 vx = 0.05f, vy = 0.095f, vw = 0.90f, vh = 0.730f;
+    ui.box_framed(vx, vy, vw, vh, 0.005f, 0.98f, 0.80f, 0.24f, 1.0f, 0.04f, 0.07f, 0.16f, 0.96f);
+
+    const char* chapter_hdr = "";
+    const char* line1       = "";
+    const char* line2       = "";
+    const char* line3       = "";
+
+    if (page == 0) {
+        // CHAPTER 1: THE NIGHT CHRISTMASLAND FORGOT TO LAUGH!
+        chapter_hdr = "PROLOGUE I : THE NIGHT CHRISTMASLAND FROZE SERIOUS";
+        line1 = "ONCE UPON A STARRY CHRISTMAS EVE, A CLOUD OF GRUMPY FROST SWEPT ACROSS THE NORTH POLE!";
+        line2 = "ELVES, PENGUINS, REINDEER, POLAR BEARS & EVEN SANTA FORGOT HOW TO LAUGH...";
+        line3 = "WORSE YET, EVERYBODY WOKE UP STARVING FOR ONE THING: FRESHLY BAKED GINGERBREAD!";
+
+        // Moonlit North Pole sky + aurora + snowy hills!
+        ui.quad(vx, vy, vw, vh * 0.56f, 0.04f, 0.07f, 0.20f, 1.0f);
+        for (int a = 0; a < 4; ++a) {
+            f32 ay = vy + 0.04f + static_cast<f32>(a) * 0.045f + std::sin(t * 2.2f + static_cast<f32>(a)) * 0.012f;
+            ui.quad(vx, ay, vw, 0.032f, 0.14f, 0.76f, 0.62f + 0.09f * static_cast<f32>(a), 0.26f);
+        }
+        ui.dot(0.84f, 0.20f, 0.075f, 0.98f, 0.96f, 0.84f, 0.94f);
+        ui.quad(vx, vy + vh * 0.56f, vw, vh * 0.44f, 0.86f, 0.93f, 0.99f, 1.0f);
+
+        // Glowing Festive Title right in the polar sky!
+        ui.text_script_centered(0.47f, 0.135f, 0.054f, "Christmas Dreams", 1.00f, 0.22f, 0.28f, 1.0f, true);
+        ui.text_centered_fit(0.47f, 0.220f, 0.72f, 0.016f, "A 100% PROCEDURAL TOY-STORY X C64 DEMOSCENE ADVENTURE UNDER 1 MB", 0.76f, 0.94f, 1.0f);
+
+        // North Pole Workshop, Christmas Tree & serious Santa / Elves pacing below!
+        draw_cartoon_tree(ui, 0.17f, 0.56f, 0.30f, frame);
+        draw_cartoon_tree(ui, 0.83f, 0.56f, 0.28f, frame);
+        draw_cartoon_santa(ui, 0.50f, 0.46f, 0.32f, frame, false);
+        // Grumpy storm cloud hovering above Santa!
+        f32 cx = 0.50f + std::sin(pt * 1.6f) * 0.035f;
+        ui.dot(cx - 0.045f, 0.285f, 0.046f, 0.32f, 0.36f, 0.48f, 0.92f);
+        ui.dot(cx,          0.275f, 0.056f, 0.26f, 0.30f, 0.42f, 0.94f);
+        ui.dot(cx + 0.045f, 0.285f, 0.046f, 0.32f, 0.36f, 0.48f, 0.92f);
+        ui.speech_bubble(0.58f, 0.30f, 0.27f, 0.078f, 0.54f, 0.41f, "HMMPH! NO LAUGHING! COOKIES!", 0.016f);
+    } else if (page == 1) {
+        // CHAPTER 2: THE FRESHLY-BAKED HERO & HIS SKY PTERODACTYL!
+        chapter_hdr = "PROLOGUE II : ONE HEROIC COOKIE & A LOYAL PTERODACTYL";
+        line1 = "DING! FRESH OUT OF THE HOLIDAY OVEN LEAPED ONE FEARLESS GINGERBREAD MAN!";
+        line2 = "HE GRABBED HIS MAGIC CHRISTMAS FLUTE TO TURN GRUMPS BACK INTO GIGGLING FRIENDS...";
+        line3 = "AND TEAMED UP WITH A FRIENDLY GIANT PTERODACTYL TO SOAR THROUGH ICE SKIES!";
+
+        // Warm bakery left half + starry sky right half!
+        ui.quad(vx, vy, vw * 0.50f, vh * 0.62f, 0.36f, 0.14f, 0.08f, 1.0f);
+        ui.quad(vx + vw * 0.50f, vy, vw * 0.50f, vh * 0.62f, 0.05f, 0.10f, 0.26f, 1.0f);
+        ui.quad(vx, vy + vh * 0.62f, vw, vh * 0.38f, 0.32f, 0.18f, 0.10f, 1.0f);
+
+        // Glowing Holiday Bakery Oven on left!
+        ui.box_framed(0.09f, 0.26f, 0.17f, 0.28f, 0.006f, 0.96f, 0.78f, 0.24f, 1.0f, 0.66f, 0.16f, 0.12f, 1.0f);
+        ui.quad(0.115f, 0.34f, 0.12f, 0.16f, 1.0f, 0.62f, 0.16f, 0.92f);
+        ui.text_centered(0.175f, 0.285f, 0.015f, "OVEN 350F", 1.0f, 0.94f, 0.72f);
+
+        // Hero Gingerbread Man leaping joyfully with Bubble Jetpack & Flute!
+        f32 leap = std::fabs(std::sin(pt * 3.5f)) * 0.035f;
+        draw_cartoon_ginger(ui, 0.38f, 0.44f - leap, 0.36f, frame, true, true, true, false, false);
+        ui.speech_bubble(0.24f, 0.145f, 0.34f, 0.078f, 0.38f, 0.26f, "NOBODY NIBBLES ME - TIME FOR JOY!", 0.017f);
+
+        // Soaring Giant Pterodactyl in starry night sky!
+        f32 px = 0.72f + std::sin(pt * 2.1f) * 0.045f;
+        f32 py = 0.35f + std::cos(pt * 2.6f) * 0.025f;
+        draw_cartoon_pterodactyl(ui, px, py, 0.36f, frame);
+        ui.speech_bubble(0.58f, 0.165f, 0.31f, 0.074f, px, py - 0.06f, "SCREEE! HOP ON FOR 6DOF FLIGHT!", 0.016f);
+    } else {
+        // CHAPTER 3: THE GRAND QUEST ACROSS 10 DREAMWORLDS!
+        chapter_hdr = "PROLOGUE III : 10 DREAMWORLDS, 5 JOY WEAPONS & SECRET MAZES";
+        line1 = "STORM MULTI-STORY STRONGHOLDS ON FOOT & FLY 360-DEGREE DESCENT ICE TUNNELS!";
+        line2 = "UNLOCK ALL 5 JOY WEAPONS TO CRACK TIN, GLACIAL ICE & ROYAL GOLDEN ARMOR!";
+        line3 = "FIND BUBBLE JETPACKS, TREAT JARS & ULTRA-SECRET PAC-MAN CANDY MAZES!";
+
+        ui.quad(vx, vy, vw, vh * 0.62f, 0.06f, 0.11f, 0.24f, 1.0f);
+        ui.quad(vx, vy + vh * 0.62f, vw, vh * 0.38f, 0.10f, 0.14f, 0.26f, 1.0f);
+
+        // 3 Illustrated Quest Cards across the center!
+        const char* ctitle[3] = {"7 FPS STRONGHOLDS", "3 PURE-6DOF SKIES", "5 JOY WEAPONS + FX"};
+        const char* csub1[3]  = {"MULTI-STORY MAZES", "ZERO AUTO-LEVEL",   "FLUTE TO CREAM BFG"};
+        const char* csub2[3]  = {"SNIPER ROOFTOPS",   "3D VOXEL TUNNELS",  "7 C64 VISUAL MODES"};
+        const f32   ccol[3][3]= {{1.00f, 0.82f, 0.24f}, {0.26f, 0.94f, 1.00f}, {1.00f, 0.38f, 0.88f}};
+        for (int c = 0; c < 3; ++c) {
+            f32 cx = 0.085f + static_cast<f32>(c) * 0.285f;
+            ui.box_framed(cx, 0.18f, 0.260f, 0.36f, 0.004f, ccol[c][0], ccol[c][1], ccol[c][2], 0.95f, 0.05f, 0.08f, 0.18f, 0.92f);
+            ui.text_centered_fit(cx + 0.130f, 0.205f, 0.240f, 0.018f, ctitle[c], ccol[c][0], ccol[c][1], ccol[c][2]);
+            if (c == 0) draw_cartoon_ginger(ui, cx + 0.130f, 0.355f, 0.18f, frame, true, false, false, false, false);
+            else if (c == 1) draw_cartoon_pterodactyl(ui, cx + 0.130f, 0.350f, 0.18f, frame);
+            else draw_cartoon_tree(ui, cx + 0.130f, 0.435f, 0.19f, frame);
+            ui.text_centered_fit(cx + 0.130f, 0.458f, 0.240f, 0.015f, csub1[c], 0.96f, 0.98f, 1.0f);
+            ui.text_centered_fit(cx + 0.130f, 0.492f, 0.240f, 0.015f, csub2[c], 0.74f, 0.88f, 1.0f);
+        }
+    }
+
+    // 4. Storybook Narration Box at Bottom of Cinema Frame
+    ui.box_framed(0.08f, 0.590f, 0.84f, 0.210f, 0.004f, 0.98f, 0.82f, 0.24f, 0.96f, 0.05f, 0.08f, 0.18f, 0.94f);
+    ui.text_centered_fit(0.50f, 0.610f, 0.80f, 0.021f, chapter_hdr, 1.00f, 0.86f, 0.30f);
+    ui.text_centered_fit(0.50f, 0.654f, 0.80f, 0.017f, line1, 0.96f, 0.98f, 1.00f);
+    ui.text_centered_fit(0.50f, 0.696f, 0.80f, 0.017f, line2, 0.84f, 0.96f, 1.00f);
+    ui.text_centered_fit(0.50f, 0.738f, 0.80f, 0.017f, line3, 1.00f, 0.90f, 0.56f);
+
+    // Chapter Progress Pips (1 / 2 / 3)
+    for (int p = 0; p < 3; ++p) {
+        f32 px = 0.46f + static_cast<f32>(p) * 0.04f;
+        bool act = (p == page);
+        ui.dot(px, 0.782f, act ? 0.011f : 0.007f, act ? 1.0f : 0.42f, act ? 0.86f : 0.50f, act ? 0.24f : 0.68f, 0.95f);
+    }
+
+    // 5. Pulsing Continue / Skip Footer Bar
+    f32 pulse = 0.70f + 0.30f * std::sin(t * 6.0f);
+    ui.box_framed(0.18f, 0.856f, 0.64f, 0.072f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.24f, 0.98f, 0.44f, 0.06f, 0.14f, 0.94f);
+    ui.text_centered_fit(0.50f, 0.880f, 0.60f, 0.021f,
+                         page < 2 ? "SPACE / CLICK: NEXT PAGE   |   ENTER / ESC / A: START GAME!"
+                                  : "PRESS SPACE / ENTER / CLICK / A TO BEGIN CHRISTMAS DREAMS!",
+                         1.0f, 0.98f, 0.86f);
+
+    // 6. Subtle Hidden Easter Egg Emblem ("CDi") tucked into bottom-right corner — click to unlock Secret Credits!
+    f32 tw = 0.42f + 0.35f * std::sin(t * 3.8f);
+    ui.box_framed(0.892f, 0.868f, 0.062f, 0.042f, 0.002f, 0.96f * tw, 0.80f * tw, 0.28f * tw, 0.65f, 0.06f, 0.08f, 0.18f, 0.62f);
+    ui.text_centered_fit(0.923f, 0.880f, 0.054f, 0.015f, "CDi", 0.98f * tw, 0.88f * tw, 0.44f * tw);
+}
+
+// ==================== HIDDEN CDINTERACTIVE SECRET CREDITS HALL OF FAME ====================
+void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
+    const f32 t = ui_state.cutscene_time;
+    const int frame = static_cast<int>(t * 6.5f);
+
+    // 1. Deep Obsidian Demoscene Void + 3D Scrolling Starfield!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.015f, 0.012f, 0.048f, 1.0f);
+    for (int s = 0; s < 42; ++s) {
+        f32 spd = 0.04f + 0.05f * static_cast<f32>(s % 4);
+        f32 sx  = std::fmod(static_cast<f32>(s) * 0.037f + t * spd, 1.0f);
+        f32 sy  = std::fmod(static_cast<f32>(s) * 0.089f + 0.04f, 0.92f) + 0.04f;
+        f32 tw  = 0.55f + 0.45f * std::sin(t * 5.0f + static_cast<f32>(s));
+        ui.dot(sx, sy, 0.0035f + 0.0018f * static_cast<f32>(s % 3), tw, 0.88f * tw, 1.0f * tw, 0.88f);
+    }
+
+    // 2. Classic Commodore 64 / Amiga Sinusoidal Rainbow Rasterbars!
+    for (int b = 0; b < 11; ++b) {
+        f32 by = 0.09f + static_cast<f32>(b) * 0.076f + std::sin(t * 2.6f + static_cast<f32>(b) * 0.65f) * 0.030f;
+        f32 ph = t * 2.8f + static_cast<f32>(b) * 0.58f;
+        ui.quad(0.0f, by, 1.0f, 0.022f,
+                0.55f + 0.45f * std::sin(ph),
+                0.55f + 0.45f * std::sin(ph + 2.1f),
+                0.55f + 0.45f * std::sin(ph + 4.2f), 0.24f);
+    }
+
+    // 3. Secret Unlocked Top Badge + Glowing Studio Logo ("CDInteractive")!
+    ui.box_framed(0.24f, 0.028f, 0.52f, 0.040f, 0.003f, 1.0f, 0.84f, 0.22f, 0.96f, 0.46f, 0.06f, 0.16f, 0.92f);
+    ui.text_centered_fit(0.50f, 0.038f, 0.48f, 0.019f, "*** SECRET UNLOCKED : HALL OF FAME ***", 1.0f, 0.96f, 0.48f);
+
+    ui.text_script_centered(0.50f, 0.088f, 0.056f, "CDInteractive", 1.00f, 0.88f, 0.26f, 1.0f, true);
+    ui.text_centered_fit(0.50f, 0.172f, 0.76f, 0.017f, "CHRISTMAS DREAMS INTERACTIVE  -  CRAFTING DREAMS UNDER 1 MEGABYTE", 0.42f, 0.96f, 1.00f);
+
+    // 4. Animated Mascots Flanking the Golden Hall-of-Fame Plaque!
+    draw_cartoon_ginger(ui, 0.115f, 0.50f + std::sin(t * 4.0f) * 0.02f, 0.34f, frame, false, true, true, true, true);
+    draw_cartoon_pterodactyl(ui, 0.885f, 0.36f + std::cos(t * 3.2f) * 0.025f, 0.25f, frame);
+    draw_cartoon_tree(ui, 0.885f, 0.72f, 0.26f, frame);
+
+    // 5. Central Illuminated Gold-Trimmed Credits Plaque!
+    ui.box_framed(0.21f, 0.218f, 0.58f, 0.545f, 0.005f, 1.0f, 0.84f, 0.24f, 0.98f, 0.05f, 0.08f, 0.18f, 0.94f);
+
+    // Designer Plaque
+    ui.box_framed(0.24f, 0.248f, 0.52f, 0.135f, 0.003f, 0.98f, 0.34f, 0.44f, 0.92f, 0.18f, 0.04f, 0.10f, 0.88f);
+    ui.text_centered_fit(0.50f, 0.260f, 0.48f, 0.016f, "GAME DESIGNER & CREATIVE DIRECTOR", 1.00f, 0.84f, 0.32f);
+    ui.text_script_centered(0.50f, 0.292f, 0.036f, "Javier Huerta", 1.00f, 0.98f, 0.92f, 1.0f, true);
+    ui.text_centered_fit(0.50f, 0.348f, 0.48f, 0.018f, "FJHUERTA@GOOGLE.COM", 0.48f, 0.96f, 1.00f);
+
+    // Developer Plaque
+    ui.box_framed(0.24f, 0.408f, 0.52f, 0.135f, 0.003f, 0.28f, 0.94f, 1.00f, 0.92f, 0.04f, 0.12f, 0.20f, 0.88f);
+    ui.text_centered_fit(0.50f, 0.420f, 0.48f, 0.016f, "LEAD DEVELOPER & ENGINE ARCHITECT", 0.42f, 0.96f, 1.00f);
+    ui.text_script_centered(0.50f, 0.452f, 0.036f, "Antigravity", 1.00f, 0.94f, 0.42f, 1.0f, true);
+    ui.text_centered_fit(0.50f, 0.508f, 0.48f, 0.015f, "C++20 | VULKAN HDR10 | APPLE METAL EDR | 48KHZ DOLBY ATMOS", 0.82f, 0.92f, 1.00f);
+
+    // Company & Dedication Footer inside Plaque
+    ui.box_framed(0.24f, 0.568f, 0.52f, 0.168f, 0.003f, 1.0f, 0.82f, 0.24f, 0.88f, 0.08f, 0.07f, 0.16f, 0.88f);
+    ui.text_centered_fit(0.50f, 0.584f, 0.48f, 0.017f, "STUDIO : CDINTERACTIVE (CHRISTMAS DREAMS INTERACTIVE)", 1.00f, 0.88f, 0.34f);
+    ui.text_centered_fit(0.50f, 0.622f, 0.48f, 0.015f, "100% PROCEDURAL ART, 3D SCULPTS, MAPS & ORCHESTRAL SYNTHESIS", 0.92f, 0.96f, 1.00f);
+    ui.text_centered_fit(0.50f, 0.658f, 0.48f, 0.015f, "GREETINGS TO DOOM, WOLFENSTEIN, DUKE 3D, DESCENT & THE C64 DEMOSCENE!", 1.00f, 0.48f, 0.92f);
+    ui.text_centered_fit(0.50f, 0.696f, 0.48f, 0.014f, "SECRET ACCESS: [F12]  |  TYPE 'CDI'  |  CLICK 'CDi'  |  PAD LB+RB+BACK", 0.56f, 1.00f, 0.68f);
+
+    // 6. Classic Sinusoidal Demoscene Greeting Ticker + Return Prompt!
+    f32 pulse = 0.72f + 0.28f * std::sin(t * 6.0f);
+    f32 wave_y = 0.794f + std::sin(t * 4.2f) * 0.008f;
+    ui.text_centered_fit(0.50f, wave_y, 0.86f, 0.020f,
+                         "*** MERRY CHRISTMAS FROM JAVIER HUERTA & ANTIGRAVITY AT CDINTERACTIVE! ***",
+                         1.0f, 0.92f * pulse + 0.08f, 0.36f);
+
+    ui.box_framed(0.28f, 0.862f, 0.44f, 0.064f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.24f, 0.96f, 0.42f, 0.06f, 0.14f, 0.92f);
+    ui.text_centered_fit(0.50f, 0.884f, 0.40f, 0.020f, "PRESS ESC / ENTER / CLICK / B TO RETURN", 1.0f, 0.98f, 0.86f);
+}
+
+bool advance_secret_cdi_code(u8& idx, KeyCode k) {
+    if (k == KeyCode::None || k == KeyCode::MouseLeft || k == KeyCode::MouseRight) return false;
+    if (idx == 0 && k == KeyCode::C)      { idx = 1; return false; }
+    if (idx == 1 && k == KeyCode::D)      { idx = 2; return false; }
+    if (idx == 2 && k == KeyCode::I)      { idx = 0; return true;  }
+    idx = (k == KeyCode::C) ? 1 : 0;
+    return false;
+}
+
 }  // namespace
+
+void UiState::start_opening_backstory() {
+    cutscene        = CutsceneMode::OpeningBackstory;
+    cutscene_time   = 0.0f;
+    menu_open       = false;
+    secret_code_idx = 0;
+}
+
+void UiState::start_secret_credits() {
+    cutscene        = CutsceneMode::SecretCredits;
+    cutscene_time   = 0.0f;
+    menu_open       = false;
+    secret_code_idx = 0;
+}
 
 void UiState::start_level_briefing(u32 level_1_to_10) {
     cutscene       = CutsceneMode::LevelBriefing;
@@ -1364,6 +1617,41 @@ bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
 
     const bool next_pressed = ev.mouse_click || (ev.any_key == KeyCode::Space) || ev.nav_right;
     const bool exit_pressed = ev.toggle_menu || ev.nav_back || ev.nav_enter;
+
+    if (cutscene == CutsceneMode::SecretCredits) {
+        if (next_pressed || exit_pressed) {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+        return true;
+    }
+
+    if (cutscene == CutsceneMode::OpeningBackstory) {
+        // Hidden Easter Egg: click tiny "CDi" crest OR type "C-D-I" to jump straight to Secret Credits!
+        bool clicked_cdi = ev.mouse_click && ev.mouse_x_01 >= 0.885f && ev.mouse_x_01 <= 0.962f &&
+                           ev.mouse_y_01 >= 0.858f && ev.mouse_y_01 <= 0.920f;
+        if (clicked_cdi || advance_secret_cdi_code(secret_code_idx, ev.any_key)) {
+            start_secret_credits();
+            return true;
+        }
+        if (exit_pressed) {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+        if (next_pressed) {
+            if      (cutscene_time < 7.2f)  cutscene_time = 7.2f;
+            else if (cutscene_time < 14.4f) cutscene_time = 14.4f;
+            else {
+                cutscene = CutsceneMode::None;
+                return false;
+            }
+        }
+        if (cutscene_time >= 23.0f) {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+        return true;
+    }
 
     if (cutscene == CutsceneMode::UltraSecretSplash) {
         if (cutscene_time >= 3.8f || (cutscene_time >= 0.75f && (next_pressed || exit_pressed))) {
@@ -1464,6 +1752,16 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         return act;
     }
 
+    // Hidden CDInteractive Secret Credits Easter Egg inside Config Menu:
+    // Type "C-D-I" OR click the tiny twinkling "CDi" crest in the bottom-right corner of the menu window!
+    bool clicked_menu_cdi = ev.mouse_click && ev.mouse_x_01 >= 0.770f && ev.mouse_x_01 <= 0.838f &&
+                            ev.mouse_y_01 >= 0.832f && ev.mouse_y_01 <= 0.888f;
+    if (clicked_menu_cdi || advance_secret_cdi_code(secret_code_idx, ev.any_key)) {
+        act.open_secret_credits = true;
+        menu_open               = false;
+        return act;
+    }
+
     const i32 count = page_item_count(page);
     if (ev.nav_up)   cursor = (cursor + count - 1) % count;
     if (ev.nav_down) cursor = (cursor + 1) % count;
@@ -1518,13 +1816,16 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             page   = MenuPage::PartyMatch;
             cursor = 0;
         } else if (cursor == 6 && activate) {
+            act.play_backstory_now = true;
+            menu_open              = false;
+        } else if (cursor == 7 && activate) {
             act.play_ending_now = true;
             menu_open           = false;
-        } else if (cursor == 7 && activate) {
+        } else if (cursor == 8 && activate) {
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CONFIG.INI SAVED!");
             saved_flash = 2.0f;
-        } else if (cursor == 8 && activate) {
+        } else if (cursor == 9 && activate) {
             act.quit_game = true;
         }
     } else if (page == MenuPage::PartyMatch) {
@@ -1675,14 +1976,23 @@ void build_hud_and_menu_ui(
     f32 fps,
     const char* hdr_label,
     std::vector<UiVertex>& out_verts,
-    const char* audio_label) {
+    const char* audio_label,
+    const char* pad_label) {
     out_verts.clear();
     UiBuilder ui{out_verts, max_val(aspect, 0.5f)};
 
     const bool is_6dof = (world.level.mode == LevelMode::Flight6DoF);
     char buf[128];
 
-    // ==================== 0. OLD-SCHOOL LEVEL BRIEFING, ULTRA-SECRET SPLASH OR CARTOON ENDING ====================
+    // ==================== 0. OPENING BACKSTORY, SECRET CREDITS, BRIEFING, ULTRA-SECRET & ENDING ====================
+    if (ui_state.cutscene == CutsceneMode::OpeningBackstory) {
+        draw_opening_backstory(ui, ui_state);
+        return;
+    }
+    if (ui_state.cutscene == CutsceneMode::SecretCredits) {
+        draw_secret_credits(ui, ui_state);
+        return;
+    }
     if (ui_state.cutscene == CutsceneMode::UltraSecretSplash) {
         draw_ultra_secret_splash(ui, ui_state);
         return;
@@ -1754,10 +2064,15 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
-    // Right FPS + Live 3D Resolution + HDR + Audio Backend + Camera Mode + Automap + Menu Hint
+    // Right FPS + Live 3D Resolution + HDR + Audio Backend + Live Gamepad Badge + Camera Mode + Menu Hint
     if (audio_label && audio_label[0]) {
-        std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | %s | [V] %s | [ESC]",
-                      fps, hdr_label ? hdr_label : "HDR", audio_label, world.third_person ? "3P" : "1P");
+        if (pad_label && pad_label[0]) {
+            std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | %s | PAD | [V] %s | [ESC]",
+                          fps, hdr_label ? hdr_label : "HDR", audio_label, world.third_person ? "3P" : "1P");
+        } else {
+            std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | %s | [V] %s | [ESC]",
+                          fps, hdr_label ? hdr_label : "HDR", audio_label, world.third_person ? "3P" : "1P");
+        }
     } else {
         std::snprintf(buf, sizeof(buf), "%.0f FPS | %uX%u | %s | [V] %s | [M] | [ESC]",
                       fps, clamp_val(cfg.window_width, 640u, 5120u), clamp_val(cfg.window_height, 360u, 2880u),
@@ -1833,6 +2148,30 @@ void build_hud_and_menu_ui(
         ui.quad(0.333f, buff_y + 0.004f, 0.334f * frac, 0.024f, 0.16f, 0.82f, 0.98f, 0.85f);
         std::snprintf(buf, sizeof(buf), "SUPER HOT COCOA 2X JOY: %.1FS", world.super_cocoa_timer);
         ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.98f, 0.92f);
+        buff_y -= 0.040f;
+    }
+    if (world.rapid_fire_timer > 0.0f) {
+        f32 frac = clamp_val(world.rapid_fire_timer / 12.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 1.0f, 0.78f, 0.18f, 0.95f, 0.18f, 0.04f, 0.06f, 0.86f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.98f, 0.32f, 0.16f, 0.86f);
+        std::snprintf(buf, sizeof(buf), "RAPID-FIRE CLOCK 2.1X: %.1FS", world.rapid_fire_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.96f, 0.76f);
+        buff_y -= 0.040f;
+    }
+    if (world.spring_boots_timer > 0.0f) {
+        f32 frac = clamp_val(world.spring_boots_timer / 15.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 0.24f, 1.0f, 0.56f, 0.95f, 0.04f, 0.14f, 0.08f, 0.86f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.18f, 0.88f, 0.44f, 0.86f);
+        std::snprintf(buf, sizeof(buf), "SPRING BOOTS SUPER-JUMP: %.1FS", world.spring_boots_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 0.92f, 1.0f, 0.88f);
+        buff_y -= 0.040f;
+    }
+    if (world.magnet_star_timer > 0.0f) {
+        f32 frac = clamp_val(world.magnet_star_timer / 15.0f, 0.0f, 1.0f);
+        ui.box_framed(0.31f, buff_y, 0.38f, 0.032f, 0.0025f, 1.0f, 0.90f, 0.24f, 0.96f, 0.12f, 0.10f, 0.03f, 0.88f);
+        ui.quad(0.313f, buff_y + 0.004f, 0.374f * frac, 0.024f, 0.96f, 0.74f, 0.16f, 0.88f);
+        std::snprintf(buf, sizeof(buf), "NORTH STAR MAGNET + 2X SCORE: %.1FS", world.magnet_star_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.99f, 0.86f);
         buff_y -= 0.040f;
     }
     if (world.fx_8bit_timer > 0.0f) {
@@ -1931,17 +2270,27 @@ void build_hud_and_menu_ui(
     ui.quad(0.0f, dy, 1.0f, 0.005f, 0.96f, 0.76f, 0.22f, 0.98f);
     ui.quad(0.0f, dy + 0.005f, 1.0f, 0.004f, 0.84f, 0.08f, 0.14f, 0.95f);
 
-    // LEFT WING: Crumb Meter (Energy) & Fresh Batches (Lives)!
+    // LEFT WING: Crumb Meter (Energy), Cyan Frost Shield Armor & Fresh Batches (Lives)!
     {
         f32 crumb_f = clamp_val(world.crumb_meter / 100.0f, 0.0f, 1.0f);
         std::snprintf(buf, sizeof(buf), "CRUMBS: %.0f%%", world.crumb_meter);
-        ui.text(0.020f, dy + 0.022f, 0.022f, buf, 1.0f, 0.94f, 0.80f);
+        ui.text(0.020f, dy + 0.018f, 0.021f, buf, 1.0f, 0.94f, 0.80f);
+        if (world.shield_meter > 0.5f) {
+            std::snprintf(buf, sizeof(buf), "SHIELD +%.0f", world.shield_meter);
+            ui.text_fit(0.180f, dy + 0.020f, 0.125f, 0.018f, buf, 0.34f, 0.96f, 1.00f);
+        }
 
         f32 bar_r = (crumb_f < 0.30f) ? 0.98f : (crumb_f < 0.60f ? 1.00f : 0.20f);
         f32 bar_g = (crumb_f < 0.30f) ? 0.16f : (crumb_f < 0.60f ? 0.78f : 0.92f);
         f32 bar_b = (crumb_f < 0.30f) ? 0.20f : (crumb_f < 0.60f ? 0.18f : 0.40f);
-        ui.box_framed(0.020f, dy + 0.055f, 0.28f, 0.026f, 0.0025f, 0.96f, 0.76f, 0.22f, 0.90f, 0.05f, 0.03f, 0.03f, 0.92f);
-        ui.quad(0.022f, dy + 0.058f, 0.276f * crumb_f, 0.020f, bar_r, bar_g, bar_b, 0.96f);
+        ui.box_framed(0.020f, dy + 0.047f, 0.28f, 0.024f, 0.0025f, 0.96f, 0.76f, 0.22f, 0.90f, 0.05f, 0.03f, 0.03f, 0.92f);
+        ui.quad(0.022f, dy + 0.050f, 0.276f * crumb_f, 0.018f, bar_r, bar_g, bar_b, 0.96f);
+
+        if (world.shield_meter > 0.5f) {
+            f32 sh_f = clamp_val(world.shield_meter / 100.0f, 0.0f, 1.0f);
+            ui.box_framed(0.020f, dy + 0.075f, 0.28f, 0.015f, 0.002f, 0.36f, 0.96f, 1.00f, 0.92f, 0.04f, 0.10f, 0.16f, 0.90f);
+            ui.quad(0.022f, dy + 0.077f, 0.276f * sh_f, 0.011f, 0.26f, 0.92f, 1.00f, 0.96f);
+        }
 
         ui.text(0.020f, dy + 0.098f, 0.020f, "LIVES:", 1.0f, 0.84f, 0.28f);
         for (int lv = 0; lv < world.lives && lv < 8; ++lv) {
@@ -2013,6 +2362,9 @@ void build_hud_and_menu_ui(
                                  owned ? cards[k].ammo : "LOCK",
                                  owned ? 1.0f : 0.52f, owned ? 1.0f : 0.58f, owned ? 1.0f : 0.68f);
         }
+        ui.text_centered_fit(0.790f, dy + 0.129f, 0.39f, 0.012f,
+                             (pad_label && pad_label[0]) ? "SWITCH: WHEEL / 1-5 / LB-RB / Y" : "SWITCH WEAPON: SCROLL WHEEL OR KEYS 1-5",
+                             0.78f, 0.86f, 0.92f);
     }
 
     // ==================== 4. TOUCH SCREEN VIRTUAL OVERLAY (WHEN ENABLED) ====================
@@ -2161,9 +2513,10 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[3], sizeof(rows[3]), "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
         std::snprintf(rows[4], sizeof(rows[4]), "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
         std::snprintf(rows[5], sizeof(rows[5]), "4. PARTYMATCH SETUP (16P ARENA / RULES / NET) ->");
-        std::snprintf(rows[6], sizeof(rows[6]), "5. WATCH CARTOON ENDING VIDEO [F9] ->");
-        std::snprintf(rows[7], sizeof(rows[7]), "SAVE SETTINGS TO CONFIG.INI");
-        std::snprintf(rows[8], sizeof(rows[8]), "QUIT TO DESKTOP");
+        std::snprintf(rows[6], sizeof(rows[6]), "5. WATCH OPENING BACKSTORY ->");
+        std::snprintf(rows[7], sizeof(rows[7]), "6. WATCH CARTOON ENDING VIDEO [F9] ->");
+        std::snprintf(rows[8], sizeof(rows[8]), "SAVE SETTINGS TO CONFIG.INI");
+        std::snprintf(rows[9], sizeof(rows[9]), "QUIT TO DESKTOP");
     } else if (ui_state.page == MenuPage::PartyMatch) {
         std::snprintf(rows[0], sizeof(rows[0]), "PARTYMATCH MODE     : < %s >",
                       cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG (DEFAULT)" : "LAST SERIOUS COOKIE");
@@ -2256,12 +2609,17 @@ void build_hud_and_menu_ui(
         }
     }
 
-    // Bottom Menu Footer / Saved Status!
+    // Bottom Menu Footer / Saved Status + Tiny Hidden "CDi" Easter Egg Crest!
     if (ui_state.saved_flash > 0.0f && ui_state.status_msg[0]) {
-        ui.text_centered_fit(0.50f, 0.835f, 0.64f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
+        ui.text_centered_fit(0.49f, 0.835f, 0.56f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
+    } else if (ui_state.page == MenuPage::Controls && pad_label && pad_label[0]) {
+        std::snprintf(buf, sizeof(buf), "CONTROLLER ACTIVE: %s  |  RT:FIRE  LT:SCOPE  LB/RB:GUN  A:JUMP  B:CROUCH  START:MENU", pad_label);
+        ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, buf, 0.28f, 1.00f, 0.62f);
     } else {
-        ui.text_centered_fit(0.50f, 0.838f, 0.64f, 0.017f, "ARROWS / MOUSE: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER: SELECT  |  ESC: BACK", 0.76f, 0.86f, 0.96f);
+        ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.016f, "ARROWS / WHEEL / GAMEPAD: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER/A: SELECT  |  ESC/B: BACK", 0.76f, 0.86f, 0.96f);
     }
+    ui.box_framed(0.778f, 0.840f, 0.052f, 0.036f, 0.0018f, 0.82f, 0.68f, 0.24f, 0.52f, 0.07f, 0.10f, 0.20f, 0.65f);
+    ui.text_centered_fit(0.804f, 0.850f, 0.044f, 0.013f, "CDi", 0.92f, 0.80f, 0.36f, 0.72f);
 }
 
 }  // namespace cd

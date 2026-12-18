@@ -1,7 +1,10 @@
 #ifdef __APPLE__
 
 #import <Cocoa/Cocoa.h>
+#import <GameController/GameController.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <cmath>
+#include <cstdio>
 #include <mach-o/dyld.h>
 #include <mach/mach_time.h>
 #include <sys/stat.h>
@@ -15,6 +18,138 @@ cd::PlatformInputState*   g_input = nullptr;
 bool                      g_cursor_hidden = false;
 mach_timebase_info_data_t g_tb{};
 uint64_t                  g_t0 = 0;
+cd::f32                   g_mac_wheel_accum = 0.0f;
+
+struct MacPadEdgeState {
+    bool prev_a = false, prev_b = false, prev_x = false, prev_y = false;
+    bool prev_lb = false, prev_rb = false, prev_r3 = false;
+    bool prev_start = false, prev_back = false;
+    bool prev_dup = false, prev_ddown = false, prev_dleft = false, prev_dright = false;
+    cd::f64 stick_nav_next_t = 0.0;
+};
+MacPadEdgeState g_mac_pad{};
+
+inline void mac_radial_deadzone(cd::f32 ix, cd::f32 iy, cd::f32 dz, bool cubic_curve, cd::f32& ox, cd::f32& oy) {
+    cd::f32 mag = std::sqrt(ix * ix + iy * iy);
+    if (mag <= dz) { ox = 0.0f; oy = 0.0f; return; }
+    cd::f32 norm = cd::clamp_val((mag - dz) / (1.0f - dz), 0.0f, 1.0f);
+    cd::f32 gain = cubic_curve ? (0.35f * norm + 0.65f * norm * norm * norm) : norm;
+    ox = (ix / mag) * gain;
+    oy = (iy / mag) * gain;
+}
+
+void poll_macos_gamepad(cd::PlatformInputState& input) {
+    input.pad_connected = false;
+    input.pad_label[0]  = '\0';
+    input.pad_lx = input.pad_ly = input.pad_rx = input.pad_ry = 0.0f;
+    input.pad_lt = input.pad_rt = 0.0f;
+    input.pad_a = input.pad_b = input.pad_x = input.pad_y = false;
+    input.pad_lb = input.pad_rb = input.pad_l3 = input.pad_r3 = false;
+    input.pad_start = input.pad_back = false;
+    input.pad_a_edge = input.pad_lb_edge = input.pad_rb_edge = false;
+
+    bool dup = false, ddown = false, dleft = false, dright = false;
+    cd::f32 raw_lx = 0.0f, raw_ly = 0.0f, raw_rx = 0.0f, raw_ry = 0.0f;
+
+    NSArray<GCController*>* ctrls = [GCController controllers];
+    for (GCController* ctrl in ctrls) {
+        GCExtendedGamepad* gp = ctrl.extendedGamepad;
+        if (!gp) continue;
+        input.pad_connected = true;
+        const char* vname = ctrl.vendorName ? [ctrl.vendorName UTF8String] : nullptr;
+        if (vname && vname[0]) {
+            std::snprintf(input.pad_label, sizeof(input.pad_label), "%.20s", vname);
+        } else {
+            std::snprintf(input.pad_label, sizeof(input.pad_label), "MAC GAMEPAD");
+        }
+        raw_lx = gp.leftThumbstick.xAxis.value;
+        raw_ly = gp.leftThumbstick.yAxis.value;
+        raw_rx = gp.rightThumbstick.xAxis.value;
+        raw_ry = gp.rightThumbstick.yAxis.value;
+        input.pad_lt = gp.leftTrigger.value;
+        input.pad_rt = gp.rightTrigger.value;
+        input.pad_a  = gp.buttonA.isPressed;
+        input.pad_b  = gp.buttonB.isPressed;
+        input.pad_x  = gp.buttonX.isPressed;
+        input.pad_y  = gp.buttonY.isPressed;
+        input.pad_lb = gp.leftShoulder.isPressed;
+        input.pad_rb = gp.rightShoulder.isPressed;
+        input.pad_l3 = gp.leftThumbstickButton ? gp.leftThumbstickButton.isPressed : false;
+        input.pad_r3 = gp.rightThumbstickButton ? gp.rightThumbstickButton.isPressed : false;
+        input.pad_start = gp.buttonMenu.isPressed;
+        input.pad_back  = gp.buttonOptions ? gp.buttonOptions.isPressed : false;
+        dup    = gp.dpad.up.isPressed;
+        ddown  = gp.dpad.down.isPressed;
+        dleft  = gp.dpad.left.isPressed;
+        dright = gp.dpad.right.isPressed;
+        break;
+    }
+
+    if (input.pad_connected) {
+        mac_radial_deadzone(raw_lx, raw_ly, 0.16f, false, input.pad_lx, input.pad_ly);
+        mac_radial_deadzone(raw_rx, raw_ry, 0.16f, true,  input.pad_rx, input.pad_ry);
+
+        bool e_a     = input.pad_a     && !g_mac_pad.prev_a;
+        bool e_b     = input.pad_b     && !g_mac_pad.prev_b;
+        bool e_x     = input.pad_x     && !g_mac_pad.prev_x;
+        bool e_y     = input.pad_y     && !g_mac_pad.prev_y;
+        bool e_lb    = input.pad_lb    && !g_mac_pad.prev_lb;
+        bool e_rb    = input.pad_rb    && !g_mac_pad.prev_rb;
+        bool e_r3    = input.pad_r3    && !g_mac_pad.prev_r3;
+        bool e_start = input.pad_start && !g_mac_pad.prev_start;
+        bool e_back  = input.pad_back  && !g_mac_pad.prev_back;
+        bool e_du    = dup             && !g_mac_pad.prev_dup;
+        bool e_dd    = ddown           && !g_mac_pad.prev_ddown;
+        bool e_dl    = dleft           && !g_mac_pad.prev_dleft;
+        bool e_dr    = dright          && !g_mac_pad.prev_dright;
+
+        input.pad_a_edge  = e_a;
+        input.pad_lb_edge = e_lb;
+        input.pad_rb_edge = e_rb;
+
+        if (e_start) input.menu_ev.toggle_menu = true;
+        if (e_a)     input.menu_ev.nav_enter   = true;
+        if (e_b)     input.menu_ev.nav_back    = true;
+        if (e_du)    { input.menu_ev.nav_up    = true; input.req_fx_toggle = 8u; }
+        if (e_dd)    input.menu_ev.nav_down    = true;
+        if (e_dl)    { input.menu_ev.nav_left  = true; input.req_weapon_delta -= 1; }
+        if (e_dr)    { input.menu_ev.nav_right = true; input.req_weapon_delta += 1; }
+        if (e_y)     input.req_weapon_delta   += 1;
+        if (e_x)     input.req_toggle_camera   = true;
+        if (e_back) {
+            if (input.pad_lb && input.pad_rb) input.req_secret_credits = true;
+            else                              input.req_toggle_map     = true;
+        }
+        if (e_r3)    input.req_zoom_cycle      = true;
+
+        cd::f64 now = cd::platform_time_sec();
+        if (std::fabs(input.pad_ly) > 0.55f || std::fabs(input.pad_lx) > 0.55f) {
+            if (now >= g_mac_pad.stick_nav_next_t) {
+                if (input.pad_ly >  0.55f) input.menu_ev.nav_up    = true;
+                if (input.pad_ly < -0.55f) input.menu_ev.nav_down  = true;
+                if (input.pad_lx < -0.55f) input.menu_ev.nav_left  = true;
+                if (input.pad_lx >  0.55f) input.menu_ev.nav_right = true;
+                g_mac_pad.stick_nav_next_t = now + 0.22;
+            }
+        } else {
+            g_mac_pad.stick_nav_next_t = 0.0;
+        }
+    }
+
+    g_mac_pad.prev_a     = input.pad_a;
+    g_mac_pad.prev_b     = input.pad_b;
+    g_mac_pad.prev_x     = input.pad_x;
+    g_mac_pad.prev_y     = input.pad_y;
+    g_mac_pad.prev_lb    = input.pad_lb;
+    g_mac_pad.prev_rb    = input.pad_rb;
+    g_mac_pad.prev_r3    = input.pad_r3;
+    g_mac_pad.prev_start = input.pad_start;
+    g_mac_pad.prev_back  = input.pad_back;
+    g_mac_pad.prev_dup   = dup;
+    g_mac_pad.prev_ddown = ddown;
+    g_mac_pad.prev_dleft = dleft;
+    g_mac_pad.prev_dright = dright;
+}
 
 void mac_set_mouse_lock(bool lock) {
     if (!g_input) return;
@@ -109,6 +244,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x64: g_input->req_fx_toggle         =  4; break;    // F8 -> Lower 3D Disco Ball!
         case 0x65: g_input->req_ending_video      = true; break;  // F9 -> Watch Old-School Cartoon Ending!
         case 0x67: g_input->req_toggle_fullscreen = true; break;  // F11 -> Toggle Native Metal Fullscreen!
+        case 0x6F: g_input->req_secret_credits    = true; break;  // F12 -> Hidden CDInteractive Credits!
         case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
         case 0x09: g_input->req_toggle_camera     = true; break;  // V -> Toggle 1st-Person <-> 3rd-Person!
         case 0x06: g_input->req_zoom_cycle        = true; break;  // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
@@ -207,6 +343,32 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
 }
 - (void)rightMouseDragged:(NSEvent*)event {
     [self mouseMoved:event];
+}
+- (void)scrollWheel:(NSEvent*)event {
+    if (!g_input) return;
+    if (event.hasPreciseScrollingDeltas) {
+        g_mac_wheel_accum += static_cast<cd::f32>(event.scrollingDeltaY);
+        const cd::f32 kStep = 14.0f;
+        while (g_mac_wheel_accum >= kStep) {
+            g_mac_wheel_accum -= kStep;
+            g_input->req_weapon_delta += 1;
+            g_input->menu_ev.nav_up    = true;
+        }
+        while (g_mac_wheel_accum <= -kStep) {
+            g_mac_wheel_accum += kStep;
+            g_input->req_weapon_delta -= 1;
+            g_input->menu_ev.nav_down  = true;
+        }
+    } else {
+        cd::f32 dy = static_cast<cd::f32>(event.scrollingDeltaY);
+        if (dy > 0.05f) {
+            g_input->req_weapon_delta += 1;
+            g_input->menu_ev.nav_up    = true;
+        } else if (dy < -0.05f) {
+            g_input->req_weapon_delta -= 1;
+            g_input->menu_ev.nav_down  = true;
+        }
+    }
 }
 @end
 
@@ -372,21 +534,23 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     g_win   = &win;
     g_input = &input;
 
-    input.raw_mouse_dx    = 0.0f;
-    input.raw_mouse_dy    = 0.0f;
-    input.req_weapon      = -1;
-    input.req_zoom_cycle  = false;
-    input.req_toggle_mode = false;
-    input.req_mode_fps    = false;
-    input.req_mode_6dof   = false;
-    input.req_level_step  = 0;
-    input.req_fx_toggle   = 0;
+    input.raw_mouse_dx     = 0.0f;
+    input.raw_mouse_dy     = 0.0f;
+    input.req_weapon       = -1;
+    input.req_weapon_delta = 0;
+    input.req_zoom_cycle   = false;
+    input.req_toggle_mode  = false;
+    input.req_mode_fps     = false;
+    input.req_mode_6dof    = false;
+    input.req_level_step   = 0;
+    input.req_fx_toggle    = 0;
     input.req_toggle_map        = false;
     input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
     input.req_ending_video      = false;
+    input.req_secret_credits    = false;
     input.req_new_seed          = false;
-    input.req_quit        = false;
+    input.req_quit         = false;
 
     f32 keep_mx = input.menu_ev.mouse_x_01;
     f32 keep_my = input.menu_ev.mouse_y_01;
@@ -403,6 +567,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
             [NSApp sendEvent:event];
         }
         [NSApp updateWindows];
+        poll_macos_gamepad(input);
     }
 }
 

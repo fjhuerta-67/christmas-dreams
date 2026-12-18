@@ -42,7 +42,7 @@ void FpsController::step(
     constexpr f32 kGroundFric     = 6.5f;
     constexpr f32 kGravity        = 23.0f;
     constexpr f32 kJumpVel        = 9.0f;
-    constexpr f32 kStepHeight     = 0.55f;
+    constexpr f32 kStepHeight     = 0.78f;  // Silky zero-jump stair climb (even steep exterior house stairs!)
 
     // Ceiling clearance check so releasing crouch under a low arch stays safely crouched until clear.
     bool want_crouch = in.crouch;
@@ -109,9 +109,9 @@ void FpsController::step(
         }
     }
 
-    // Crisp jump with brief coyote grace window.
+    // Crisp jump with brief coyote grace window (+ Spring Boots Super-Jump multiplier!).
     if (in.jump && coyote_timer > 0.0f) {
-        vel.y = kJumpVel;
+        vel.y = kJumpVel * clamp_val(in.jump_mul, 1.0f, 1.85f);
         grounded = false;
         coyote_timer = 0.0f;
     }
@@ -136,29 +136,80 @@ void FpsController::step(
     }
 
     // Primary sphere slide pass.
+    const bool was_grounded = grounded;
     SphereSlideResult base = resolve_sphere_world(pos, vel, radius, colliders, collider_count, dt);
 
-    // Classic Quake PM_StepSlideMove: smoothly step up stairs/curbs without losing Doom velocity.
+    // Classic Doom/Quake/Half-Life Foot-Disk Auto-Step-Up (glides effortlessly up EVERY staircase with ZERO jumping!):
+    // Probing a horizontal foot disk avoids sphere-vs-step-corner pushback that used to make stairs require jumping!
     f32 hspeed_pre = std::sqrt(vel.x * vel.x + vel.z * vel.z);
-    if ((grounded || coyote_timer > 0.0f) && base.hit && hspeed_pre > 0.25f) {
+    if ((was_grounded || coyote_timer > 0.0f) && !in.jump && !can_jet && hspeed_pre > 0.25f) {
+        f32 foot_y = pos.y - radius;
         Vec3 flat_vel{vel.x, 0.0f, vel.z};
+        // Lift cleanly by kStepHeight, advance horizontally, and find exact highest flat step top under foot disk!
         SphereSlideResult rise    = resolve_sphere_world(pos, {0.0f, kStepHeight / dt, 0.0f}, radius, colliders, collider_count, dt);
         SphereSlideResult up_move = resolve_sphere_world(rise.pos, flat_vel, radius, colliders, collider_count, dt);
-        SphereSlideResult settle  = resolve_sphere_world(up_move.pos, {0.0f, -(kStepHeight * 1.35f) / dt, 0.0f}, radius, colliders, collider_count, dt);
 
-        f32 base_hdist = length_sq({base.pos.x - pos.x, 0.0f, base.pos.z - pos.z});
-        f32 step_hdist = length_sq({settle.pos.x - pos.x, 0.0f, settle.pos.z - pos.z});
-        f32 base_hvel  = std::sqrt(base.vel.x * base.vel.x + base.vel.z * base.vel.z);
-        f32 step_hvel  = std::sqrt(up_move.vel.x * up_move.vel.x + up_move.vel.z * up_move.vel.z);
+        const f32 kFootR = radius + 0.02f;  // Matches full sphere contact radius -> ZERO step-corner bounce or speed loss!
+        f32 best_floor = -1e9f;
+        bool found_step = false;
+        for (std::size_t i = 0; i < collider_count; ++i) {
+            const Aabb& b = colliders[i];
+            if (up_move.pos.x + kFootR < b.min.x || up_move.pos.x - kFootR > b.max.x ||
+                up_move.pos.z + kFootR < b.min.z || up_move.pos.z - kFootR > b.max.z) continue;
+            // Candidate stair/platform top must be strictly within climbable step range [foot_y + 0.005 .. foot_y + kStepHeight]
+            if (b.max.y >= foot_y + 0.005f && b.max.y <= foot_y + kStepHeight + 0.02f) {
+                if (b.max.y > best_floor) {
+                    best_floor = b.max.y;
+                    found_step = true;
+                }
+            }
+        }
 
-        bool stepped_higher = (settle.pos.y > base.pos.y + 0.01f) && (step_hdist >= base_hdist * 0.90f);
-        bool moved_further  = (step_hdist > base_hdist + 0.0001f) || (step_hvel > base_hvel + 0.5f);
-        if (settle.grounded && (stepped_higher || moved_further)) {
-            base.pos      = settle.pos;
-            base.vel.x    = up_move.vel.x;
-            base.vel.z    = up_move.vel.z;
-            base.vel.y    = max_val(0.0f, settle.vel.y);
-            base.grounded = true;
+        if (found_step) {
+            Vec3 cand{up_move.pos.x, best_floor + radius + 0.001f, up_move.pos.z};
+            // Verify zero head/wall overlap at the stepped-up position!
+            bool blocked = false;
+            for (std::size_t i = 0; i < collider_count; ++i) {
+                const Aabb& b = colliders[i];
+                if (b.max.y <= best_floor + 0.02f) continue;  // Ignore the step we are standing on & lower steps
+                Vec3 test_p = cand;
+                Vec3 n{};
+                if (push_sphere_out_of_aabb(test_p, radius * 0.94f, b, n)) {
+                    // Only block on true side walls or ceilings, not tiny lip grazes
+                    if (n.y < 0.55f) { blocked = true; break; }
+                }
+            }
+            f32 base_hdist = length_sq({base.pos.x - pos.x, 0.0f, base.pos.z - pos.z});
+            f32 step_hdist = length_sq({cand.x - pos.x, 0.0f, cand.z - pos.z});
+            if (!blocked && step_hdist >= base_hdist * 0.85f) {
+                base.pos      = cand;
+                base.vel.x    = up_move.vel.x;
+                base.vel.z    = up_move.vel.z;
+                base.vel.y    = 0.0f;
+                base.grounded = true;
+            }
+        } else if (was_grounded && !base.grounded && base.vel.y <= 0.0f) {
+            // Smooth stair-descent glue: stick gently to descending steps (<= 0.45m drop) instead of bunny-hopping down!
+            f32 down_floor = -1e9f;
+            bool found_down = false;
+            f32 cur_foot = base.pos.y - radius;
+            const f32 kDescR = radius * 0.82f;
+            for (std::size_t i = 0; i < collider_count; ++i) {
+                const Aabb& b = colliders[i];
+                if (base.pos.x + kDescR < b.min.x || base.pos.x - kDescR > b.max.x ||
+                    base.pos.z + kDescR < b.min.z || base.pos.z - kDescR > b.max.z) continue;
+                if (b.max.y <= cur_foot + 0.02f && b.max.y >= cur_foot - 0.46f) {
+                    if (b.max.y > down_floor) {
+                        down_floor = b.max.y;
+                        found_down = true;
+                    }
+                }
+            }
+            if (found_down) {
+                base.pos.y    = down_floor + radius + 0.001f;
+                base.vel.y    = 0.0f;
+                base.grounded = true;
+            }
         }
     }
 

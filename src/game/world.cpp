@@ -52,7 +52,13 @@ u32 count_wall_blocks(const Vec3& a, const Vec3& b, const std::vector<Aabb>& col
     return hits;
 }
 
-const char* immunity_hint_for_cast(CastKind k, u32 boss_phase) {
+const char* immunity_hint_for_cast(CastKind k, u32 boss_phase, u8 armor_tier) {
+    if (armor_tier >= 1u && k != CastKind::Pterodactyl && k != CastKind::SantaBoss) {
+        u8 need = min_weapon_tier_for_cast(k, boss_phase, armor_tier);
+        if (need >= 4u) return "HEAVY ARMOR PLATE! USE [4] GRENADE OR [5] CREAM BFG!";
+        if (need == 3u) return "ARMORED ELITE! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
+        if (need == 2u) return "TIN-PLATED FOE! USE [2] CANDY OR STRONGER!";
+    }
     switch (k) {
         case CastKind::GigglyElf:
         case CastKind::NastyBird:   return "ARMORED! FLUTE BOUNCED - USE [2] CANDY OR HIGHER!";
@@ -97,26 +103,13 @@ bool move_enemy_solid(Vec3& pos, f32 radius, const Vec3& delta, const std::vecto
 
 }  // namespace
 
-bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase, f32 hit_dist) {
-    switch (kind) {
-        case CastKind::CandyCane:
-            return true;  // Vulnerable to ALL weapons (1..5) — ideal stealth Flute target!
-        case CastKind::GigglyElf:
-        case CastKind::NastyBird:
-            return weapon != WeaponSlot::ChristmasFlute;  // Immune to Flute [1]; needs Candy [2]+!
-        case CastKind::Penguin:
-        case CastKind::Pterodactyl:
-            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::PartyPopper);  // Needs Popper [3]+!
-        case CastKind::Reindeer:
-            if (static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher)) return true;
-            return (weapon == WeaponSlot::PartyPopper) && (hit_dist <= 9.5f);  // Close point-blank Popper or [4]/[5]!
-        case CastKind::PolarBear:
-            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher);  // [4]/[5] ONLY!
-        case CastKind::SantaBoss:
-            if (boss_phase >= 3u) {
-                return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher);
-            }
-            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::PartyPopper);
+bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase, f32 hit_dist, u8 armor_tier) {
+    u8 w_tier = static_cast<u8>(weapon) + 1u;  // 1..5
+    u8 min_t  = min_weapon_tier_for_cast(kind, boss_phase, armor_tier);
+    if (w_tier < min_t) return false;
+    // Unarmored Reindeer special tactical rule: Party Popper [3] works at point-blank <= 9.5m; [4]/[5] work at any range!
+    if (kind == CastKind::Reindeer && armor_tier == 0u && weapon == WeaponSlot::PartyPopper && hit_dist > 9.5f) {
+        return false;
     }
     return true;
 }
@@ -146,6 +139,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         e.patrol_speed    = sp.patrol_speed;
         e.radius          = sp.radius;
         e.max_joy         = sp.max_joy;
+        e.armor_tier      = sp.armor_tier;
         e.attack_cooldown = 1.1f + static_cast<f32>(targets.size() % 5) * 0.35f;
         targets.push_back(e);
     }
@@ -195,6 +189,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         PickupEntity p{};
         p.kind     = pk.kind;
         p.base_pos = pk.pos;
+        p.cur_pos  = pk.pos;
         p.active   = true;
         pickups.push_back(p);
     }
@@ -228,8 +223,12 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? clamp_val(max_val(ammo_grenade, 6), 0, 20)   : 0;
     ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? clamp_val(max_val(ammo_cream, 3), 0, 12)     : 0;
     crumb_meter         = 100.0f;
+    shield_meter        = 0.0f;
     invincible_timer    = 0.0f;
     super_cocoa_timer   = 0.0f;
+    rapid_fire_timer    = 0.0f;
+    spring_boots_timer  = 0.0f;
+    magnet_star_timer   = 0.0f;
     fx_8bit_timer       = 0.0f;
     fx_crt_test_timer   = 0.0f;
     fx_halluc_timer     = 0.0f;
@@ -362,6 +361,7 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
 
 void GameWorld::add_score(u32 pts, const char* reason) {
     if (pts == 0u) return;
+    if (magnet_star_timer > 0.0f) pts *= 2u;  // North Star Charm 2x Score Bonus!
     score += pts;
     score_popup_timer = 2.0f;
     if (reason && reason[0]) {
@@ -432,6 +432,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     last_pulse.ttl      = max_val(0.0f, last_pulse.ttl - kSimDt);
     invincible_timer    = max_val(0.0f, invincible_timer - kSimDt);
     super_cocoa_timer   = max_val(0.0f, super_cocoa_timer - kSimDt);
+    rapid_fire_timer    = max_val(0.0f, rapid_fire_timer - kSimDt);
+    spring_boots_timer  = max_val(0.0f, spring_boots_timer - kSimDt);
+    magnet_star_timer   = max_val(0.0f, magnet_star_timer - kSimDt);
     fx_8bit_timer       = max_val(0.0f, fx_8bit_timer - kSimDt);
     fx_crt_test_timer   = max_val(0.0f, fx_crt_test_timer - kSimDt);
     fx_halluc_timer     = max_val(0.0f, fx_halluc_timer - kSimDt);
@@ -466,6 +469,21 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             };
             std::snprintf(pickup_banner, sizeof(pickup_banner), "LOCKED! %s", kLockHint[in.select_weapon]);
             pickup_banner_timer = 2.4f;
+        }
+    } else if (in.weapon_cycle != 0) {
+        // Mouse Scroll Wheel / Gamepad LB-RB Weapon Cycling: smoothly steps ONLY through unlocked weapons!
+        int dir = (in.weapon_cycle > 0) ? 1 : -1;
+        int cur = static_cast<int>(active_weapon);
+        for (int step = 1; step <= 5; ++step) {
+            int cand = (cur + dir * step + 10) % 5;
+            WeaponSlot ws = static_cast<WeaponSlot>(cand);
+            if (has_weapon(ws)) {
+                if (ws != active_weapon) {
+                    active_weapon = ws;
+                    emit_sfx(SfxKind::PickupChime, curr_cam_pos, {}, 0.45f, 0.90f + static_cast<f32>(cand) * 0.14f, true);
+                }
+                break;
+            }
         }
     }
 
@@ -766,7 +784,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.jetpack          = in.jetpack;
         fi.has_jetpack      = has_jetpack;
         fi.infinite_jetpack = (invincible_timer > 0.0f || super_cocoa_timer > 0.0f);
-        fi.sprint           = in.sprint_boost || cocoa_boost;
+        fi.sprint           = in.sprint_boost || cocoa_boost || (spring_boots_timer > 0.0f);
+        fi.jump_mul         = (spring_boots_timer > 0.0f) ? 1.62f : 1.0f;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
         // Belt-and-suspenders safety net: impossible to ever fall into the void!
         if (fps.pos.y < -12.0f) {
@@ -1047,21 +1066,34 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         low_crumb_tv_alert = false;
     }
 
-    // Collect & respawn floating procedural Bonus Pickups!
-    const f32 collect_r = (level.mode == LevelMode::OnFootFPS) ? 1.75f : 3.2f;
+    // Collect, magnetically attract (North Star Charm!) & respawn floating procedural Bonus Pickups!
+    const f32 collect_r = (level.mode == LevelMode::OnFootFPS) ? 1.85f : 3.4f;
     for (auto& pk : pickups) {
         if (!pk.active) {
             if (pk.respawn_timer > 0.0f) {
                 pk.respawn_timer -= kSimDt;
-                if (pk.respawn_timer <= 0.0f) pk.active = true;
+                if (pk.respawn_timer <= 0.0f) {
+                    pk.active  = true;
+                    pk.cur_pos = pk.base_pos;
+                }
             }
             continue;
         }
-        if (length(player_pos - pk.base_pos) <= collect_r) {
-            pk.active = false;
+        if (magnet_star_timer > 0.0f) {
+            Vec3 to_p = player_pos - pk.cur_pos;
+            f32 d = length(to_p);
+            if (d > 0.1f && d < 13.5f) {
+                pk.cur_pos += (to_p * (1.0f / d)) * min_val(d, 15.0f * kSimDt);
+            }
+        } else {
+            pk.cur_pos = lerp(pk.cur_pos, pk.base_pos, clamp_val(kSimDt * 4.0f, 0.0f, 1.0f));
+        }
+        if (length(player_pos - pk.cur_pos) <= collect_r) {
+            pk.active  = false;
+            pk.cur_pos = pk.base_pos;
             face_happy_timer    = 1.2f;
-            pickup_banner_timer = 2.6f;
-            if (pk.kind == PickupKind::UltimateTreatJar) {
+            pickup_banner_timer = 2.8f;
+            if (pk.kind == PickupKind::UltimateTreatJar || pk.kind == PickupKind::MagnetStarCharm) {
                 emit_sfx(SfxKind::TreatJarShimmer, pk.base_pos, {}, 1.15f, 1.0f, true);
             } else {
                 emit_sfx(SfxKind::PickupChime, pk.base_pos, {}, 0.90f, 1.0f, true);
@@ -1139,6 +1171,30 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                                         : "BUBBLE JETPACK SOAP REFILLED! 100%");
                     break;
                 }
+                case PickupKind::FrostShieldBell:
+                    shield_meter = min_val(100.0f, shield_meter + 60.0f);
+                    pk.respawn_timer = 35.0f;
+                    add_score(250u, "FROST SHIELD!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "FROST JINGLE SHIELD! +60 ARMOR!");
+                    break;
+                case PickupKind::RapidFireCandyClock:
+                    rapid_fire_timer = max_val(rapid_fire_timer, 12.0f);
+                    pk.respawn_timer = 40.0f;
+                    add_score(250u, "RAPID FIRE!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF TURBO CLOCK! 12S 2.1X RAPID FIRE!");
+                    break;
+                case PickupKind::SpringBootsBox:
+                    spring_boots_timer = max_val(spring_boots_timer, 15.0f);
+                    pk.respawn_timer = 35.0f;
+                    add_score(250u, "SPRING BOOTS!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "PEPPERMINT SPRING BOOTS! 15S SUPER-JUMP!");
+                    break;
+                case PickupKind::MagnetStarCharm:
+                    magnet_star_timer = max_val(magnet_star_timer, 15.0f);
+                    pk.respawn_timer = 45.0f;
+                    add_score(300u, "MAGNET + 2X SCORE!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH STAR MAGNET! 15S LOOT PULL + 2X SCORE!");
+                    break;
             }
         }
     }
@@ -1213,14 +1269,13 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     auto apply_weapon_joy = [&](TargetEntity& target, WeaponSlot w, f32 amt, const Vec3& push_from, f32 hit_dist) -> bool {
         if (target.is_ally) return false;
         target.alerted = true;
-        if (!weapon_can_affect_cast(w, target.kind, target.boss_phase, hit_dist)) {
-            // Strict 0% Immunity Bounce -> crisp metallic *TINK-BOING!* SFX + white shield flash + tactical HUD hint!
+        if (!weapon_can_affect_cast(w, target.kind, target.boss_phase, hit_dist, target.armor_tier)) {
             target.hit_flash = 0.75f;
             emit_sfx(SfxKind::ArmorRicochet, target.pos, {}, 1.05f, 1.0f, false);
             if (ricochet_hint_cd <= 0.0f) {
                 ricochet_hint_cd    = 1.45f;
                 pickup_banner_timer = 2.4f;
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "%s", immunity_hint_for_cast(target.kind, target.boss_phase));
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "%s", immunity_hint_for_cast(target.kind, target.boss_phase, target.armor_tier));
             }
             return false;
         }
@@ -1717,7 +1772,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (active_weapon == WeaponSlot::ConfettiGrenadeLauncher) {
             // SLOT 4: Arcing, Physically Bouncing 3D Confetti Grenade Launcher (185 Direct / 145 AoE Joy = 10.3x Flute!)
             --ammo_grenade;
-            fire_cooldown = 0.56f;
+            fire_cooldown = (rapid_fire_timer > 0.0f) ? 0.27f : 0.56f;
             weapon_recoil = 1.0f;
             ProjectileEntity gr{};
             gr.kind      = ProjectileKind::ConfettiGrenade;
@@ -1750,7 +1805,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
             if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
             if (cocoa_boost) joy_dmg *= 2.0f;
-            fire_cooldown = cd_sec;
+            fire_cooldown = (rapid_fire_timer > 0.0f) ? (cd_sec * 0.48f) : cd_sec;
 
             Vec3 cam_eye = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
             f32  skip_t  = (curr_tp_t > 0.15f) ? max_val(0.0f, dot(curr_cam_pos - cam_eye, dir) + 0.35f) : 0.0f;
@@ -1819,6 +1874,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 bt                   = t;
                 scope_has_target     = true;
                 scope_target_kind    = tg.kind;
+                scope_target_armor   = tg.armor_tier;
                 scope_target_rem_pct = clamp_val(1.0f - (tg.joy / max_val(tg.max_joy, 1.0f)), 0.0f, 1.0f) * 100.0f;
             }
         }
@@ -1870,6 +1926,13 @@ void GameWorld::start_eaten_sequence(i32 attacker_id) {
 
 bool GameWorld::record_nibble(i32 attacker_id, f32 crumb_loss) {
     if (invincible_timer > 0.0f) return false;  // Ultimate Christmas Treat Jar Sugar-Shield!
+    // Cyan Frost Shield absorbs nibbles completely BEFORE touching Gingerbread Man's Crumb Energy!
+    if (shield_meter > 0.0f) {
+        f32 absorbed = min_val(shield_meter, crumb_loss);
+        shield_meter = max_val(0.0f, shield_meter - absorbed);
+        crumb_loss  -= absorbed;
+        if (crumb_loss <= 0.01f) return false;
+    }
     crumb_meter = max_val(0.0f, crumb_meter - crumb_loss);
 
     bool double_nibble = (attacker_id == last_nibble_source) && ((sim_time - last_nibble_time) <= 2.0f);
@@ -2107,7 +2170,7 @@ void GameWorld::build_dynamic_mesh(
         if (disco_drop_t > 0.05f) {
             draw_pos.y += std::fabs(std::sin(sim_time * 6.49f + static_cast<f32>(i) * 0.8f)) * 0.48f * disco_drop_t;
         }
-        sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally, t.ai_state, t.hit_flash, t.boss_phase);
+        sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally, t.ai_state, t.hit_flash, t.boss_phase, t.armor_tier);
     }
 
     // 1A-2. Live Dodgeable 3D Enemy Projectiles & Cheering Ally Sparkles!
@@ -2202,11 +2265,11 @@ void GameWorld::build_dynamic_mesh(
         const auto& pk = pickups[i];
         if (!pk.active) continue;
         f32 dist = 0.0f;
-        if (!in_view(pk.base_pos, 1.4f, 115.0f, dist)) continue;
+        if (!in_view(pk.cur_pos, 1.4f, 115.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 28.0f);
         f32 bob  = std::sin(sim_time * 3.0f + static_cast<f32>(i) * 0.9f) * 0.22f;
         f32 spin = sim_time * 2.1f + static_cast<f32>(i) * 0.7f;
-        sculpt_pickup(verts, indices, pk.kind, pk.base_pos + Vec3{0.0f, bob, 0.0f}, spin);
+        sculpt_pickup(verts, indices, pk.kind, pk.cur_pos + Vec3{0.0f, bob, 0.0f}, spin);
     }
 
     // 1C. Interactive World Situations (8-Bit Retro Gift, Rainbow Hallucination Plant, Elf DJ Booth & Lowering 3D Disco Ball!)

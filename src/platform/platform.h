@@ -28,20 +28,33 @@ struct PlatformInputState {
     f32 raw_mouse_dy = 0.0f;
 
     // Edge-triggered actions.
-    i32  req_weapon      = -1;     // Keys '1'..'5' -> 0..4 Friendship Arsenal
-    bool req_zoom_cycle  = false;  // Key 'Z' (or wheel while RMB held) -> cycle 1x -> 2.5x -> 5x Sniper Zoom!
-    bool req_toggle_mode = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
-    bool req_mode_fps    = false;  // Key 'F1'
-    bool req_mode_6dof   = false;  // Key 'F2'
-    i32  req_level_step  = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
-    u32  req_fx_toggle   = 0;      // Keys F5=1 (8-Bit), F6=2 (CRT TV), F7=3 (Hallucination), F8=4 (Disco Ball)!
-    bool req_toggle_map        = false;  // Key 'M' -> toggle Doom-style Automap!
-    bool req_toggle_camera     = false;  // Key 'V' -> toggle 1st-Person <-> 3rd-Person camera (FPS & 6DoF)!
+    i32  req_weapon       = -1;     // Keys '1'..'5' -> 0..4 Friendship Arsenal
+    i32  req_weapon_delta = 0;      // Mouse Scroll Wheel / Gamepad Y / D-Pad L-R -> cycle unlocked weapons!
+    bool req_zoom_cycle   = false;  // Key 'Z' / Gamepad R3 -> cycle 1x -> 2.5x -> 5x Sniper Zoom!
+    bool req_toggle_mode  = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
+    bool req_mode_fps     = false;  // Key 'F1'
+    bool req_mode_6dof    = false;  // Key 'F2'
+    i32  req_level_step   = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
+    u32  req_fx_toggle    = 0;      // Keys F4=8 (Cycle), F5=1 (8-Bit), F6=2 (CRT TV), F7=3 (Hallucination), F8=4 (Disco)!
+    bool req_toggle_map        = false;  // Key 'M' / Gamepad Back -> toggle Doom-style Automap!
+    bool req_toggle_camera     = false;  // Key 'V' / Gamepad X -> toggle 1st-Person <-> 3rd-Person camera (FPS & 6DoF)!
     bool req_toggle_fullscreen = false;  // Key 'F11' or Alt+Enter -> toggle Fullscreen / Windowed!
     bool req_ending_video      = false;  // Key 'F9' -> Play Old-School Limited-Motion Cartoon Ending!
+    bool req_secret_credits    = false;  // Hidden Key 'F12' (or LB+RB+Back) -> Secret CDInteractive Credits Hall of Fame!
     bool req_new_seed          = false;  // Key 'N'
     bool req_quit        = false;
     bool mouse_locked    = false;
+
+    // Universal Plug-and-Play Gamepad State (Windows: Dual XInput + DirectInput/HID PS5/PS4/Switch; macOS: GameController)!
+    bool pad_connected = false;
+    char pad_label[24] = {};
+    f32  pad_lx = 0.0f, pad_ly = 0.0f;  // Left stick:  +X right, +Y forward/up
+    f32  pad_rx = 0.0f, pad_ry = 0.0f;  // Right stick: +X turn right, +Y pitch up
+    f32  pad_lt = 0.0f, pad_rt = 0.0f;  // Triggers [0..1]: LT=Sniper Scope, RT=Fire
+    bool pad_a  = false, pad_b  = false, pad_x  = false, pad_y  = false;
+    bool pad_lb = false, pad_rb = false, pad_l3 = false, pad_r3 = false;
+    bool pad_start   = false, pad_back    = false;
+    bool pad_a_edge  = false, pad_lb_edge = false, pad_rb_edge = false;
 
     // Menu navigation, custom key-rebinding & custom-resolution typing events!
     MenuEvents menu_ev{};

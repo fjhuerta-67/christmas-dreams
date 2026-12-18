@@ -103,6 +103,7 @@ if(APPLE)
         "-framework Cocoa"
         "-framework Metal"
         "-framework QuartzCore"
+        "-framework GameController"
     )
     target_link_options(ChristmasDreams PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip -Wl,-x>)
 endif()

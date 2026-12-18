@@ -306,6 +306,82 @@ constexpr u8 kDoorNorth = 1u << 1;  // -Z
 constexpr u8 kDoorWest  = 1u << 2;  // -X
 constexpr u8 kDoorEast  = 1u << 3;  // +X
 
+// Silky 16-step Exterior Staircase with Solid Candy-Cane Side Handrail + Top-Landing Safety Backstop Guardrail!
+// Guarantees ZERO jumping needed to climb AND catches sprinting players safely at the top landing onto the rooftop!
+void add_guarded_exterior_stairs(
+    LevelData& out,
+    f32 cx, f32 cz, f32 hw, f32 hd,
+    f32 base_y, f32 roof_y0, f32 roof_y1,
+    int stair_side,  // 1=East(+X), 2=West(-X), 3=South(+Z), 4=North(-Z)
+    const Vec3& step_c, MaterialId step_m) {
+    const Vec3 rail_c{0.96f, 0.96f, 0.98f};
+    const f32 sw   = 1.05f;   // Stair half-width (2.10m roomy!)
+    const f32 rt   = 0.24f;   // Candy-cane guardrail thickness
+    const f32 rh   = 1.25f;   // Top backstop guardrail height (catches even sprinting/jumping players!)
+    const int kSteps = 16;
+
+    if (stair_side == 1) {
+        // East (+X) side: climbs from South-East (cz - hd) -> North/South? Climbs cz - hd -> cz + hd!
+        f32 sx = cx + hw + sw + 0.12f;
+        f32 z_lo = cz - hd + 0.15f, z_hi = cz + hd - 1.35f;
+        add_stairs(out, sx, z_lo, z_hi, sw, base_y, roof_y1, kSteps, step_c, step_m);
+        // Generous flush top landing pad at +Z corner connecting right onto rooftop!
+        add_solid_box(out, {cx + hw + 0.05f, roof_y0, z_hi - 0.1f}, {sx + sw, roof_y1, cz + hd + 0.75f}, step_c, step_m, 0.0f, false);
+        // Stepped solid outer (+X) Candy-Cane handrail along stair slope!
+        for (int s = 0; s < 4; ++s) {
+            f32 f0 = static_cast<f32>(s) * 0.25f, f1 = f0 + 0.25f;
+            f32 za = lerp_val(z_lo, z_hi, f0), zb = lerp_val(z_lo, z_hi, f1);
+            f32 hy = lerp_val(base_y, roof_y1, f1);
+            add_solid_box(out, {sx + sw - rt, base_y, za}, {sx + sw + 0.04f, hy + 1.05f, zb}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        }
+        // Solid Top-End Backstop Guardrail (+Z far end) + Outer Top Landing Rail (+X) -> funnels smoothly onto roof!
+        add_solid_box(out, {cx + hw - 0.15f, roof_y1, cz + hd + 0.75f - rt}, {sx + sw + 0.04f, roof_y1 + rh, cz + hd + 0.75f + 0.04f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {sx + sw - rt, roof_y1, z_hi - 0.1f}, {sx + sw + 0.04f, roof_y1 + rh, cz + hd + 0.75f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+    } else if (stair_side == 2) {
+        // West (-X) side: climbs from cz + hd -> cz - hd!
+        f32 sx = cx - hw - sw - 0.12f;
+        f32 z_lo = cz + hd - 0.15f, z_hi = cz - hd + 1.35f;
+        add_stairs(out, sx, z_lo, z_hi, sw, base_y, roof_y1, kSteps, step_c, step_m);
+        add_solid_box(out, {sx - sw, roof_y0, cz - hd - 0.75f}, {cx - hw - 0.05f, roof_y1, z_hi + 0.1f}, step_c, step_m, 0.0f, false);
+        for (int s = 0; s < 4; ++s) {
+            f32 f0 = static_cast<f32>(s) * 0.25f, f1 = f0 + 0.25f;
+            f32 za = lerp_val(z_lo, z_hi, f0), zb = lerp_val(z_lo, z_hi, f1);
+            f32 hy = lerp_val(base_y, roof_y1, f1);
+            add_solid_box(out, {sx - sw - 0.04f, base_y, min_val(za, zb)}, {sx - sw + rt, hy + 1.05f, max_val(za, zb)}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        }
+        add_solid_box(out, {sx - sw - 0.04f, roof_y1, cz - hd - 0.75f - 0.04f}, {cx - hw + 0.15f, roof_y1 + rh, cz - hd - 0.75f + rt}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {sx - sw - 0.04f, roof_y1, cz - hd - 0.75f}, {sx - sw + rt, roof_y1 + rh, z_hi + 0.1f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+    } else if (stair_side == 3) {
+        // South (+Z) side: climbs from cx - hw -> cx + hw!
+        f32 sz = cz + hd + sw + 0.12f;
+        f32 x_lo = cx - hw + 0.15f, x_hi = cx + hw - 1.35f;
+        add_stairs_x(out, sz, x_lo, x_hi, sw, base_y, roof_y1, kSteps, step_c, step_m);
+        add_solid_box(out, {x_hi - 0.1f, roof_y0, cz + hd + 0.05f}, {cx + hw + 0.75f, roof_y1, sz + sw}, step_c, step_m, 0.0f, false);
+        for (int s = 0; s < 4; ++s) {
+            f32 f0 = static_cast<f32>(s) * 0.25f, f1 = f0 + 0.25f;
+            f32 xa = lerp_val(x_lo, x_hi, f0), xb = lerp_val(x_lo, x_hi, f1);
+            f32 hy = lerp_val(base_y, roof_y1, f1);
+            add_solid_box(out, {xa, base_y, sz + sw - rt}, {xb, hy + 1.05f, sz + sw + 0.04f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        }
+        add_solid_box(out, {cx + hw + 0.75f - rt, roof_y1, cz + hd - 0.15f}, {cx + hw + 0.75f + 0.04f, roof_y1 + rh, sz + sw + 0.04f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {x_hi - 0.1f, roof_y1, sz + sw - rt}, {cx + hw + 0.75f, roof_y1 + rh, sz + sw + 0.04f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+    } else if (stair_side == 4) {
+        // North (-Z) side: climbs from cx + hw -> cx - hw!
+        f32 sz = cz - hd - sw - 0.12f;
+        f32 x_lo = cx + hw - 0.15f, x_hi = cx - hw + 1.35f;
+        add_stairs_x(out, sz, x_lo, x_hi, sw, base_y, roof_y1, kSteps, step_c, step_m);
+        add_solid_box(out, {cx - hw - 0.75f, roof_y0, sz - sw}, {x_hi + 0.1f, roof_y1, cz - hd - 0.05f}, step_c, step_m, 0.0f, false);
+        for (int s = 0; s < 4; ++s) {
+            f32 f0 = static_cast<f32>(s) * 0.25f, f1 = f0 + 0.25f;
+            f32 xa = lerp_val(x_lo, x_hi, f0), xb = lerp_val(x_lo, x_hi, f1);
+            f32 hy = lerp_val(base_y, roof_y1, f1);
+            add_solid_box(out, {min_val(xa, xb), base_y, sz - sw - 0.04f}, {max_val(xa, xb), hy + 1.05f, sz - sw + rt}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        }
+        add_solid_box(out, {cx - hw - 0.75f - 0.04f, roof_y1, sz - sw - 0.04f}, {cx - hw - 0.75f + rt, roof_y1 + rh, cz - hd + 0.15f}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {cx - hw - 0.75f, roof_y1, sz - sw - 0.04f}, {x_hi + 0.1f, roof_y1 + rh, sz - sw + rt}, rail_c, MAT_CANDY_CANE, 0.0f, false);
+    }
+}
+
 void add_enterable_sniper_house(
     LevelData& out,
     f32 cx, f32 cz, f32 base_y,
@@ -376,19 +452,9 @@ void add_enterable_sniper_house(
     add_solid_box(out, {cx - hw + 0.55f, roof_y1, cz - hd + 0.55f}, {cx - hw + 1.85f, roof_y1 + 2.25f, cz - hd + 1.85f}, wall_c, wall_m, 0.0f, false);
     mesh_add_box(out.vertices, out.indices, {cx - hw + 0.45f, roof_y1 + 2.25f, cz - hd + 0.45f}, {cx - hw + 1.95f, roof_y1 + 2.52f, cz - hd + 1.95f}, trim_c, trim_m);
 
-    // Climbable Exterior Frosted Staircase leading right onto the Sniper Rooftop!
-    if (stair_side == 1) {
-        add_stairs(out, cx + hw + 1.15f, cz - hd + 0.2f, cz + hd - 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
-        add_solid_box(out, {cx + hw + 0.1f, roof_y0, cz + hd - 1.6f}, {cx + hw + 2.1f, roof_y1, cz + hd + 0.4f}, trim_c, trim_m, 0.0f, false);
-    } else if (stair_side == 2) {
-        add_stairs(out, cx - hw - 1.15f, cz + hd - 0.2f, cz - hd + 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
-        add_solid_box(out, {cx - hw - 2.1f, roof_y0, cz - hd - 0.4f}, {cx - hw - 0.1f, roof_y1, cz - hd + 1.6f}, trim_c, trim_m, 0.0f, false);
-    } else if (stair_side == 3) {
-        add_stairs_x(out, cz + hd + 1.15f, cx - hw + 0.2f, cx + hw - 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
-        add_solid_box(out, {cx + hw - 1.6f, roof_y0, cz + hd + 0.1f}, {cx + hw + 0.4f, roof_y1, cz + hd + 2.1f}, trim_c, trim_m, 0.0f, false);
-    } else if (stair_side == 4) {
-        add_stairs_x(out, cz - hd - 1.15f, cx + hw - 0.2f, cx - hw + 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
-        add_solid_box(out, {cx - hw - 0.4f, roof_y0, cz - hd - 2.1f}, {cx - hw + 1.6f, roof_y1, cz - hd - 0.1f}, trim_c, trim_m, 0.0f, false);
+    // Climbable Silky 16-Step Exterior Frosted Staircase + Candy-Cane Handrails & Top Backstop Guardrail!
+    if (stair_side >= 1 && stair_side <= 4) {
+        add_guarded_exterior_stairs(out, cx, cz, hw, hd, base_y, roof_y0, roof_y1, stair_side, trim_c, trim_m);
     }
 }
 
@@ -431,8 +497,9 @@ void add_enterable_igloo_den(
         if (stair_side != 4 && !(bridge_mask & kDoorNorth)) add_solid_box(out, {cx - half_sz * 0.72f, ry1, cz - half_sz - 0.1f},  {cx + half_sz * 0.72f, ry1 + 1.15f, cz - half_sz + 0.45f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
         if (stair_side != 2 && !(bridge_mask & kDoorWest))  add_solid_box(out, {cx - half_sz - 0.1f, ry1, cz - half_sz * 0.72f},  {cx - half_sz + 0.45f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
         if (stair_side != 1 && !(bridge_mask & kDoorEast))  add_solid_box(out, {cx + half_sz - 0.45f, ry1, cz - half_sz * 0.72f}, {cx + half_sz + 0.1f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
-        if (stair_side == 1) add_stairs(out, cx + half_sz + 1.1f, cz - half_sz + 0.2f, cz + half_sz - 0.2f, 0.95f, base_y, ry1, 11, snow_c, MAT_POWDER_SNOW);
-        if (stair_side == 2) add_stairs(out, cx - half_sz - 1.1f, cz + half_sz - 0.2f, cz - half_sz + 0.2f, 0.95f, base_y, ry1, 11, snow_c, MAT_POWDER_SNOW);
+        if (stair_side >= 1 && stair_side <= 4) {
+            add_guarded_exterior_stairs(out, cx, cz, half_sz, half_sz, base_y, ry0, ry1, stair_side, snow_c, MAT_POWDER_SNOW);
+        }
     }
 }
 
@@ -455,9 +522,9 @@ void add_double_decker_tunnel(
         add_solid_box(out, {xa, base_y, cz - half_w - th}, {xb, ry0, cz - half_w}, wall_c, wall_m, 0.0f, false);
         add_solid_box(out, {xa, base_y, cz + half_w},      {xb, ry0, cz + half_w + th}, wall_c, wall_m, 0.0f, false);
         add_solid_box(out, {xa, ry0, cz - half_w - th},    {xb, ry1, cz + half_w + th}, trim_c, trim_m, 0.0f, true);
-        // Low knee-curb rails along top sniper bridge + glowing cyan/gold fairy bulbs inside tunnel!
-        mesh_add_box(out.vertices, out.indices, {xa, ry1, cz - half_w - th}, {xb, ry1 + 0.55f, cz - half_w}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
-        mesh_add_box(out.vertices, out.indices, {xa, ry1, cz + half_w},      {xb, ry1 + 0.55f, cz + half_w + th}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        // Solid Candy-Cane safety guardrails along top sniper bridge (prevents slipping off!) + glowing cyan fairy bulb!
+        add_solid_box(out, {xa, ry1, cz - half_w - th}, {xb, ry1 + 0.95f, cz - half_w}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {xa, ry1, cz + half_w},      {xb, ry1 + 0.95f, cz + half_w + th}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
         mesh_add_sphere(out.vertices, out.indices, {(xa + xb) * 0.5f, ry0 - 0.35f, cz}, {0.28f, 0.28f, 0.28f}, 6, 4, {0.24f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.0f);
     } else {
         f32 za = min_val(z0, z1), zb = max_val(z0, z1), cx = (x0 + x1) * 0.5f;
@@ -465,8 +532,8 @@ void add_double_decker_tunnel(
         add_solid_box(out, {cx - half_w - th, base_y, za}, {cx - half_w, ry0, zb}, wall_c, wall_m, 0.0f, false);
         add_solid_box(out, {cx + half_w, base_y, za},      {cx + half_w + th, ry0, zb}, wall_c, wall_m, 0.0f, false);
         add_solid_box(out, {cx - half_w - th, ry0, za},    {cx + half_w + th, ry1, zb}, trim_c, trim_m, 0.0f, true);
-        mesh_add_box(out.vertices, out.indices, {cx - half_w - th, ry1, za}, {cx - half_w, ry1 + 0.55f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
-        mesh_add_box(out.vertices, out.indices, {cx + half_w, ry1, za},      {cx + half_w + th, ry1 + 0.55f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        add_solid_box(out, {cx - half_w - th, ry1, za}, {cx - half_w, ry1 + 0.95f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {cx + half_w, ry1, za},      {cx + half_w + th, ry1 + 0.95f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
         mesh_add_sphere(out.vertices, out.indices, {cx, ry0 - 0.35f, (za + zb) * 0.5f}, {0.28f, 0.28f, 0.28f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 7.0f);
     }
 }
@@ -615,13 +682,21 @@ void add_exit_candy_gate(LevelData& out, const Vec3& base, const Vec3& glow_col)
     add_light(out, base + Vec3{0.0f, 4.5f, 0.0f}, 36.0f, glow_col, 34.0f);
 }
 
-void add_target(LevelData& out, CastKind kind, const Vec3& pos, const Vec3& axis, f32 amp, f32 speed) {
+u8 armor_tier_for_level(u32 lvl, int idx) {
+    if (lvl <= 2u) return 0u;
+    if (lvl <= 5u) return ((idx % 2) == 0) ? 1u : 0u;  // L3-L5: Tin/Candy Plate elites!
+    if (lvl <= 8u) return ((idx % 4) == 0) ? 1u : (((idx % 2) == 1) ? 2u : 0u);  // L6-L8: Glacial Ice Mail!
+    return ((idx % 2) == 0) ? 3u : (((idx % 3) == 1) ? 2u : 1u);  // L9-L10: Royal Golden Santa-Guard Plate!
+}
+
+void add_target(LevelData& out, CastKind kind, const Vec3& pos, const Vec3& axis, f32 amp, f32 speed, u8 armor_tier = 0u) {
     TargetSpawn t{};
     t.kind         = kind;
     t.pos          = pos;
     t.patrol_axis  = normalize_or(axis, {1.0f, 0.0f, 0.0f});
     t.patrol_amp   = amp;
     t.patrol_speed = speed;
+    t.armor_tier   = (kind == CastKind::Pterodactyl || kind == CastKind::SantaBoss) ? 0u : min_val(armor_tier, static_cast<u8>(3u));
     switch (kind) {
         case CastKind::CandyCane:   t.radius = 0.85f; t.max_joy =  55.0f; break;
         case CastKind::GigglyElf:   t.radius = 0.85f; t.max_joy =  60.0f; break;
@@ -632,6 +707,8 @@ void add_target(LevelData& out, CastKind kind, const Vec3& pos, const Vec3& axis
         case CastKind::Pterodactyl: t.radius = 2.60f; t.max_joy = 420.0f; break;
         case CastKind::SantaBoss:   t.radius = 1.85f; t.max_joy = 750.0f; break;
     }
+    static constexpr f32 kArmorJoyMul[4] = {1.00f, 1.35f, 1.75f, 2.20f};
+    t.max_joy *= kArmorJoyMul[t.armor_tier];
     out.targets.push_back(t);
 }
 
@@ -851,8 +928,20 @@ void add_wolfenstein_room_grid(
         // Waist-high (1.16m) sniper window parapets framing the 2nd-story deck!
         add_solid_box(out, {x0, ry1, z0}, {x1, ry1 + 1.16f, z0 + 0.55f}, trim_c, trim_m, 0.0f, false);
         add_solid_box(out, {x0, ry1, z1 - 0.55f}, {x1, ry1 + 1.16f, z1}, trim_c, trim_m, 0.0f, false);
-        // Climbable exterior stairs on the East flank rising cleanly to the 2nd story!
-        add_stairs(out, x1 + 1.85f, z1 - 2.0f, z0 + 4.0f, 1.55f, y0, ry1, 11, trim_c, trim_m);
+        // Silky 16-step exterior stairs on the East flank + Candy-Cane Outer Handrail & Top-End Backstop Guardrail!
+        const Vec3 rc{0.96f, 0.96f, 0.98f};
+        f32 sx = x1 + 1.65f;
+        f32 z_lo = z1 - 1.6f, z_hi = z0 + 4.2f;
+        add_stairs(out, sx, z_lo, z_hi, 1.55f, y0, ry1, 16, trim_c, trim_m);
+        add_solid_box(out, {x1 + 0.05f, ry0, z0}, {sx + 1.55f, ry1, z_hi + 0.1f}, trim_c, trim_m, 0.0f, false);
+        for (int s = 0; s < 4; ++s) {
+            f32 f0 = static_cast<f32>(s) * 0.25f, f1 = f0 + 0.25f;
+            f32 za = lerp_val(z_lo, z_hi, f0), zb = lerp_val(z_lo, z_hi, f1);
+            f32 hy = lerp_val(y0, ry1, f1);
+            add_solid_box(out, {sx + 1.30f, y0, min_val(za, zb)}, {sx + 1.58f, hy + 1.05f, max_val(za, zb)}, rc, MAT_CANDY_CANE, 0.0f, false);
+        }
+        add_solid_box(out, {x1 - 0.15f, ry1, z0 - 0.04f}, {sx + 1.58f, ry1 + 1.25f, z0 + 0.24f}, rc, MAT_CANDY_CANE, 0.0f, false);
+        add_solid_box(out, {sx + 1.30f, ry1, z0}, {sx + 1.58f, ry1 + 1.25f, z_hi + 0.1f}, rc, MAT_CANDY_CANE, 0.0f, false);
     }
 }
 
@@ -1200,21 +1289,38 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         f32 ny = (i == 3) ? 5.85f : 1.05f;
         add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {nx, ny, nz}, {1, 0, 0}, 1.4f, 1.4f);
     }
+    // M4.1 Dedicated Upper-Level & Sniper Rooftop Watch Guards across ALL District 1 Houses & Igloo Watchtowers!
+    static constexpr f32 kL1RoofSnipers[6][3] = {
+        {-21.5f, 5.85f,  15.0f}, { 21.5f, 5.85f,  15.0f},
+        {-21.5f, 5.85f,  -1.5f}, { 21.5f, 5.85f,  -1.5f},
+        {-21.5f, 5.85f, -18.0f}, { 21.5f, 5.85f, -18.0f},
+    };
+    for (int i = 0; i < 6; ++i) {
+        CastKind ck = (i % 2 == 0) ? CastKind::GigglyElf : CastKind::CandyCane;
+        add_target(out, ck, {kL1RoofSnipers[i][0], kL1RoofSnipers[i][1], kL1RoofSnipers[i][2]}, {0, 0, 1}, 1.2f, 1.3f);
+    }
 
-    // Strict Level-Gated L1 Pickups: Flute [1] start -> unlock CandyThrower [2] inside House #2 (21.5, 15.0)!
+    // Strict Level-Gated L1 Pickups + Rich Upper-Level Sniper Rooftop Bonus Power-Ups!
     // ZERO weapons 3-5 spawn on L1!
-    out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 3.25f,    4.8f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  21.5f, 1.10f,   15.0f}});  // House #2: Unlocks CandyThrower [2]!
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, { -21.5f, 1.10f,   15.0f}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.10f,  -72.0f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  12.0f, 1.10f, -152.0f}});
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      {-100.0f, 1.10f, -152.0f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  87.5f, 1.10f, -142.0f}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 5.85f, -232.0f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.10f, -304.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.5f, 1.15f,  -18.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { 137.5f, 1.15f, -182.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { -34.0f, 1.15f, -246.0f}});
+    out.pickups.push_back({PickupKind::UltimateTreatJar,    {   0.0f, 3.25f,    4.8f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  {  21.5f, 1.10f,   15.0f}});  // House #2: Unlocks CandyThrower [2]!
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  { -21.5f, 1.10f,   15.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,         {   0.0f, 1.10f,  -72.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  {  12.0f, 1.10f, -152.0f}});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,       {-100.0f, 1.10f, -152.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  {  87.5f, 1.10f, -142.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,         {   0.0f, 5.85f, -232.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  {   0.0f, 1.10f, -304.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       { -21.5f, 1.15f,  -18.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       { 137.5f, 1.15f, -182.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       { -34.0f, 1.15f, -246.0f}});
+    // Rewarding Upper-Level & Rooftop Bonus Power-Ups (well worth climbing every guarded staircase!)
+    out.pickups.push_back({PickupKind::FrostShieldBell,     { -21.5f, 5.85f,   15.0f}});  // SW Sniper Roof: +60 Frost Shield!
+    out.pickups.push_back({PickupKind::RapidFireCandyClock, {  21.5f, 5.85f,   15.0f}});  // SE Sniper Roof: 12s Rapid-Fire!
+    out.pickups.push_back({PickupKind::SpringBootsBox,      { -21.5f, 5.85f,  -18.0f}});  // NW Sniper Roof: 15s Super-Jump!
+    out.pickups.push_back({PickupKind::MagnetStarCharm,     {  21.5f, 5.85f,  -18.0f}});  // NE Sniper Roof: 15s Magnet + 2x Score!
+    out.pickups.push_back({PickupKind::FrostShieldBell,     { -12.0f, 5.85f, -152.0f}});  // 2nd-Story Keep Balcony!
+    out.pickups.push_back({PickupKind::RapidFireCandyClock, { 112.5f, 5.85f, -142.0f}});  // East Village Maze Rooftop!
 
     add_secret(out, {   0.0f, 2.25f,   -4.8f}, 3.6f, PickupKind::GoldenStarCookie, "BEHIND PAVILION TREE (1-UP!)");
     add_secret(out, {-146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::UltimateTreatJar, "FAR-WEST IGLOO GROTTO!");
@@ -1309,10 +1415,10 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         {-89.2f,-19,-88,19}, {-62,-19,-60.8f,-4}, {-62,4,-60.8f,19}, {-88,18,-62,19.2f}, {-88,-19.2f,-79,-18}, {-71,-19.2f,-62,-18},
     };
     for (const auto& pw : kPitWalls) add_solid_box(out, {pw[0], -3.6f, pw[1]}, {pw[2], 0.0f, pw[3]}, wall_c, wall_m, 0.0f, false);
-    add_stairs_x(out, 0.0f, -70.0f, -62.0f, 3.8f, -3.6f, 0.0f, 9, trim_c, trim_m);
-    add_stairs  (out, -75.0f, -10.0f, -18.0f, 3.8f, -3.6f, 0.0f, 9, trim_c, trim_m);
+    add_stairs_x(out, 0.0f, -70.0f, -62.0f, 3.8f, -3.6f, 0.0f, 14, trim_c, trim_m);
+    add_stairs  (out, -75.0f, -10.0f, -18.0f, 3.8f, -3.6f, 0.0f, 14, trim_c, trim_m);
     add_solid_box(out, {-88.0f, 4.0f, -3.0f}, {-62.0f, 4.5f, 3.0f}, trim_c, trim_m, 0.0f, false);
-    add_stairs_x(out, 0.0f, -97.0f, -88.0f, 2.8f, 0.0f, 4.5f, 10, trim_c, trim_m);
+    add_stairs_x(out, 0.0f, -97.0f, -88.0f, 2.8f, 0.0f, 4.5f, 16, trim_c, trim_m);
 
     // All Enterable Sniper Houses, Hollow Igloos & Double-Decker Tunnels across ALL 6 Mega-Zones!
     static constexpr HouseRec kTmHouses[] = {
@@ -1379,7 +1485,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     // Elevated 2nd-Story Doom Balconies & Climbable Ramps inside the Central Hall!
     add_solid_box(out, {-44.0f, 3.6f, -30.0f}, {-32.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_solid_box(out, { 32.0f, 3.6f, -30.0f}, { 44.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
-    add_stairs(out,  38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 10, trim_c, trim_m);
+    add_stairs(out,  38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
     // Overhead skybridge linking East Balcony to West Balcony!
     add_solid_box(out, {-32.0f, 4.0f, -24.0f}, {32.0f, 4.5f, -18.0f}, trim_c, trim_m, 0.0f, true);
     if (three_keys) {
@@ -1389,7 +1495,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_locked_door(out, KeyColor::GlacierBlue, {-1.0f, 4.5f, -24.0f}, {1.0f, 10.2f, -18.0f}, 6.0f);
         add_key_spawn(out, KeyColor::GoldenStar, {-38.0f, 5.8f, -21.0f});
     } else {
-        add_stairs(out, -38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 10, trim_c, trim_m);
+        add_stairs(out, -38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
     }
 
     // DISTINCT PER-LEVEL MULTI-STORY ARCHITECTURAL LAYOUTS (L2, L4, L6, L7, L9, L10 — NOT EVERY LEVEL THE SAME!)
@@ -1409,7 +1515,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_wall_with_offset_door(out, -24.0f, -12.0f, 24.0f, -12.0f, 0.0f, 4.6f, 0.75f, true,  true, -4.0f, 2.8f, 3.4f, wall_c, wall_m, trim_c, trim_m);
         // 3rd-Story (+9.2m) Crystal Roost Sniper Overlook climbed from East 2nd-Story Balcony!
         add_solid_box(out, {22.0f, 8.8f, -16.0f}, {44.0f, 9.3f, 16.0f}, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
-        add_stairs(out, 38.0f, 26.0f, 16.0f, 2.8f, 4.4f, 9.3f, 10, trim_c, trim_m);
+        add_stairs(out, 38.0f, 26.0f, 16.0f, 2.8f, 4.4f, 9.3f, 16, trim_c, trim_m);
         // Central Crystal Roost Pedestal where Giant Pterodactyl circles!
         add_solid_box(out, {-7.0f, 0.0f, -7.0f}, {7.0f, 2.4f, 7.0f}, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
         add_stairs(out, 0.0f, 12.0f, 7.0f, 2.8f, 0.0f, 2.4f, 6, {0.92f, 0.98f, 1.0f}, MAT_POWDER_SNOW);
@@ -1449,7 +1555,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_wolfenstein_room_grid(out, -27.0f, -14.0f, 27.0f, 36.0f, 0.0f, 3, 3, 4.35f, true, true, rng, wall_c, wall_m, trim_c, trim_m);
         // Floor 3 (+9.4m) Vertical Present Penthouse Deck climbed via stairs from Floor 2 (+4.8m)!
         add_solid_box(out, {-22.0f, 8.9f, -10.0f}, {22.0f, 9.4f, 32.0f}, {0.14f, 0.44f, 0.92f}, MAT_TOY_ENAMEL, 0.15f, true);
-        add_stairs_x(out, 28.0f, -26.0f, -16.0f, 2.4f, 4.8f, 9.4f, 10, trim_c, trim_m);
+        add_stairs_x(out, 28.0f, -26.0f, -16.0f, 2.4f, 4.8f, 9.4f, 16, trim_c, trim_m);
         // Penthouse 2x2 Neon Glass Office Rooms at y = +9.4m!
         add_wall_with_offset_door(out, 0.0f, -9.0f, 0.0f, 31.0f, 9.4f, 13.4f, 0.65f, false, true,  4.0f, 2.4f, 3.2f, wall_c, wall_m, trim_c, trim_m);
         add_wall_with_offset_door(out, -21.0f, 11.0f, 21.0f, 11.0f, 9.4f, 13.4f, 0.65f, true,  true, -4.0f, 2.4f, 3.2f, wall_c, wall_m, trim_c, trim_m);
@@ -1601,7 +1707,20 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
             pz = -68.0f - static_cast<f32>(k / 2) * 28.0f;
             if ((k == 2 || k == 3) && (lvl == 4u || lvl == 6u || lvl == 9u)) py = 5.85f;
         }
-        add_target(out, pick_cast(i, heavy_ok), {px, py, pz}, {1.0f, 0.0f, 0.0f}, 1.4f, 1.35f);
+        add_target(out, pick_cast(i, heavy_ok), {px, py, pz}, {1.0f, 0.0f, 0.0f}, 1.4f, 1.35f, armor_tier_for_level(lvl, i));
+    }
+    // M4.1 Dedicated Upper-Level & Balcony Sniper Watch Guards (Armored elites on higher levels — makes every upper deck exciting!)
+    static constexpr f32 kUpperSnipers[8][3] = {
+        {-21.0f, 5.85f,  66.0f}, { 21.0f, 5.85f,  66.0f},  // South Guardhouse Sniper Rooftops!
+        {-38.0f, 5.55f, -14.0f}, { 38.0f, 5.55f, -14.0f},  // Central Hall West & East 2nd-Story Balconies!
+        { 38.0f, 5.55f,  14.0f}, {-75.0f, 5.65f,   0.0f},  // East Balcony South + West Overhead Catwalk!
+        {-34.0f, 5.85f, -84.0f}, { 34.0f, 5.85f, -84.0f},  // Twin North Citadel Rooftops!
+    };
+    for (int u = 0; u < 8; ++u) {
+        CastKind uck = (lvl <= 2u) ? ((u % 2 == 0) ? CastKind::GigglyElf : CastKind::Penguin)
+                                   : ((u % 3 == 0) ? CastKind::GigglyElf : (u % 3 == 1 ? CastKind::Penguin : CastKind::Reindeer));
+        u8 arm = (lvl <= 2u) ? 0u : min_val(static_cast<u8>(armor_tier_for_level(lvl, u * 2) + (lvl >= 6u ? 1u : 0u)), static_cast<u8>(3u));
+        add_target(out, uck, {kUpperSnipers[u][0], kUpperSnipers[u][1], kUpperSnipers[u][2]}, {0, 0, 1}, 1.3f, 1.35f, arm);
     }
     if (lvl == 2u) {
         // L2 ICONIC BOSS: Giant Pterodactyl soaring over the Central Crystal Roost!
@@ -1611,30 +1730,38 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_target(out, CastKind::SantaBoss, {0.0f, 1.35f, -12.0f}, {1.0f, 0.0f, 0.0f}, 8.0f, 1.0f);
     }
 
-    // Strict Level-Gated Scarce Weapons & Anti-Softlock Ammo Caches right beside heavy rooms!
-    //   L2: Unlocks Party Popper [3] inside Red-Key Armory (54, 1.1, 0); NO Grenade/BFG!
-    //   L4: Unlocks Confetti Grenade Launcher [4] in Control Room (18, 1.1, -18) + caches near Polar Bears; NO BFG!
-    //   L6: Generous Popper [3] & Grenade [4] stashes; NO BFG!
-    //   L7: Whipped Cream BFG [5] DEBUTS inside Gold-Key Glacier Vault (0, 1.1, -68)!
-    //   L9-L10: Full 1-5 scarce ammo tucked into rooms & balconies!
+    // Strict Level-Gated Scarce Weapons + Rewarding Upper-Level & Balcony Bonus Power-Ups!
     PickupKind tier_heavy = (lvl >= 7u) ? PickupKind::WhippedCreamTank
                           : (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
     PickupKind tier_mid   = (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, { -21.0f, 1.1f,   92.0f}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  54.0f, 1.1f,    0.0f}});  // L2 Red-Key Armory: Unlocks Party Popper [3]!
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   { -21.0f, 1.1f,   66.0f}});
-    out.pickups.push_back({tier_mid,                       {  18.0f, 1.1f,  -22.0f}});  // L4 Control Room: Unlocks Confetti Grenade [4]!
-    out.pickups.push_back({tier_mid,                       { -75.0f, -2.5f,   0.0f}});  // Basement ammo cache near cellar guards!
-    out.pickups.push_back({PickupKind::WarmMilkMug,        { -62.0f, 1.1f,    0.0f}});
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      {-118.0f, 1.1f,    0.0f}});
-    out.pickups.push_back({tier_mid,                       {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.1f,  -88.0f}});
-    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f,  -68.0f}});  // L7 Gold-Key Vault: Whipped Cream BFG [5] DEBUTS!
-    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f, -148.0f}});
-    out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 5.6f,  -21.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.0f, 1.15f,  66.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      {-104.0f, 1.15f,  26.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,      {  34.0f, 1.15f, -84.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  { -21.0f, 1.1f,   92.0f}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,    {  54.0f, 1.1f,    0.0f}});  // L2 Red-Key Armory: Unlocks Party Popper [3]!
+    out.pickups.push_back({PickupKind::PartyConfettiBox,    { -21.0f, 1.1f,   66.0f}});
+    out.pickups.push_back({tier_mid,                        {  18.0f, 1.1f,  -22.0f}});  // L4 Control Room: Unlocks Confetti Grenade [4]!
+    out.pickups.push_back({tier_mid,                        { -75.0f, -2.5f,   0.0f}});  // Basement ammo cache near cellar guards!
+    out.pickups.push_back({PickupKind::WarmMilkMug,         { -62.0f, 1.1f,    0.0f}});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,       {-118.0f, 1.1f,    0.0f}});
+    out.pickups.push_back({tier_mid,                        {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
+    out.pickups.push_back({PickupKind::WarmMilkMug,         {   0.0f, 1.1f,  -88.0f}});
+    out.pickups.push_back({tier_heavy,                      {   0.0f, 1.1f,  -68.0f}});  // L7 Gold-Key Vault: Whipped Cream BFG [5] DEBUTS!
+    out.pickups.push_back({tier_heavy,                      {   0.0f, 1.1f, -148.0f}});
+    out.pickups.push_back({PickupKind::UltimateTreatJar,    {   0.0f, 5.6f,  -21.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       { -21.0f, 1.15f,  66.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       {-104.0f, 1.15f,  26.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       {  34.0f, 1.15f, -84.0f}});
+    // Upper-Level Balconies, Rooftops, Catwalk & 3rd-Story Penthouse Bonus Power-Ups!
+    out.pickups.push_back({PickupKind::FrostShieldBell,     { -21.0f, 5.85f,  66.0f}});  // SW Guardhouse Roof: +60 Frost Shield!
+    out.pickups.push_back({PickupKind::SpringBootsBox,      {  21.0f, 5.85f,  66.0f}});  // SE Guardhouse Roof: 15s Super-Jump!
+    out.pickups.push_back({PickupKind::RapidFireCandyClock, {  38.0f, 5.55f, -14.0f}});  // East 2nd-Story Balcony: Rapid-Fire!
+    out.pickups.push_back({PickupKind::MagnetStarCharm,     { -38.0f, 5.55f, -14.0f}});  // West 2nd-Story Balcony: Magnet + 2x Score!
+    out.pickups.push_back({PickupKind::FrostShieldBell,     { -75.0f, 5.65f,   0.0f}});  // West Overhead Catwalk: +60 Shield!
+    out.pickups.push_back({tier_mid,                        { -34.0f, 5.85f, -84.0f}});  // NW Citadel Rooftop Ammo Stash!
+    out.pickups.push_back({PickupKind::RapidFireCandyClock, {  34.0f, 5.85f, -84.0f}});  // NE Citadel Rooftop Rapid-Fire!
+    if (lvl == 2u) {
+        out.pickups.push_back({PickupKind::MagnetStarCharm, {  38.0f, 10.45f,  -4.0f}}); // L2 3rd-Story Ice Overlook Treasure!
+    } else if (lvl == 9u) {
+        out.pickups.push_back({PickupKind::UltimateTreatJar,{   0.0f, 10.45f,   0.0f}}); // L9 3rd-Story Skyscraper Penthouse!
+    }
 
     add_secret(out, {-156.0f, 0.0f,  -36.0f}, 6.0f, PickupKind::GoldenStarCookie, "FAR-WEST GLACIER VAULT (1-UP!)");
     add_secret(out, {-156.0f, 0.0f,   36.0f}, 6.0f, PickupKind::SuperHotCocoa,    "SOUTHWEST HIGHLANDS GROTTO!");
@@ -2001,12 +2128,12 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
             if (c3.x == 3 && c3.y == 1 && c3.z >= 9) continue;  // Never in Spawn Airlock!
             if (c3.z == 5 || c3.z == 2 || (three_sky_keys && c3.x == 5 && c3.y == 2 && c3.z == 3)) continue;
             Vec3 bp = c_center(c3.x, c3.y, c3.z) + Vec3{rng.range_f32(-4.5f, 4.5f), rng.range_f32(-3.5f, 3.5f), rng.range_f32(-4.5f, 4.5f)};
-            add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, 3.0f, 1.8f);
+            add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, 3.0f, 1.8f, armor_tier_for_level(lvl, static_cast<int>(placed_birds)));
             ++placed_birds;
         }
     }
 
-    // 6. STRICT LEVEL-GATED 6DoF PICKUPS (L3 unlocks Confetti Grenade [4]; L5 scarce 1-4; L8 full 1-5!)
+    // 6. STRICT LEVEL-GATED 6DoF PICKUPS + UPPER-SHAFT BONUS POWER-UPS!
     PickupKind sky_heavy = (lvl >= 8u) ? PickupKind::WhippedCreamTank : PickupKind::ConfettiGrenadeCrate;
     auto pick_cell_pos = [&](const std::vector<Cell3>& list, std::size_t idx_hint) -> Vec3 {
         if (list.empty()) return c_center(3, 1, 9);
@@ -2015,11 +2142,14 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     };
     out.pickups.push_back({PickupKind::PeppermintCandyJar,   pick_cell_pos(band0_cells, 2)});
     out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, pick_cell_pos(band0_cells, 5)});  // L3: Unlocks Confetti Grenade [4]!
+    out.pickups.push_back({PickupKind::FrostShieldBell,      pick_cell_pos(band0_cells, 7)});  // +60 Frost Shield Armor!
     out.pickups.push_back({PickupKind::PartyConfettiBox,     pick_cell_pos(band0_cells, 8)});
     out.pickups.push_back({PickupKind::WarmMilkMug,          pick_cell_pos(band0_cells, 11)});
     out.pickups.push_back({PickupKind::SuperHotCocoa,        pick_cell_pos(band1_cells, 2)});
+    out.pickups.push_back({PickupKind::RapidFireCandyClock,  pick_cell_pos(band1_cells, 3)});  // 12s 2.1x Rapid-Fire!
     out.pickups.push_back({PickupKind::UltimateTreatJar,     pick_cell_pos(band1_cells, 5)});
     out.pickups.push_back({sky_heavy,                        pick_cell_pos(band1_cells, 8)});
+    out.pickups.push_back({PickupKind::MagnetStarCharm,      pick_cell_pos(band1_cells, 9)});  // 15s Magnet + 2x Score!
     out.pickups.push_back({PickupKind::WarmMilkMug,          pick_cell_pos(band1_cells, 11)});
     out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, c_center(3, 2, 1)});
 

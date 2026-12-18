@@ -128,6 +128,10 @@ enum class PickupKind : u8 {
     UltimateTreatJar     = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
     BubbleJetpack        = 7,  // Optional Findable Colorful Bubble-Blower Jetpack (or 100% Soap Refill)!
     ConfettiGrenadeCrate = 8,  // +6  Confetti Grenades (unlocks Slot 4 Confetti Grenade Launcher!)
+    FrostShieldBell      = 9,  // +60 Cyan Frost Overshield Armor (absorbs nibbles before Crumb Energy!)
+    RapidFireCandyClock  = 10, // 12s Elf Turbo Overclock (2.1x Weapon Fire Rate!)
+    SpringBootsBox       = 11, // 15s Bouncy Peppermint Super-Jump (leaps onto +4.8m rooftops!) + 20% Speed!
+    MagnetStarCharm      = 12, // 15s North Star Pickup Magnet (13m pull!) + 2x Arcade Score Bonus!
 };
 
 // Interactive Duke-Nukem x C64 Demoscene Reality-Bending World Situations (7 Playable Modes)!
@@ -189,8 +193,8 @@ void sculpt_pickup(
     const Vec3& pos,
     f32 spin_rad);
 
-// Minimum weapon tier (1..4) required to break each creature's immunity armor (for HUD & overhead pip!).
-u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase = 1u);
+// Minimum weapon tier (1..4) required to break each creature's immunity + progressive level armor!
+u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase = 1u, u8 armor_tier = 0u);
 
 void sculpt_character(
     std::vector<PbrVertex>& verts,
@@ -203,7 +207,8 @@ void sculpt_character(
     bool is_ally,
     EnemyAiState ai_state = EnemyAiState::Patrol,
     f32 hit_flash = 0.0f,
-    u32 boss_phase = 1u);
+    u32 boss_phase = 1u,
+    u8 armor_tier = 0u);
 
 void sculpt_projectile(
     std::vector<PbrVertex>& verts,

@@ -1,51 +1,33 @@
-# Christmas Dreams
+# CDInteractive — Christmas Dreams
 
-> **Download & Play Now (Windows RTX 4070 & Native Apple Silicon M1/M2/M3/M4 Mac):**  
+> **Download & Play Now (Windows x64 & Native Apple Silicon M1/M2/M3/M4 Mac):**  
 > 👉 **[Download Latest Builds (Releases Page)](https://github.com/fjhuerta-67/christmas-dreams/releases/latest)**  
-> * **Windows x64 (Vulkan + HDR10):** `ChristmasDreams.exe` (`~75 KB`, zero external DLLs)  
-> * **macOS Apple Silicon (Native Metal + EDR/HDR):** `ChristmasDreams-macos-arm64.zip` → unzip `ChristmasDreams.app` *(first launch: Right-click → Open, or `xattr -dr com.apple.quarantine ChristmasDreams.app`)*
+> * **Windows x64 (Vulkan HDR10 + Adaptive Dolby Atmos 7.1.4 + XInput/PS5/PS4/Switch Pads):** `ChristmasDreams.exe` (`< 620 KB`, zero external DLLs)  
+> * **macOS Apple Silicon (Native Metal EDR/HDR + CoreAudio 32f + Apple GameController):** `ChristmasDreams-macos-arm64.zip` → unzip `ChristmasDreams.app` *(first launch: `xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app`)*
 
-> **The lightest, fastest, most portable photorealistic 3D shooter ever** — built with hardcore demoscene engineering (**≤ 1 MB total binary**), **Toy Story CGI** stylized photorealism, **HDR10 linear 16-bit** visuals, **Adaptive Hybrid Raytracing**, **3D Spherical Hi-Fi Audio (Dolby Atmos & 48 kHz 24-bit+ PCM / Open HRTF)**, and **16-player slow-network UDP Deathmatch (< 10 KB/s)**.
+> **A 100% procedural Toy-Story CGI × C64/Amiga demoscene 3D holiday adventure under 1 MB** — created by **CDInteractive** (Designer: **Javier Huerta**, Developer: **Antigravity**).
 
-## Premise
-You are a brave **Gingerbread Man** starting at the **Border of the North Pole**. Everyone in ChristmasLand wants to eat you — Candy Canes, Giggly Elves, Penguins, Reindeer, Polar Bears, and Nasty Birds — but you just want to make friends and reach **Santa (Final Boss)** to convince him you're a nice Gingerbread Man!
+## Highlights (Milestone 4.1)
+* **CDInteractive Opening Backstory + Hidden Secret Credits Hall of Fame:** 3-chapter animated storybook intro at launch, plus a hidden C64 demoscene credits Easter egg!
+* **10 Distinct Mega-Maps (Strict Separation):**
+  * **7 Classic Doom/Wolfenstein/Duke 3D Multi-Story FPS Strongholds (`L1, L2, L4, L6, L7, L9, L10`)** with silky zero-jump 16-step guardrailed stairs, populated sniper rooftops/balconies, sheltered vestibules, findable Bubble-Blower Jetpacks, and **Ultra-Secret Pac-Man Candy Mazes**.
+  * **3 Pure-6DoF *Descent* 3D Voxel Tunnel Networks (`L3, L5, L8`)** riding your befriended **Giant Pterodactyl** (zero auto-level default!) with 4-story vertical shafts and locked iris bulkheads.
+* **Progressive 3D Character Armor Tiers & Tactical 5-Weapon Friendship Arsenal:** Tin Plate (`L3–L5`), Glacial Ice Mail (`L6–L8`), and Royal Golden Plate (`L9–L10`) — break armor tiers with Quiet Flute `[1]`, CandyThrower `[2]`, Party Popper `[3]`, Confetti Grenade Launcher `[4]`, and Whipped Cream BFG `[5]`.
+* **Expanded Bonus Power-Ups:** Treat Jar Invincibility, Super Hot Cocoa, **Frost Shield Bell (+60 Cyan Overshield)**, **Rapid-Fire Candy Clock (2.1×)**, **Spring Boots Box (1.62× Super-Jump)**, and **North Star Magnet Charm (13.5m pull + 2× score)**.
+* **7 Reality-Bending Visual+Audio FX Modes (`F4`) & Adaptive 40–60 Hz Home-Theater Atmos:** 8-Bit, Classic CRT/RGB (pink noise), Hallucination (360° circling Doppler swooshes), Elf DJ Disco, Blizzard Snowstorm, 1940s Holiday Noir, and Flat 2D Comic Mode — plus live 40–60 Hz LFE heartbeat & danger tension!
 
-* **Nobody dies:** Your Friendship Arsenal (**Christmas Flute**, **CandyThrower**, **Party Popper**, **Whipped Cream Launcher**) turns hungry chasers into cheerful allies.
-* **Strict Level Separation (Never Mixed):**
-  * **On-Foot Classic FPS Levels** *(Doom / Duke Nukem speed)* — crisp polar blue/cyan Aurora Borealis + happy warm golden fairy lights.
-  * **Pure 6DoF Flight Levels** *(Descent 360° quaternion flight)* — riding your befriended **Giant Pterodactyl** under bright snowy moonlight with blazing optical halos, evading nasty birds and collecting the 3 **North Pole Map Pieces**.
-
-## Blueprint & Milestone Docs
-* [Master Design & Technical Architecture (`M0–M4`)](docs/design_and_tech_spec.md)
-* [M1: Graphics, Toy-Story Procedural PBR, HDR10 & Adaptive Hybrid RT](docs/m1_graphics_spec.md)
-* [M2: 16-Player Slow-Network UDP Netcode, Deathmatch & Config Options](docs/m2_netcode_spec.md)
-* [M3: 3D Spherical Hi-Fi Audio (Dolby Atmos + PCM / Open HRTF) & Synths](docs/m3_audio_spec.md)
-* [M4: 8-Level Campaign Bible, Cast AI & 3-Phase Santa Final Boss](docs/m4_campaign_spec.md)
-
----
-
-## Current Status: Milestone 1 — Toy-Story Procedural PBR, HDR10/EDR & Hybrid Raytracing
-
-Upgrades M0 with **0 external textures or 3D models**:
-* **8 Analytical Procedural PBR Materials** (baked gingerbread pores & sugar glints, piped royal icing/whipped cream SSS, helical glazed candy cane, sparkling HDR snow micro-glints, parallax mirror glacial ice, brushed metallic ornaments, Charlie-sheen velvet, Toy-Story glossy enamel).
-* **Dual Procedural HDR Skies:** Animated **Polar Blue/Cyan Aurora Borealis** + happy warm golden fairy lights (On-Foot FPS), and **Bright Snowy Moonlight + 22° Ice-Crystal Lunar Halo** + blazing 3D flight halo rings (Pure 6DoF).
-* **Real-Time SDF Raytraced Soft Shadows & Mirror Reflections** + **Linear 16-bit `RGBA16F` Offscreen HDR**, multi-radius bloom, procedural **Anamorphic Lens Flares**, radial chromatic ghosts, and **AgX → HDR10 PQ / Apple EDR**.
-* **Toy-Story Sculpted Cast & All 4 Friendship Weapons**!
-
-### Controls (M1)
-| Input | On-Foot FPS Mode | Pure 6DoF Flight Mode |
+### Controls (Keyboard/Mouse + Universal PC/Mac Gamepad)
+| Action | Keyboard / Mouse | PC (Xbox/PS5/PS4/Switch) & Mac Gamepad |
 | :--- | :--- | :--- |
-| `1 / 2 / 3 / 4` | Select **Christmas Flute / CandyThrower / Party Popper / Whipped Cream BFG** | Same 4 Friendship Weapons |
-| `Tab` (or `F1` / `F2`) | Switch strictly between **On-Foot FPS** and **Pure 6DoF Flight** (full reset) | Same |
-| `W / A / S / D` | Fast Doom-style move / strafe | Forward/Back & Left/Right thrust |
-| `Space / Ctrl` | Jump | Up / Down vertical thrust |
-| `Q / E` | — | Roll / Bank (Pterodactyl 6DoF) |
-| `Mouse` | Raw yaw & pitch | Free quaternion pitch & yaw (zero gimbal lock) |
-| `Shift` | Gingerbread Sprint | Boost Thrust |
-| `R` | — | Gentle Horizon-Leveling Assist |
-| `Left Click` | Fire active Friendship Weapon! | Fire active Friendship Weapon! |
-| `N` | Generate new random 64-bit level seed | Generate new random 64-bit level seed |
-| `Esc` | Release mouse cursor / Quit | Release mouse cursor / Quit |
+| Move / Look | `W A S D` / Mouse | Left Stick / Right Stick |
+| Fire / Scope Zoom | `LMB` / `RMB` (or `Z`) | `RT (R2)` / `LT (L2)` (`R3` zoom step) |
+| Switch Unlocked Weapon | **Scroll Wheel** or `1–5` | `LB / RB` (FPS), `Y`, or D-Pad `L/R` |
+| Jump / Bubble Jetpack | `Space` (or `J` mid-air) | `A (Cross)` (hold mid-air for Jetpack) |
+| Crouch / 6DoF Descend | `Ctrl` or `C` | `B (Circle)` |
+| 6DoF Barrel Roll | `Q / E` | `LB / RB` (6DoF) |
+| Sprint / Boost | `Shift` | `L3` |
+| 1st/3rd Person • Automap • Cycle 7 FX | `V` • `M` • `F4` (`F5–F8`) | `X` • `Back` • D-Pad `Up` |
+| Fullscreen • Levels • Config Menu | `F11`/`Alt+Enter` • `[` `]` • `Esc` | `Start (Options)` Menu |
 
 ---
 

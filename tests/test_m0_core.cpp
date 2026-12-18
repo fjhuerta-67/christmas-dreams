@@ -1563,6 +1563,174 @@ void test_dashboard_config_menu_and_treat_jar() {
         }
         CHECK(sig_e > 0.25f && sig_e > diff_e * 1.8f);  // True warm pink-noise spectral tilt (not harsh white static)!
     }
+
+    // ==================== 19. M4.1 ZERO-JUMP STAIRS + GUARDRAILS, UPPER-LEVEL LOOT/SNIPERS, ARMOR TIERS, 4 POWER-UPS, WHEEL & BACKSTORY/CREDITS ====================
+    {
+        // 19A: Zero-Jump Exterior Stair Climb + Candy-Cane Top Backstop Guardrail Catch!
+        GameWorld sw{};
+        sw.load_level_index(1u, 20261225ULL);
+        // Place player right at bottom of L1 SW Sniper House exterior staircase (cx=-21.5, cz=15.0, hw=4, hd=4, West stair sx=-26.67, climbs +Z->-Z)
+        sw.fps.reset({-26.55f, 0.56f, 19.8f}, 0.0f);
+        UnifiedInput climb{};
+        climb.move_fwd     = 1.0f;
+        climb.sprint_boost = true;
+        climb.jump         = false;  // STRICTLY ZERO JUMPING!
+        f32 max_y = 0.0f;
+        for (int i = 0; i < 160; ++i) {
+            sw.step(climb, cfg);
+            if (sw.fps.pos.y > max_y) max_y = sw.fps.pos.y;
+        }
+        CHECK(max_y >= 5.20f);             // Climbs smoothly all the way to the 4.80m rooftop (+0.55m radius = 5.35m) with ZERO jumping!
+        CHECK(sw.fps.pos.y >= 5.15f);      // Still standing safely on the top landing (caught by Candy-Cane backstop guardrail!)
+        CHECK(sw.fps.pos.z >= 10.20f);     // Never overshot off the far end of the exterior stairs!
+
+        // 19B: Upper Levels Populated Across ALL 7 FPS Maps (Snipers + High-Value Power-Ups on rooftops/2nd-3rd stories!)
+        const u32 fps_lvls[7] = {1u, 2u, 4u, 6u, 7u, 9u, 10u};
+        for (u32 lv : fps_lvls) {
+            GameWorld uw{};
+            uw.load_level_index(lv, 20261225ULL);
+            u32 upper_snipers = 0u, upper_pickups = 0u;
+            for (const auto& t : uw.targets)  if (t.pos.y >= 4.2f)      ++upper_snipers;
+            for (const auto& p : uw.pickups)  if (p.base_pos.y >= 4.2f) ++upper_pickups;
+            CHECK(upper_snipers >= 4u);
+            CHECK(upper_pickups >= 4u);
+        }
+
+        // 19C: Progressive 3D Character Armor Tiers (L1-L2 unarmored -> L4 Tin -> L7 Glacial Ice -> L10 Royal Gold!)
+        {
+            GameWorld w1{}, w4{}, w7{}, w10{};
+            w1.load_level_index(1u, 20261225ULL);
+            w4.load_level_index(4u, 20261225ULL);
+            w7.load_level_index(7u, 20261225ULL);
+            w10.load_level_index(10u, 20261225ULL);
+            u8 max_a1 = 0u, max_a4 = 0u, max_a7 = 0u, max_a10 = 0u;
+            for (const auto& t : w1.targets)  if (t.armor_tier > max_a1)  max_a1  = t.armor_tier;
+            for (const auto& t : w4.targets)  if (t.armor_tier > max_a4)  max_a4  = t.armor_tier;
+            for (const auto& t : w7.targets)  if (t.armor_tier > max_a7)  max_a7  = t.armor_tier;
+            for (const auto& t : w10.targets) if (t.armor_tier > max_a10) max_a10 = t.armor_tier;
+            CHECK(max_a1 == 0u && max_a4 >= 1u && max_a7 >= 2u && max_a10 >= 3u);
+
+            // Sculpted 3D armor plates/helms/pauldrons add visible 3D mesh geometry!
+            std::vector<PbrVertex> v0, v3;
+            std::vector<u32> i0, i3;
+            sculpt_character(v0, i0, CastKind::GigglyElf, {0, 1, 0}, 0.0f, 0.0f, 0.0f, false, EnemyAiState::Patrol, 0.0f, 1u, 0u);
+            sculpt_character(v3, i3, CastKind::GigglyElf, {0, 1, 0}, 0.0f, 0.0f, 0.0f, false, EnemyAiState::Patrol, 0.0f, 1u, 3u);
+            CHECK(v3.size() > v0.size() + 60u);
+
+            // Tin-Plate Armored CandyCane resists Christmas Flute (needs CandyThrower [2]+)
+            CHECK(weapon_can_affect_cast(WeaponSlot::ChristmasFlute, CastKind::CandyCane, 1u, 10.0f, 0u));
+            CHECK(!weapon_can_affect_cast(WeaponSlot::ChristmasFlute, CastKind::CandyCane, 1u, 10.0f, 1u));
+            CHECK(weapon_can_affect_cast(WeaponSlot::CandyThrower, CastKind::CandyCane, 1u, 10.0f, 1u));
+        }
+
+        // 19D: 4 New Bonus Power-Ups (Frost Shield Bell, Rapid-Fire Candy Clock, Spring Boots Box, Magnet Star Charm!)
+        {
+            GameWorld pw{};
+            pw.load_level_index(1u, 20261225ULL);
+            pw.pickups.clear();
+            Vec3 p0 = pw.fps.pos;
+            // 1) Frost Shield Bell (+60 Cyan Overshield absorbs nibbles before Crumbs!)
+            pw.pickups.push_back({PickupKind::FrostShieldBell, p0, p0, true, 0.0f});
+            UnifiedInput idle{};
+            pw.step(idle, cfg);
+            CHECK(pw.shield_meter >= 59.0f);
+            pw.crumb_meter = 100.0f;
+            pw.record_nibble(0, 20.0f);
+            CHECK(pw.crumb_meter > 99.5f && pw.shield_meter < 50.0f);
+
+            // 2) Rapid-Fire Candy Clock (2.1x fire rate overclock!)
+            pw.pickups.push_back({PickupKind::RapidFireCandyClock, p0, p0, true, 0.0f});
+            pw.step(idle, cfg);
+            CHECK(pw.rapid_fire_timer > 11.5f);
+            UnifiedInput fire{};
+            fire.fire_pulse = true;
+            pw.step(fire, cfg);
+            CHECK(pw.fire_cooldown > 0.0f && pw.fire_cooldown < 0.095f);
+
+            // 3) Spring Boots Box (1.62x Super-Jump height — test under open sky outside the 4.55m Entry Foyer!)
+            pw.fps.reset({0.0f, 0.56f, 10.0f}, 0.0f);
+            pw.pickups.push_back({PickupKind::SpringBootsBox, {0.0f, 0.56f, 10.0f}, {0.0f, 0.56f, 10.0f}, true, 0.0f});
+            for (int i = 0; i < 20; ++i) pw.step(idle, cfg);
+            CHECK(pw.spring_boots_timer > 14.0f && pw.fps.grounded);
+            UnifiedInput jmp{}; jmp.jump = true;
+            f32 base_y = pw.fps.pos.y, jump_peak = base_y;
+            pw.step(jmp, cfg);
+            for (int i = 0; i < 45; ++i) {
+                pw.step(idle, cfg);
+                if (pw.fps.pos.y > jump_peak) jump_peak = pw.fps.pos.y;
+            }
+            CHECK(jump_peak - base_y > 3.8f);  // Normal jump is ~1.76m; Spring Boots launches ~4.5m!
+
+            // 4) North Star Magnet Charm (13.5m pickup pull + 2x score!)
+            pw.pickups.clear();
+            u32 score_before = pw.score;
+            pw.pickups.push_back({PickupKind::MagnetStarCharm, pw.fps.pos, pw.fps.pos, true, 0.0f});
+            pw.pickups.push_back({PickupKind::GoldenStarCookie, pw.fps.pos + Vec3{9.0f, 0.0f, 0.0f}, pw.fps.pos + Vec3{9.0f, 0.0f, 0.0f}, true, 0.0f});
+            for (int i = 0; i < 90; ++i) pw.step(idle, cfg);
+            CHECK(pw.magnet_star_timer > 12.0f);
+            CHECK(!pw.pickups[1].active);              // Magnet pulled the 9m-away cookie straight into Ginger!
+            CHECK(pw.score >= score_before + 600u);    // 2x score multiplier active!
+        }
+
+        // 19E: Mouse Scroll Wheel / Gamepad Weapon Cycling (cycles strictly through unlocked weapons & wraps!)
+        {
+            GameWorld ww{};
+            ww.load_level_index(2u, 20261225ULL);  // L2 starts with Flute + CandyThrower unlocked
+            CHECK(ww.active_weapon == WeaponSlot::ChristmasFlute);
+            UnifiedInput wh_up{}; wh_up.weapon_cycle = 1;
+            ww.step(wh_up, cfg);
+            CHECK(ww.active_weapon == WeaponSlot::CandyThrower);
+            ww.step(wh_up, cfg);
+            CHECK(ww.active_weapon == WeaponSlot::ChristmasFlute);  // Wraps cleanly skipping locked slots!
+
+            GameWorld ww8{};
+            ww8.load_level_index(8u, 20261225ULL);  // L8 has all 5 weapons unlocked
+            UnifiedInput wh_dn{}; wh_dn.weapon_cycle = -1;
+            ww8.step(wh_dn, cfg);
+            CHECK(ww8.active_weapon == WeaponSlot::WhippedCreamLauncher);  // Reverse wrap Flute -> BFG!
+        }
+
+        // 19F: CDInteractive Opening Backstory + Hidden Secret Credits Hall of Fame ("CDI" / CDi crest / F12)!
+        {
+            GameWorld cw{};
+            cw.load_level_index(1u, 20261225ULL);
+            UiState cui{};
+            std::vector<UiVertex> uiv;
+
+            // Opening Backstory (3 animated chapters!)
+            cui.start_opening_backstory();
+            CHECK(cui.cutscene == CutsceneMode::OpeningBackstory);
+            cui.cutscene_time = 0.5f;
+            build_hud_and_menu_ui(cw, cfg, cui, 1.777f, 60.0f, "HDR", uiv);
+            CHECK(uiv.size() > 600u);
+            MenuEvents nxt{}; nxt.any_key = KeyCode::Space;
+            CHECK(cui.step_cutscene(nxt, 0.5f));   // Page 1 -> Page 2
+            CHECK(cui.cutscene_time >= 7.2f);
+            CHECK(cui.step_cutscene(nxt, 0.5f));   // Page 2 -> Page 3
+            CHECK(cui.cutscene_time >= 14.4f);
+            CHECK(!cui.step_cutscene(nxt, 0.5f));  // Page 3 -> Done!
+            CHECK(cui.cutscene == CutsceneMode::None);
+
+            // Hidden Secret Credits unlocked via typing "C-D-I" inside Config Menu!
+            cui.menu_open = true;
+            cui.page      = MenuPage::Main;
+            MenuEvents ec{}, ed{}, ei{};
+            ec.any_key = KeyCode::C; ed.any_key = KeyCode::D; ei.any_key = KeyCode::I;
+            CHECK(!cui.handle_menu(ec, cfg, 0.016f).open_secret_credits);
+            CHECK(!cui.handle_menu(ed, cfg, 0.016f).open_secret_credits);
+            CHECK(cui.handle_menu(ei, cfg, 0.016f).open_secret_credits);
+
+            // Render Hidden CDInteractive Credits Hall of Fame (Javier Huerta + fjhuerta@google.com + Antigravity)!
+            cui.start_secret_credits();
+            CHECK(cui.cutscene == CutsceneMode::SecretCredits);
+            cui.cutscene_time = 1.0f;
+            build_hud_and_menu_ui(cw, cfg, cui, 1.777f, 60.0f, "HDR", uiv, "ATMOS 7.1.4", "XBOX/XINPUT P1");
+            CHECK(uiv.size() > 1200u);
+            MenuEvents esc{}; esc.toggle_menu = true;
+            CHECK(!cui.step_cutscene(esc, 0.5f));
+            CHECK(cui.cutscene == CutsceneMode::None);
+        }
+    }
 }
 
 }  // namespace

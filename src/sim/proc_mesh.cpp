@@ -351,7 +351,8 @@ void add_overhead_life_meter(
     f32 half_h,
     f32 joy_ratio,
     f32 anim_phase,
-    u8 min_tier) {
+    u8 min_tier,
+    u8 armor_tier = 0u) {
     Vec3 up{0.0f, 1.0f, 0.0f};
     Vec3 back = -fwd;
     f32 rem = clamp_val(1.0f - joy_ratio, 0.0f, 1.0f);
@@ -369,6 +370,18 @@ void add_overhead_life_meter(
         Vec3 pip_c = bar_center - right * (half_w + half_h * 1.85f) + fwd * 0.02f;
         mesh_add_oriented_box(verts, indices, pip_c, right, up, back,
                               {half_h * 1.15f, half_h * 1.15f, 0.030f}, rgb24(kTierRgb[t_idx]), MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
+        // Armor Tier Chevrons above the meter for armored elites (1=Silver Tin, 2=Cyan Ice, 3=Royal Gold!)
+        if (armor_tier > 0u) {
+            static constexpr u32 kArmRgb[3] = {0xDCE6F0u, 0x3DF0FFu, 0xFFD42Eu};
+            u32 ac = kArmRgb[min_val(static_cast<u32>(armor_tier - 1u), 2u)];
+            u32 n_pips = min_val(static_cast<u32>(armor_tier), 3u);
+            for (u32 k = 0; k < n_pips; ++k) {
+                f32 ox = (static_cast<f32>(k) - static_cast<f32>(n_pips - 1u) * 0.5f) * (half_h * 2.5f);
+                Vec3 ac_pos = bar_center + right * ox + up * (half_h * 2.15f) + fwd * 0.02f;
+                mesh_add_oriented_box(verts, indices, ac_pos, right, up, back,
+                                      {half_h * 0.90f, half_h * 0.65f, 0.025f}, rgb24(ac), MAT_ORNAMENT_BRASS, 3.4f, -2.0f);
+            }
+        }
     }
 
     // Draining Remaining-to-Befriend Bar (anchored on left side of meter!)
@@ -393,18 +406,25 @@ void add_overhead_life_meter(
 
 }  // namespace
 
-u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase) {
+u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase, u8 armor_tier) {
+    u8 base = 1u;
     switch (kind) {
-        case CastKind::CandyCane:   return 1u;  // Any weapon (1..5) — prime stealth Flute target!
+        case CastKind::CandyCane:   base = 1u; break;
         case CastKind::GigglyElf:
-        case CastKind::NastyBird:   return 2u;  // Immune to Flute! Requires CandyThrower [2]+
+        case CastKind::NastyBird:   base = 2u; break;
         case CastKind::Penguin:
         case CastKind::Reindeer:
-        case CastKind::Pterodactyl: return 3u;  // Requires Party Popper [3]+ (Reindeer close Popper or [4]/[5]!)
-        case CastKind::PolarBear:   return 4u;  // Heavy Armor! Requires Confetti Grenade [4] or Cream BFG [5] ONLY!
-        case CastKind::SantaBoss:   return (boss_phase >= 3u) ? 4u : 3u;
+        case CastKind::Pterodactyl: base = 3u; break;
+        case CastKind::PolarBear:   base = 4u; break;
+        case CastKind::SantaBoss:   base = (boss_phase >= 3u) ? 4u : 3u; break;
     }
-    return 1u;
+    // Progressive Level Armor bumps weapon requirement (+1 tier on armored elites, capped at 4 so Grenade/BFG always work!)
+    if (armor_tier >= 1u && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss) {
+        if (armor_tier >= 2u || base <= 2u) {
+            base = min_val(static_cast<u8>(base + 1u), static_cast<u8>(4u));
+        }
+    }
+    return base;
 }
 
 void sculpt_character(
@@ -418,7 +438,8 @@ void sculpt_character(
     bool is_ally,
     EnemyAiState ai_state,
     f32 hit_flash,
-    u32 boss_phase) {
+    u32 boss_phase,
+    u8 armor_tier) {
     Vec3 fwd{std::sin(yaw_rad), 0.0f, std::cos(yaw_rad)};
     Vec3 right{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
     f32 bounce = is_ally ? std::fabs(std::sin(anim_phase * 2.2f)) * 0.25f : std::sin(anim_phase) * 0.08f;
@@ -439,7 +460,7 @@ void sculpt_character(
         mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, {1, 0, 0}, {0, 0, 1}, bar_hw * 0.85f, 0.06f, 14, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.6f);
     } else {
         add_overhead_life_meter(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, fwd, right, bar_hw, (bar_hw > 1.2f) ? 0.14f : 0.095f,
-                                joy_ratio, anim_phase, min_weapon_tier_for_cast(kind, boss_phase));
+                                joy_ratio, anim_phase, min_weapon_tier_for_cast(kind, boss_phase, armor_tier), armor_tier);
     }
 
     // Orbiting dizzy golden stars whenever a charging Penguin or Reindeer bonks into a wall!
@@ -612,6 +633,39 @@ void sculpt_character(
                 mesh_add_sphere(verts, indices, p + Vec3{0.0f, 2.50f, 0.0f} + fwd * 0.65f, {0.48f, 0.48f, 0.48f}, 9, 6, rgb24(0xFFD133u), MAT_ORNAMENT_BRASS, 6.5f, -2.0f);
             }
             break;
+        }
+    }
+
+    // Progressive Level 3D Sculpted Toy-Story Armor (Tier 1 Tin Plate, Tier 2 Glacial Ice Mail, Tier 3 Royal Gold Plate!)
+    if (armor_tier > 0u && !is_ally && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss) {
+        static constexpr u32 kPlateRgb[3] = {0xD4DFEBu, 0x4CEEFFu, 0xFFD433u};
+        static constexpr u32 kTrimRgb[3]  = {0xFA243Du, 0xE6FCFFu, 0xEB1224u};
+        u32 ti = min_val(static_cast<u32>(armor_tier - 1u), 2u);
+        MaterialId amat = (armor_tier == 2u) ? MAT_GLACIAL_ICE : MAT_ORNAMENT_BRASS;
+        Vec3 acol = rgb24(kPlateRgb[ti]);
+        Vec3 tcol = rgb24(kTrimRgb[ti]);
+        f32 a_em  = (armor_tier == 2u ? 1.8f : (armor_tier == 3u ? 1.4f : 0.6f)) + em_hit;
+
+        f32 helm_y = 0.78f, chest_y = 0.05f, chest_z = 0.34f, sw = 0.44f, hr = 0.32f;
+        if (kind == CastKind::CandyCane)     { helm_y = 0.96f; chest_y = 0.08f; chest_z = 0.28f; sw = 0.32f; hr = 0.26f; }
+        else if (kind == CastKind::PolarBear){ helm_y = 1.15f; chest_y = 0.18f; chest_z = 0.66f; sw = 0.76f; hr = 0.44f; }
+        else if (kind == CastKind::Reindeer) { helm_y = 1.45f; chest_y = 0.32f; chest_z = 0.50f; sw = 0.54f; hr = 0.36f; }
+        else if (kind == CastKind::NastyBird){ helm_y = 0.44f; chest_y = 0.04f; chest_z = 0.48f; sw = 0.56f; hr = 0.30f; }
+
+        mesh_add_oriented_box(verts, indices, p + Vec3{0.0f, chest_y, 0.0f} + fwd * chest_z, right, {0, 1, 0}, -fwd,
+                              {sw * 0.62f, sw * 0.55f, 0.08f}, acol, amat, a_em, -2.0f);
+        mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, helm_y, 0.0f}, right, fwd, hr, 0.065f, 10, 4, acol, amat, a_em + 0.4f);
+        if (armor_tier >= 2u) {
+            for (f32 s : {-1.0f, 1.0f}) {
+                mesh_add_sphere(verts, indices, p + Vec3{0.0f, chest_y + sw * 0.42f, 0.0f} + right * (s * sw),
+                                {sw * 0.34f, sw * 0.28f, sw * 0.34f}, 7, 5, acol, amat, a_em, -2.0f);
+            }
+        }
+        if (armor_tier >= 3u) {
+            mesh_add_oriented_box(verts, indices, p + Vec3{0.0f, helm_y + hr * 0.72f, 0.0f} - fwd * 0.04f, right, {0, 1, 0}, -fwd,
+                                  {0.07f, 0.24f, 0.22f}, tcol, MAT_VELVET_WOOL, 1.2f + em_hit, -1.0f);
+            mesh_add_sphere(verts, indices, p + Vec3{0.0f, chest_y, 0.0f} + fwd * (chest_z + 0.09f),
+                            {0.12f, 0.12f, 0.06f}, 6, 4, tcol, MAT_ORNAMENT_BRASS, 3.4f + em_hit, -2.0f);
         }
     }
 }
@@ -1222,10 +1276,11 @@ void sculpt_pickup(
     Vec3 u{0.0f, 1.0f, 0.0f};
     Vec3 b = -f;
 
-    static constexpr u32 kHaloRgb[9] = {
-        0xFF2438u, 0xFF57DBu, 0xFFF0B8u, 0x6BE0FFu, 0xFFD62Eu, 0x38F5FFu, 0xFFD13Du, 0x3DF5FFu, 0xFF7A24u
+    static constexpr u32 kHaloRgb[13] = {
+        0xFF2438u, 0xFF57DBu, 0xFFF0B8u, 0x6BE0FFu, 0xFFD62Eu, 0x38F5FFu, 0xFFD13Du, 0x3DF5FFu, 0xFF7A24u,
+        0x4CEEFFu, 0xFF3370u, 0x2EF56Eu, 0xFFE038u
     };
-    u32 ki = min_val(static_cast<u32>(kind), 8u);
+    u32 ki = min_val(static_cast<u32>(kind), 12u);
     mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, rgb24(kHaloRgb[ki]), MAT_ORNAMENT_BRASS, 3.6f);
 
     static constexpr SculptPart kP0[] = {
@@ -1319,6 +1374,49 @@ void sculpt_pickup(
             break;
         }
         case PickupKind::ConfettiGrenadeCrate: emit_parts(verts, indices, pos, r, f, kP8, 8); break;
+        case PickupKind::FrostShieldBell: {
+            static constexpr SculptPart kP9[] = {
+                {1, MAT_GLACIAL_ICE,    12, 0, -2, 18, {0, -26, 0}, {0, 26, 0}, 420, 180, 0x66EEFFu},
+                {4, MAT_ORNAMENT_BRASS, 12, 5, -2, 28, {0, -24, 0}, {0,  0, 0}, 420,  55, 0xE6F8FFu},
+                {0, MAT_ORNAMENT_BRASS,  8, 6, -2, 36, {0, -34, 0}, {14, 14, 14}, 0,   0, 0xFFD42Eu},
+                {3, MAT_ORNAMENT_BRASS, 10, 4, -2, 24, {0,  34, 0}, {0,  0, 0}, 120,  35, 0xFFD42Eu},
+            };
+            emit_parts(verts, indices, pos, r, f, kP9, 4);
+            break;
+        }
+        case PickupKind::RapidFireCandyClock: {
+            static constexpr SculptPart kP10[] = {
+                {1, MAT_ORNAMENT_BRASS, 12, 0, -2, 20, {0,  0,-12}, {0,  0, 12}, 380, 380, 0xFFD42Eu},
+                {1, MAT_ICING_CREAM,    12, 0, -2, 26, {0,  0,-14}, {0,  0, 14}, 300, 300, 0xFFFDF8u},
+                {2, MAT_TOY_ENAMEL,      0, 0, -2, 36, {0, 12, 16}, { 4, 16,  3},   0,   0, 0xFA1438u},
+                {2, MAT_TOY_ENAMEL,      0, 0, -2, 36, {10, 0, 16}, {14,  4,  3},   0,   0, 0x1EE8FFu},
+                {3, MAT_ORNAMENT_BRASS, 10, 4, -2, 28, {0, 44,  0}, {0,  0,  0}, 110,  32, 0xFFD42Eu},
+            };
+            emit_parts(verts, indices, pos, r, f, kP10, 5);
+            break;
+        }
+        case PickupKind::SpringBootsBox: {
+            static constexpr SculptPart kP11[] = {
+                {2, MAT_TOY_ENAMEL,      0, 0, -2, 10, {-18,  14, 0}, {14, 20, 22},   0,  0, 0x18D858u},
+                {2, MAT_TOY_ENAMEL,      0, 0, -2, 10, { 18,  14, 0}, {14, 20, 22},   0,  0, 0x18D858u},
+                {4, MAT_CANDY_CANE,     10, 4, -2, 24, {-18, -12, 0}, { 0,  0,  0}, 150, 38, 0xFFF5F5u},
+                {4, MAT_CANDY_CANE,     10, 4, -2, 24, {-18, -26, 0}, { 0,  0,  0}, 150, 38, 0xFA1438u},
+                {4, MAT_CANDY_CANE,     10, 4, -2, 24, { 18, -12, 0}, { 0,  0,  0}, 150, 38, 0xFFF5F5u},
+                {4, MAT_CANDY_CANE,     10, 4, -2, 24, { 18, -26, 0}, { 0,  0,  0}, 150, 38, 0xFA1438u},
+            };
+            emit_parts(verts, indices, pos, r, f, kP11, 6);
+            break;
+        }
+        case PickupKind::MagnetStarCharm: {
+            static constexpr SculptPart kP12[] = {
+                {3, MAT_TOY_ENAMEL,     14, 5, -2, 18, {  0,  8, 0}, {  0,   0, 0}, 340,  78, 0xFA142Eu},
+                {2, MAT_ORNAMENT_BRASS,  0, 0, -2, 34, {-34, -24, 0}, {10, 14, 10},   0,   0, 0xE8F2FFu},
+                {2, MAT_ORNAMENT_BRASS,  0, 0, -2, 34, { 34, -24, 0}, {10, 14, 10},   0,   0, 0xE8F2FFu},
+                {0, MAT_ORNAMENT_BRASS,  8, 5, -2, 48, {  0,  16, 0}, {16, 16, 16},   0,   0, 0xFFE033u},
+            };
+            emit_parts(verts, indices, pos, r, f, kP12, 4);
+            break;
+        }
     }
 }
 
