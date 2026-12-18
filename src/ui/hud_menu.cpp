@@ -1018,14 +1018,16 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
 
 const char* cast_eater_name(CastKind k) {
     switch (k) {
-        case CastKind::CandyCane:   return "PEPPERMINT CANDY CANE";
-        case CastKind::GigglyElf:   return "GIGGLY ELF";
-        case CastKind::Penguin:     return "SLIDING PENGUIN";
-        case CastKind::PolarBear:   return "GLACIER POLAR BEAR";
-        case CastKind::NastyBird:   return "NASTY SKY BIRD";
-        case CastKind::Reindeer:    return "RED-NOSED REINDEER";
-        case CastKind::Pterodactyl: return "GIANT PTERODACTYL";
-        case CastKind::SantaBoss:   return "SANTA CLAUS";
+        case CastKind::CandyCane:      return "PEPPERMINT CANDY CANE";
+        case CastKind::GigglyElf:      return "GIGGLY ELF";
+        case CastKind::Penguin:        return "SLIDING PENGUIN";
+        case CastKind::PolarBear:      return "GLACIER POLAR BEAR";
+        case CastKind::NastyBird:      return "NASTY SKY BIRD";
+        case CastKind::Reindeer:       return "RED-NOSED REINDEER";
+        case CastKind::Pterodactyl:    return "GIANT PTERODACTYL";
+        case CastKind::NutcrackerMech: return "CLOCKWORK NUTCRACKER MECH";
+        case CastKind::FrostOwlQueen:  return "QUEEN FROST-OWL";
+        case CastKind::SantaBoss:      return "SANTA CLAUS";
     }
     return "HUNGRY ELF";
 }
@@ -1631,7 +1633,7 @@ void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
     ui.box_framed(0.24f, 0.248f, 0.52f, 0.135f, 0.003f, 0.98f, 0.34f, 0.44f, 0.92f, 0.18f, 0.04f, 0.10f, 0.88f);
     ui.text_centered_fit(0.50f, 0.260f, 0.48f, 0.016f, "GAME DESIGNER & CREATIVE DIRECTOR", 1.00f, 0.84f, 0.32f);
     ui.text_script_centered(0.50f, 0.292f, 0.036f, "Javier Huerta", 1.00f, 0.98f, 0.92f, 1.0f, true);
-    ui.text_centered_fit(0.50f, 0.348f, 0.48f, 0.018f, "FJHUERTA@GOOGLE.COM", 0.48f, 0.96f, 1.00f);
+    ui.text_centered_fit(0.50f, 0.348f, 0.48f, 0.018f, "FJHUERTA@GMAIL.COM", 0.48f, 0.96f, 1.00f);
 
     // Developer Plaque
     ui.box_framed(0.24f, 0.408f, 0.52f, 0.135f, 0.003f, 0.28f, 0.94f, 1.00f, 0.92f, 0.04f, 0.12f, 0.20f, 0.88f);
@@ -1655,6 +1657,78 @@ void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
 
     ui.box_framed(0.28f, 0.862f, 0.44f, 0.064f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.24f, 0.96f, 0.42f, 0.06f, 0.14f, 0.92f);
     ui.text_centered_fit(0.50f, 0.884f, 0.40f, 0.020f, "PRESS ESC / ENTER / CLICK / B TO RETURN", 1.0f, 0.98f, 0.86f);
+}
+
+// ==================== M5 DOOM-STYLE END-OF-LEVEL RANK TALLY INTERMISSION ====================
+void draw_level_tally(UiBuilder& ui, const UiState& ui_state) {
+    const f32 t = ui_state.cutscene_time;
+    const auto& td = ui_state.tally;
+    const int frame = static_cast<int>(t * 6.0f);
+
+    // Festive Midnight Polar Backdrop + Twinkling Golden Stars!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.025f, 0.040f, 0.105f, 1.0f);
+    for (int s = 0; s < 30; ++s) {
+        f32 sx = std::fmod(static_cast<f32>(s) * 0.073f + 0.03f, 0.94f) + 0.03f;
+        f32 sy = std::fmod(static_cast<f32>(s) * 0.119f + 0.05f, 0.88f) + 0.05f;
+        f32 tw = 0.50f + 0.50f * std::sin(t * 4.5f + static_cast<f32>(s));
+        ui.dot(sx, sy, 0.0038f, 1.0f * tw, 0.90f * tw, 0.45f * tw, 0.85f);
+    }
+
+    // Header Banner
+    ui.box_framed(0.14f, 0.055f, 0.72f, 0.115f, 0.005f, 1.0f, 0.84f, 0.24f, 0.98f, 0.48f, 0.06f, 0.14f, 0.94f);
+    ui.text_script_centered(0.50f, 0.070f, 0.044f, "Level Complete!", 1.0f, 0.94f, 0.48f, 1.0f, true);
+    char sub[96];
+    std::snprintf(sub, sizeof(sub), "%s  -  FINISHED!", level_name_short(td.level_index));
+    ui.text_centered_fit(0.50f, 0.132f, 0.66f, 0.019f, sub, 0.96f, 0.98f, 1.00f);
+
+    // Left Animated Cheering Gingerbread Man!
+    draw_cartoon_ginger(ui, 0.16f, 0.50f + std::fabs(std::sin(t * 5.0f)) * -0.025f, 0.34f, frame, false, true, true, true, true);
+
+    // Central Tally Scoreboard Card (animated count-up!)
+    ui.box_framed(0.28f, 0.215f, 0.44f, 0.540f, 0.004f, 1.0f, 0.84f, 0.24f, 0.96f, 0.05f, 0.09f, 0.18f, 0.94f);
+    f32 p1 = clamp_val(t / 0.85f, 0.0f, 1.0f);
+    f32 p2 = clamp_val((t - 0.55f) / 0.85f, 0.0f, 1.0f);
+    f32 p3 = clamp_val((t - 1.10f) / 0.75f, 0.0f, 1.0f);
+    f32 p4 = clamp_val((t - 1.65f) / 0.65f, 0.0f, 1.0f);
+
+    u32 ally_pct   = td.allies_tot  ? static_cast<u32>((100.0f * static_cast<f32>(td.allies)  / static_cast<f32>(td.allies_tot))  * p1 + 0.5f) : 100u;
+    u32 secret_pct = td.secrets_tot ? static_cast<u32>((100.0f * static_cast<f32>(td.secrets) / static_cast<f32>(td.secrets_tot)) * p2 + 0.5f) : 100u;
+    u32 c_sec      = static_cast<u32>(td.clear_sec * p3);
+    u32 p_sec      = static_cast<u32>(td.par_sec);
+    u32 show_score = static_cast<u32>(static_cast<f32>(td.score) * p4);
+
+    char line[96];
+    std::snprintf(line, sizeof(line), "ALLIES BEFRIENDED :  %3u%%  (%u/%u)", ally_pct, td.allies, td.allies_tot);
+    ui.text_fit(0.31f, 0.255f, 0.38f, 0.022f, line, 0.34f, 1.00f, 0.56f);
+    std::snprintf(line, sizeof(line), "SECRETS FOUND     :  %3u%%  (%u/%u)", secret_pct, td.secrets, td.secrets_tot);
+    ui.text_fit(0.31f, 0.345f, 0.38f, 0.022f, line, 0.36f, 0.94f, 1.00f);
+    std::snprintf(line, sizeof(line), "TIME / PAR        :  %u:%02u / %u:%02u", c_sec / 60u, c_sec % 60u, p_sec / 60u, p_sec % 60u);
+    ui.text_fit(0.31f, 0.435f, 0.38f, 0.022f, line, 1.00f, 0.88f, 0.32f);
+    std::snprintf(line, sizeof(line), "COOKIE LIVES LOST :  %u  (%s)", td.lives_lost, td.lives_lost == 0u ? "PERFECT BATCH!" : "TOASTY!");
+    ui.text_fit(0.31f, 0.525f, 0.38f, 0.022f, line, td.lives_lost == 0u ? 0.34f : 1.00f, td.lives_lost == 0u ? 1.00f : 0.70f, 0.48f);
+
+    ui.quad(0.305f, 0.605f, 0.39f, 0.003f, 0.98f, 0.80f, 0.24f, 0.80f);
+    std::snprintf(line, sizeof(line), "TOTAL SCORE       :  %u PTS", show_score);
+    ui.text_fit(0.31f, 0.640f, 0.38f, 0.026f, line, 1.00f, 0.96f, 0.52f);
+
+    // Right Giant Stamped Rank Medal (S = Radiant Gold, A = Emerald, B = Polar Cyan, C = Bronze!)
+    if (t >= 1.55f) {
+        f32 pop = clamp_val((t - 1.55f) * 3.5f, 0.0f, 1.0f);
+        f32 mr = 1.00f, mg = 0.86f, mb = 0.22f;
+        const char* rlabel = "S-RANK SANTA LEGEND!";
+        if (td.rank == 'A') { mr = 0.26f; mg = 1.00f; mb = 0.56f; rlabel = "A-RANK FESTIVE HERO!"; }
+        else if (td.rank == 'B') { mr = 0.28f; mg = 0.90f; mb = 1.00f; rlabel = "B-RANK JOLLY BAKER!"; }
+        else if (td.rank != 'S') { mr = 0.94f; mg = 0.58f; mb = 0.28f; rlabel = "C-RANK COOKIE SCOUT!"; }
+        ui.box_framed(0.745f, 0.265f, 0.215f, 0.380f, 0.005f, mr, mg, mb, pop, 0.10f, 0.06f, 0.14f, 0.92f * pop);
+        ui.text_centered_fit(0.852f, 0.295f, 0.19f, 0.018f, "LEVEL RANK", 0.92f, 0.96f, 1.00f, pop);
+        char rbuf[2] = {td.rank, '\0'};
+        ui.text_script_centered(0.852f, 0.365f, 0.155f * (0.65f + 0.35f * pop), rbuf, mr, mg, mb, pop, true);
+        ui.text_centered_fit(0.852f, 0.585f, 0.195f, 0.015f, rlabel, mr, mg, mb, pop);
+    }
+
+    f32 pulse = 0.72f + 0.28f * std::sin(t * 6.0f);
+    ui.box_framed(0.24f, 0.825f, 0.52f, 0.072f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.24f, 0.98f, 0.44f, 0.06f, 0.14f, 0.94f);
+    ui.text_centered_fit(0.50f, 0.850f, 0.48f, 0.022f, "PRESS SPACE / ENTER / CLICK / A FOR NEXT LEVEL!", 1.0f, 0.98f, 0.84f);
 }
 
 bool advance_secret_cdi_code(u8& idx, KeyCode k) {
@@ -1687,6 +1761,22 @@ void UiState::start_level_briefing(u32 level_1_to_10) {
     cutscene_level = clamp_val(level_1_to_10, 1u, 10u);
     cutscene_time  = 0.0f;
     menu_open      = false;
+}
+
+void UiState::start_level_tally(const GameWorld& world) {
+    cutscene       = CutsceneMode::LevelTally;
+    cutscene_level = clamp_val(world.level.level_index, 1u, 10u);
+    cutscene_time  = 0.0f;
+    menu_open      = false;
+    tally.level_index = cutscene_level;
+    tally.allies      = world.allies_count();
+    tally.allies_tot  = static_cast<u32>(world.targets.size());
+    tally.secrets     = world.secrets_found_count();
+    tally.secrets_tot = static_cast<u32>(world.level.secrets.size());
+    tally.clear_sec   = world.sim_time;
+    tally.rank        = world.compute_level_rank(&tally.par_sec);
+    tally.lives_lost  = world.lives_lost_in_level;
+    tally.score       = world.score;
 }
 
 void UiState::start_cartoon_ending() {
@@ -1753,8 +1843,12 @@ bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
         return true;
     }
 
-    if (cutscene == CutsceneMode::LevelBriefing) {
+    if (cutscene == CutsceneMode::LevelBriefing || cutscene == CutsceneMode::LevelTally) {
         if (next_pressed || exit_pressed) {
+            if (cutscene == CutsceneMode::LevelTally && cutscene_time < 1.65f) {
+                cutscene_time = 1.65f;  // Fast-forward count-up on first click, advance on second!
+                return true;
+            }
             cutscene = CutsceneMode::None;
             return false;
         }
@@ -2220,6 +2314,10 @@ void build_hud_and_menu_ui(
         draw_level_briefing(ui, ui_state);
         return;
     }
+    if (ui_state.cutscene == CutsceneMode::LevelTally) {
+        draw_level_tally(ui, ui_state);
+        return;
+    }
     if (ui_state.cutscene == CutsceneMode::CartoonEnding) {
         draw_cartoon_ending(ui, ui_state);
         return;
@@ -2359,10 +2457,40 @@ void build_hud_and_menu_ui(
         ui.quad(0.246f, by + 0.028f, 0.508f * rem, 0.022f, br, bg, bb, 0.95f);
         if (boss->kind == CastKind::Pterodactyl) {
             std::snprintf(buf, sizeof(buf), "GIANT PTERODACTYL (BOSS) - %.0f%% LEFT", rem * 100.0f);
+        } else if (boss->kind == CastKind::NutcrackerMech) {
+            std::snprintf(buf, sizeof(buf), "CLOCKWORK NUTCRACKER MECH (BOSS) - %.0f%% LEFT", rem * 100.0f);
+        } else if (boss->kind == CastKind::FrostOwlQueen) {
+            std::snprintf(buf, sizeof(buf), "QUEEN FROST-OWL (BOSS) - %.0f%% LEFT", rem * 100.0f);
         } else {
             std::snprintf(buf, sizeof(buf), "SANTA CLAUS [PHASE %u/3] - %.0f%% LEFT", boss->boss_phase, rem * 100.0f);
         }
         ui.text_centered(0.50f, by + 0.006f, 0.017f, buf, 1.0f, 0.94f, 0.72f);
+    }
+
+    // M5 Crisp Center-Screen Hit-Marker ('X') & Live Joy Streak Badge!
+    if (!ui_state.menu_open && !world.is_eaten()) {
+        if (world.hitmarker_timer > 0.0f) {
+            f32 ha = clamp_val(world.hitmarker_timer * 5.0f, 0.0f, 1.0f);
+            f32 hr = world.hitmarker_immune ? 0.62f : (world.hitmarker_crit ? 1.00f : 1.00f);
+            f32 hg = world.hitmarker_immune ? 0.72f : (world.hitmarker_crit ? 0.86f : 1.00f);
+            f32 hb = world.hitmarker_immune ? 0.88f : (world.hitmarker_crit ? 0.20f : 1.00f);
+            f32 sp = world.hitmarker_crit ? 0.020f : 0.014f;
+            f32 asp = max_val(aspect, 0.5f);
+            for (int seg = 0; seg < 4; ++seg) {
+                f32 sx = (seg & 1) ? 1.0f : -1.0f;
+                f32 sy = (seg & 2) ? 1.0f : -1.0f;
+                for (int k = 1; k <= 3; ++k) {
+                    f32 d = sp * (0.45f + static_cast<f32>(k) * 0.25f);
+                    ui.quad(0.50f + sx * (d / asp) - 0.0018f, 0.50f + sy * d - 0.0018f, 0.0036f, 0.0036f, hr, hg, hb, ha);
+                }
+            }
+        }
+        if (world.streak_count >= 2u && world.streak_timer > 0.0f) {
+            f32 sa = clamp_val(world.streak_timer, 0.0f, 1.0f);
+            ui.box_framed(0.415f, 0.560f, 0.170f, 0.036f, 0.0025f, 1.0f, 0.86f, 0.24f, sa, 0.36f, 0.06f, 0.16f, 0.86f * sa);
+            std::snprintf(buf, sizeof(buf), "%uX JOY STREAK!", world.streak_count);
+            ui.text_centered_fit(0.50f, 0.569f, 0.155f, 0.018f, buf, 1.00f, 0.94f, 0.42f, sa);
+        }
     }
 
     // Active Ultimate Christmas Treat Jar Invincibility Bar!
@@ -2468,9 +2596,14 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.50f, buff_y + 0.007f, 0.016f, buf, 1.0f, 0.88f, 0.56f);
     }
 
-    // Tactical FPS Crouch indicator pill & Optional Found Bubble-Blower Jetpack Fuel Gauge!
+    // Tactical FPS Crouch indicator pill, Glacial Ice Skating indicator & Optional Found Bubble-Blower Jetpack Fuel Gauge!
     if (!is_6dof && !ui_state.menu_open) {
         f32 left_y = 0.808f;
+        if (world.on_ice_now) {
+            ui.box_framed(0.018f, left_y, 0.170f, 0.034f, 0.0025f, 0.42f, 0.94f, 1.0f, 0.94f, 0.04f, 0.14f, 0.24f, 0.86f);
+            ui.text_centered(0.103f, left_y + 0.009f, 0.016f, "ICE SKATING!", 0.78f, 0.98f, 1.0f);
+            left_y -= 0.042f;
+        }
         if (world.fps.crouch_t > 0.35f) {
             ui.box_framed(0.018f, left_y, 0.165f, 0.036f, 0.0025f, 0.24f, 0.94f, 1.0f, 0.94f, 0.04f, 0.10f, 0.18f, 0.86f);
             ui.text_centered(0.100f, left_y + 0.010f, 0.017f, "CROUCHING [CTRL/C]", 0.72f, 0.98f, 1.0f);
@@ -2812,8 +2945,15 @@ void build_hud_and_menu_ui(
         const u32 allowed_max = cfg.dev_mode_unlocked ? 10u : clamp_val(cfg.max_unlocked_level, 1u, 10u);
         std::snprintf(rows[0],  sizeof(rows[0]),  "RESUME CHRISTMAS DREAMS");
         std::snprintf(rows[1],  sizeof(rows[1]),  "1. DIFFICULTY LEVEL : < %s >", difficulty_label(cfg.difficulty));
-        std::snprintf(rows[2],  sizeof(rows[2]),  "PLAY LEVEL (%u/10)  : < %s >",
-                      allowed_max, level_name_short(min_val(cfg.active_level, allowed_max)));
+        const u32 sel_lv = min_val(cfg.active_level, allowed_max);
+        char rch = (sel_lv >= 1u && sel_lv <= 10u) ? cfg.level_ranks[sel_lv - 1u] : '-';
+        if (rch == 'S' || rch == 'A' || rch == 'B' || rch == 'C') {
+            std::snprintf(rows[2], sizeof(rows[2]), "PLAY LEVEL (%u/10)  : < %s [%c] >",
+                          allowed_max, level_name_short(sel_lv), rch);
+        } else {
+            std::snprintf(rows[2], sizeof(rows[2]), "PLAY LEVEL (%u/10)  : < %s >",
+                          allowed_max, level_name_short(sel_lv));
+        }
         std::snprintf(rows[3],  sizeof(rows[3]),  "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
         std::snprintf(rows[4],  sizeof(rows[4]),  "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
         std::snprintf(rows[5],  sizeof(rows[5]),  "4. PARTYMATCH SETUP (16P LAN + INTERNET) ->");

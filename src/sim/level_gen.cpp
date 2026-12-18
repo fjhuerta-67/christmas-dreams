@@ -725,16 +725,19 @@ void add_target(LevelData& out, CastKind kind, const Vec3& pos, const Vec3& axis
     t.patrol_axis  = normalize_or(axis, {1.0f, 0.0f, 0.0f});
     t.patrol_amp   = amp;
     t.patrol_speed = speed;
-    t.armor_tier   = (kind == CastKind::Pterodactyl || kind == CastKind::SantaBoss) ? 0u : min_val(armor_tier, static_cast<u8>(3u));
+    t.armor_tier   = (kind == CastKind::Pterodactyl || kind == CastKind::SantaBoss ||
+                      kind == CastKind::NutcrackerMech || kind == CastKind::FrostOwlQueen) ? 0u : min_val(armor_tier, static_cast<u8>(3u));
     switch (kind) {
-        case CastKind::CandyCane:   t.radius = 0.85f; t.max_joy =  55.0f; break;
-        case CastKind::GigglyElf:   t.radius = 0.85f; t.max_joy =  60.0f; break;
-        case CastKind::Penguin:     t.radius = 0.90f; t.max_joy =  75.0f; break;
-        case CastKind::Reindeer:    t.radius = 1.15f; t.max_joy =  95.0f; break;
-        case CastKind::PolarBear:   t.radius = 1.30f; t.max_joy = 150.0f; break;
-        case CastKind::NastyBird:   t.radius = 1.25f; t.max_joy =  70.0f; break;
-        case CastKind::Pterodactyl: t.radius = 2.60f; t.max_joy = 420.0f; break;
-        case CastKind::SantaBoss:   t.radius = 1.85f; t.max_joy = 750.0f; break;
+        case CastKind::CandyCane:      t.radius = 0.85f; t.max_joy =  55.0f; break;
+        case CastKind::GigglyElf:      t.radius = 0.85f; t.max_joy =  60.0f; break;
+        case CastKind::Penguin:        t.radius = 0.90f; t.max_joy =  75.0f; break;
+        case CastKind::Reindeer:       t.radius = 1.15f; t.max_joy =  95.0f; break;
+        case CastKind::PolarBear:      t.radius = 1.30f; t.max_joy = 150.0f; break;
+        case CastKind::NastyBird:      t.radius = 1.25f; t.max_joy =  70.0f; break;
+        case CastKind::Pterodactyl:    t.radius = 2.60f; t.max_joy = 420.0f; break;
+        case CastKind::NutcrackerMech: t.radius = 2.15f; t.max_joy = 480.0f; break;
+        case CastKind::FrostOwlQueen:  t.radius = 2.35f; t.max_joy = 580.0f; break;
+        case CastKind::SantaBoss:      t.radius = 1.85f; t.max_joy = 750.0f; break;
     }
     static constexpr f32 kArmorJoyMul[4] = {1.00f, 1.35f, 1.75f, 2.20f};
     t.max_joy *= kArmorJoyMul[t.armor_tier];
@@ -1397,6 +1400,33 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     };
     add_specials_fps(out, kL1Specials, sizeof(kL1Specials) / sizeof(kL1Specials[0]));
 
+    // M5 Duke-3D Interactive World Toys on L1: Gumdrop Jump-Pads, Moving Candy Elevators, Frozen Skating Rink & Blastable Secret Vaults!
+    out.jump_pads.push_back({{-15.2f, 0.0f,    8.5f}, 2.0f, 16.8f, {-2.2f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{ 15.2f, 0.0f,  -18.0f}, 2.0f, 16.8f, { 2.2f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{  0.0f, 0.0f, -118.0f}, 2.2f, 17.5f, { 0.0f, 0.0f,-2.0f}});
+    out.jump_pads.push_back({{-98.0f, 0.0f, -162.0f}, 2.2f, 17.8f, { 0.0f, 0.0f, 0.0f}});
+
+    out.elevators.push_back({{-25.5f, 0.0f, -164.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.85f, 0.0f});
+    out.elevators.push_back({{ 25.5f, 0.0f, -232.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.90f, 1.5f});
+
+    out.ice_patches.push_back({{-100.0f, 0.0f, -152.0f}, 54.0f, 44.0f, 0.0f});  // Entire D4 Frozen Igloo Highlands rink!
+
+    {
+        CrackWallSpawn cw1{};
+        cw1.box           = {{25.0f, 0.0f, 25.5f}, {28.2f, 3.6f, 28.7f}};
+        cw1.reward_pickup = PickupKind::GoldenStarCookie;
+        cw1.reward_pos    = {26.6f, 1.15f, 27.1f};
+        std::snprintf(cw1.label, sizeof(cw1.label), "CRACKED BAKERY 1-UP VAULT!");
+        out.crack_walls.push_back(cw1);
+
+        CrackWallSpawn cw2{};
+        cw2.box           = {{-43.5f, 0.0f, -206.5f}, {-40.3f, 3.6f, -203.3f}};
+        cw2.reward_pickup = PickupKind::UltimateTreatJar;
+        cw2.reward_pos    = {-41.9f, 1.15f, -204.9f};
+        std::snprintf(cw2.label, sizeof(cw2.label), "CRACKED TREAT JAR VAULT!");
+        out.crack_walls.push_back(cw2);
+    }
+
     out.spawn_pos = {0.0f, 1.3f, 22.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -1861,6 +1891,40 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     };
     add_specials_fps(out, kLvlFx, 4);
 
+    // M5 Duke-3D Interactive World Toys across L2, L4, L6, L7, L9, L10!
+    out.jump_pads.push_back({{-14.8f, 0.0f,  66.0f}, 2.0f, 17.2f, {-2.0f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{ 14.8f, 0.0f,  66.0f}, 2.0f, 17.2f, { 2.0f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{-31.5f, 0.0f, -14.0f}, 2.1f, 17.6f, {-1.8f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{ 31.5f, 0.0f, -14.0f}, 2.1f, 17.6f, { 1.8f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{  0.0f, 0.0f, -84.0f}, 2.2f, 18.0f, { 0.0f, 0.0f, 0.0f}});
+
+    out.elevators.push_back({{-28.5f, 0.0f,  79.0f}, {2.2f, 0.35f, 2.2f}, 5.0f, 0.85f, 0.0f});
+    out.elevators.push_back({{ 28.5f, 0.0f, -96.0f}, {2.2f, 0.35f, 2.2f}, 5.0f, 0.90f, 1.8f});
+
+    // Glacial Skating Ice Rink zones (huge on L2/L7 glacier worlds, dedicated West Skating Rink on warm levels!)
+    out.ice_patches.push_back({{-112.0f, 0.0f, 0.0f}, (lvl == 2u || lvl == 7u) ? 44.0f : 22.0f, (lvl == 2u || lvl == 7u) ? 36.0f : 22.0f, 0.0f});
+    if (lvl == 7u) {
+        out.ice_patches.push_back({{0.0f, 0.0f, 0.0f}, 24.0f, 26.0f, 0.0f});
+    } else if (lvl != 2u) {
+        mesh_add_box(out.vertices, out.indices, {-134.0f, 0.01f, -22.0f}, {-90.0f, 0.07f, 22.0f}, {0.56f, 0.90f, 1.00f}, MAT_GLACIAL_ICE, 0.15f);
+    }
+
+    {
+        CrackWallSpawn cw1{};
+        cw1.box           = {{22.5f, 0.0f, 106.5f}, {25.7f, 3.6f, 109.7f}};
+        cw1.reward_pickup = tier_heavy;
+        cw1.reward_pos    = {24.1f, 1.15f, 108.1f};
+        std::snprintf(cw1.label, sizeof(cw1.label), "CRACKED ARMORY STASH!");
+        out.crack_walls.push_back(cw1);
+
+        CrackWallSpawn cw2{};
+        cw2.box           = {{-146.5f, 0.0f, 30.5f}, {-143.3f, 3.6f, 33.7f}};
+        cw2.reward_pickup = PickupKind::UltimateTreatJar;
+        cw2.reward_pos    = {-144.9f, 1.15f, 32.1f};
+        std::snprintf(cw2.label, sizeof(cw2.label), "CRACKED GLACIER VAULT!");
+        out.crack_walls.push_back(cw2);
+    }
+
     out.spawn_pos = {0.0f, 1.3f, 114.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -2195,6 +2259,12 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
             add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, 3.0f, 1.8f, armor_tier_for_level(lvl, static_cast<int>(placed_birds)));
             ++placed_birds;
         }
+    }
+    // M5 Dedicated 6DoF Mid-Bosses guarding the North Reactor Sanctums on L5 & L8!
+    if (lvl == 5u) {
+        add_target(out, CastKind::NutcrackerMech, c_center(3, 1, 1) + Vec3{0.0f, 4.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 9.0f, 1.0f);
+    } else if (lvl == 8u) {
+        add_target(out, CastKind::FrostOwlQueen,  c_center(3, 1, 1) + Vec3{0.0f, 5.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 11.0f, 1.1f);
     }
 
     // 6. STRICT LEVEL-GATED 6DoF PICKUPS + UPPER-SHAFT BONUS POWER-UPS!

@@ -27,7 +27,12 @@ struct CdXInputState {
     DWORD           dwPacketNumber;
     CdXInputGamepad Gamepad;
 };
+struct CdXInputVibration {
+    WORD wLeftMotorSpeed;
+    WORD wRightMotorSpeed;
+};
 using XInputGetStateFn = DWORD(WINAPI*)(DWORD, CdXInputState*);
+using XInputSetStateFn = DWORD(WINAPI*)(DWORD, CdXInputVibration*);
 
 struct Win32State {
     PlatformWindow*     win   = nullptr;
@@ -44,6 +49,8 @@ struct Win32State {
     // Universal PC Gamepad state (Layer 1: XInput 0..3, Layer 2: winmm joyGetPosEx HID/DirectInput 0..15)
     bool             xinput_probed = false;
     XInputGetStateFn xinput_get    = nullptr;
+    XInputSetStateFn xinput_set    = nullptr;
+    DWORD            active_xslot  = 0;
     bool             prev_a = false, prev_b = false, prev_x = false, prev_y = false;
     bool             prev_lb = false, prev_rb = false, prev_r3 = false;
     bool             prev_start = false, prev_back = false;
@@ -86,6 +93,7 @@ void poll_windows_gamepad(PlatformInputState& input) {
         for (int i = 0; i < 3 && !g_w32.xinput_get; ++i) {
             if (HMODULE mod = LoadLibraryA(dlls[i])) {
                 g_w32.xinput_get = reinterpret_cast<XInputGetStateFn>(GetProcAddress(mod, "XInputGetState"));
+                g_w32.xinput_set = reinterpret_cast<XInputSetStateFn>(GetProcAddress(mod, "XInputSetState"));
             }
         }
     }
@@ -100,6 +108,7 @@ void poll_windows_gamepad(PlatformInputState& input) {
             if (g_w32.xinput_get(slot, &xs) == 0u) {
                 const auto& gp = xs.Gamepad;
                 input.pad_connected = true;
+                g_w32.active_xslot  = slot;
                 std::snprintf(input.pad_label, sizeof(input.pad_label), "XBOX/XINPUT P%u", static_cast<unsigned>(slot + 1u));
                 raw_lx = clamp_val(static_cast<f32>(gp.sThumbLX) / 32767.0f, -1.0f, 1.0f);
                 raw_ly = clamp_val(static_cast<f32>(gp.sThumbLY) / 32767.0f, -1.0f, 1.0f);
@@ -681,6 +690,14 @@ void platform_set_title(PlatformWindow& win, const char* title) {
     if (win.native_handle && title) {
         SetWindowTextA(static_cast<HWND>(win.native_handle), title);
     }
+}
+
+void platform_set_rumble(f32 low_freq, f32 high_freq) {
+    if (!g_w32.xinput_set) return;
+    CdXInputVibration vib{};
+    vib.wLeftMotorSpeed  = static_cast<WORD>(clamp_val(low_freq,  0.0f, 1.0f) * 65535.0f);
+    vib.wRightMotorSpeed = static_cast<WORD>(clamp_val(high_freq, 0.0f, 1.0f) * 65535.0f);
+    g_w32.xinput_set(g_w32.active_xslot, &vib);
 }
 
 f64 platform_time_sec() {

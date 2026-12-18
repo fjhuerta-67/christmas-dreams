@@ -948,8 +948,10 @@ void test_dashboard_config_menu_and_treat_jar() {
         dry_w.load_level_index(4u, 20261225ULL);
         snow_w.targets.clear(); snow_w.pickups.clear(); snow_w.level.special_props.clear();
         snow_w.level.keys.clear(); snow_w.level.locked_doors.clear();
+        snow_w.level.jump_pads.clear(); snow_w.level.elevators.clear(); snow_w.level.crack_walls.clear();
         dry_w.targets.clear();  dry_w.pickups.clear();  dry_w.level.special_props.clear();
         dry_w.level.keys.clear();  dry_w.level.locked_doors.clear();
+        dry_w.level.jump_pads.clear();  dry_w.level.elevators.clear();  dry_w.level.crack_walls.clear();
         std::vector<PbrVertex> sv, dv2;
         std::vector<u32> si, di2;
         snow_w.build_dynamic_mesh(snow_w.curr_cam_pos, snow_w.curr_cam_rot, sv, si);
@@ -1732,7 +1734,7 @@ void test_dashboard_config_menu_and_treat_jar() {
             CHECK(!cui.handle_menu(ed, cfg, 0.016f).open_secret_credits);
             CHECK(cui.handle_menu(ei, cfg, 0.016f).open_secret_credits);
 
-            // Render Hidden CDInteractive Credits Hall of Fame (Javier Huerta + fjhuerta@google.com + Antigravity)!
+            // Render Hidden CDInteractive Credits Hall of Fame (Javier Huerta + fjhuerta@gmail.com + Antigravity)!
             cui.start_secret_credits();
             CHECK(cui.cutscene == CutsceneMode::SecretCredits);
             cui.cutscene_time = 1.0f;
@@ -1981,6 +1983,106 @@ void test_m2_partymatch_and_campaign_locks() {
     }
 }
 
+// ==================== 22. M5 DUKE-3D WORLD TOYS, L5/L8 MID-BOSSES, RUMBLE, HIT-MARKERS & RANK TALLY ====================
+void test_m5_toys_bosses_and_ranks() {
+    using namespace cd;
+    Config cfg{};
+    GameWorld w{};
+    w.load_level_index(1u, 50501ULL);
+
+    // 22A: Level 1 spawns Gumdrop Jump-Pads, Moving Candy Elevators, Ice Skating Patches & Crackable Secret Walls!
+    CHECK(w.level.jump_pads.size() >= 4u);
+    CHECK(w.level.elevators.size() >= 2u);
+    CHECK(w.level.ice_patches.size() >= 1u);
+    CHECK(w.level.crack_walls.size() >= 2u);
+
+    // 22B: Gumdrop Jump-Pad launches Gingerbread Man skyward + emits haptic rumble!
+    const auto jp = w.level.jump_pads[0];
+    w.fps.reset({jp.pos.x, jp.pos.y + w.fps.radius + 0.05f, jp.pos.z}, 0.0f);
+    UnifiedInput idle{};
+    w.step(idle, cfg);
+    CHECK(w.fps.vel.y > 12.0f);
+    CHECK(w.rumble_high > 0.1f);
+
+    // 22C: Moving Candy-Cane Elevator oscillates & carries standing player vertically!
+    const auto el = w.level.elevators[0];
+    f32 y_start = w.elev_y[0];
+    w.fps.reset({el.base_pos.x, y_start + el.half_ext.y + w.fps.radius + 0.02f, el.base_pos.z}, 0.0f);
+    w.fps.vel = {};
+    for (int k = 0; k < 60; ++k) w.step(idle, cfg);
+    CHECK(std::fabs(w.elev_y[0] - y_start) > 0.35f);
+
+    // 22D: Slippery Ice Skating Patch engages low-friction glide & boosts skating momentum!
+    const auto ip = w.level.ice_patches[0];
+    w.fps.reset({ip.center.x + 18.0f, ip.y_level + w.fps.radius + 0.02f, ip.center.z - 10.0f}, 0.0f);
+    w.fps.vel = {};
+    UnifiedInput fwd{}; fwd.move_fwd = 1.0f;
+    for (int k = 0; k < 25; ++k) w.step(fwd, cfg);
+    CHECK(w.on_ice_now);
+    f32 speed_before_release = length(Vec3{w.fps.vel.x, 0.0f, w.fps.vel.z});
+    for (int k = 0; k < 20; ++k) w.step(idle, cfg);
+    f32 speed_gliding = length(Vec3{w.fps.vel.x, 0.0f, w.fps.vel.z});
+    CHECK(speed_before_release > 5.0f && speed_gliding > speed_before_release * 0.50f);  // True low-friction ice glide!
+
+    // 22E: Crackable Secret Wall shatters, removes solid collider, spawns reward pickup & awards +1000 PTS!
+    std::size_t pickups_before = w.pickups.size();
+    std::size_t cols_before    = w.active_colliders.size();
+    u32 score_before           = w.score;
+    bool broke = w.damage_crack_wall(0u, 150.0f, w.level.crack_walls[0].reward_pos);
+    CHECK(broke);
+    CHECK(w.crack_broken[0]);
+    CHECK(w.pickups.size() == pickups_before + 1u);
+    CHECK(w.active_colliders.size() == cols_before - 1u);
+    CHECK(w.score >= score_before + 1000u);
+    CHECK(w.hitmarker_timer > 0.0f);
+
+    // 22F: Dedicated 6DoF Mid-Bosses on L5 (Clockwork Nutcracker Mech) & L8 (Queen Frost-Owl) lock the Map Piece!
+    GameWorld w5{};
+    w5.load_level_index(5u, 50505ULL);
+    const TargetEntity* b5 = w5.active_boss();
+    CHECK(b5 != nullptr && b5->kind == CastKind::NutcrackerMech);
+    w5.dof6.reset(w5.level.map_piece_pos, Quat::identity());
+    w5.step(idle, cfg);
+    CHECK(!w5.map_piece_collected);  // Sealed while Nutcracker Mech is still grumpy!
+    // Befriend Nutcracker Mech -> Map Piece unseals!
+    for (auto& t : w5.targets) if (t.kind == CastKind::NutcrackerMech) t.is_ally = true;
+    CHECK(w5.active_boss() == nullptr);
+    w5.step(idle, cfg);
+    CHECK(w5.map_piece_collected);
+
+    GameWorld w8{};
+    w8.load_level_index(8u, 50508ULL);
+    const TargetEntity* b8 = w8.active_boss();
+    CHECK(b8 != nullptr && b8->kind == CastKind::FrostOwlQueen);
+    // Verify 3D sculpts for both Mid-Bosses & dynamic toys produce valid vertices!
+    std::vector<PbrVertex> dv;
+    std::vector<u32> di;
+    w8.build_dynamic_mesh(b8->pos + Vec3{0.0f, 0.0f, 12.0f}, Quat::identity(), dv, di, 1.0f);
+    CHECK(dv.size() > 600u && di.size() > 1000u);
+
+    // 22G: End-of-Level Rank Tally (S/A/B/C) + config.ini level_ranks persistence roundtrip!
+    for (auto& t : w.targets) t.is_ally = true;
+    for (std::size_t s = 0; s < w.secret_found.size(); ++s) w.secret_found[s] = true;
+    w.lives_lost_in_level = 0u;
+    CHECK(w.compute_level_rank() == 'S');
+    UiState tui{};
+    tui.start_level_tally(w);
+    CHECK(tui.cutscene == CutsceneMode::LevelTally);
+    CHECK(tui.tally.rank == 'S');
+    tui.cutscene_time = 2.0f;
+    std::vector<UiVertex> tv;
+    build_hud_and_menu_ui(w, cfg, tui, 1.777f, 60.0f, "HDR", tv);
+    CHECK(tv.size() > 1000u);
+
+    cfg.level_ranks[0] = 'S';
+    cfg.level_ranks[4] = 'A';
+    cfg.level_ranks[7] = 'B';
+    CHECK(save_config("build/test_m5_ranks.ini", cfg));
+    Config loaded{};
+    CHECK(load_config("build/test_m5_ranks.ini", loaded));
+    CHECK(loaded.level_ranks[0] == 'S' && loaded.level_ranks[4] == 'A' && loaded.level_ranks[7] == 'B');
+}
+
 }  // namespace
 
 int main() {
@@ -1993,6 +2095,7 @@ int main() {
     test_multithreaded_procedural_atlas();
     test_dashboard_config_menu_and_treat_jar();
     test_m2_partymatch_and_campaign_locks();
+    test_m5_toys_bosses_and_ranks();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

@@ -185,6 +185,7 @@ struct Config {
     u16        udp_port        = 27125;  // Dec 25!
     u32        pm_bot_count    = 7;      // 0..15 smart AI Gingerbread Bots for instant 16P PartyMatch!
     char       pm_join_addr[48]= "127.0.0.1:27125";
+    char       level_ranks[12] = "----------";  // Best S/A/B/C rank per campaign level L1..L10 ('-' = unranked)!
     u32        high_score      = 0;
 };
 

@@ -72,12 +72,14 @@ void FpsController::step(
     if (wish_len > 1.0f) wish *= (1.0f / wish_len);
 
     f32 max_speed = crouching ? kCrouchSpeed : (in.sprint ? kSprintSpeed : kWalkSpeed);
+    if (in.on_ice) max_speed *= 1.22f;
 
     if (grounded) {
-        // Apply crisp ground friction before acceleration.
+        // Apply crisp ground friction (or silky low-friction ice skating glide when on_ice!).
+        f32 fric = in.on_ice ? 0.95f : kGroundFric;
         f32 hspeed = std::sqrt(vel.x * vel.x + vel.z * vel.z);
         if (hspeed > 0.001f) {
-            f32 drop = hspeed * kGroundFric * dt;
+            f32 drop = hspeed * fric * dt;
             f32 next = max_val(0.0f, hspeed - drop) / hspeed;
             vel.x *= next;
             vel.z *= next;
@@ -101,7 +103,7 @@ void FpsController::step(
         f32 current_proj = vel.x * wish_dir.x + vel.z * wish_dir.z;
         f32 add_speed = max_speed - current_proj;
         if (add_speed > 0.0f) {
-            f32 accel_mul = grounded ? kGroundAccel : (can_jet ? 5.6f : kAirAccel);
+            f32 accel_mul = grounded ? (in.on_ice ? 2.8f : kGroundAccel) : (can_jet ? 5.6f : kAirAccel);
             f32 accel = accel_mul * max_speed * dt;
             if (accel > add_speed) accel = add_speed;
             vel.x += wish_dir.x * accel;

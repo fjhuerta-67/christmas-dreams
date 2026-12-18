@@ -70,8 +70,22 @@ int main(int argc, char** argv) {
     f32 victory_timer      = 0.0f;
     f32 level_clear_timer  = 0.0f;
     bool victory_shown     = false;
+    bool tally_shown       = false;
     bool hi_score_dirty    = false;
     bool intro_briefing_pending = true;
+    u32  pending_next_level     = 0u;
+    u32  pending_keep_score     = 0u;
+    i32  pending_keep_lives     = 3;
+
+    auto rank_score_val = [](char r) -> int {
+        return (r == 'S') ? 4 : (r == 'A' ? 3 : (r == 'B' ? 2 : (r == 'C' ? 1 : 0)));
+    };
+    auto record_best_rank = [&](u32 lv, char r) {
+        if (lv < 1u || lv > 10u) return;
+        if (rank_score_val(r) > rank_score_val(cfg.level_ranks[lv - 1u])) {
+            cfg.level_ranks[lv - 1u] = r;
+        }
+    };
 
     GameWorld world{};
     world.third_person = cfg.third_person;
@@ -82,6 +96,7 @@ int main(int argc, char** argv) {
         victory_timer     = 0.0f;
         level_clear_timer = 0.0f;
         victory_shown     = false;
+        tally_shown       = false;
         if (show_briefing) {
             ui_state.start_level_briefing(cfg.active_level);
             platform_set_mouse_lock(win, pin, false);
@@ -142,6 +157,12 @@ int main(int argc, char** argv) {
                     world.load_pacman_secret_level(ui_state.cutscene_level, current_seed);
                     renderer.upload_static_level(world.level.vertices, world.level.indices);
                     platform_set_mouse_lock(win, pin, true);
+                } else if (prev_cm == CutsceneMode::LevelTally && pending_next_level >= 1u) {
+                    u32 nxt = pending_next_level;
+                    pending_next_level = 0u;
+                    load_current_level(nxt, true);
+                    world.score = pending_keep_score;
+                    world.lives = pending_keep_lives;
                 } else if (prev_cm == CutsceneMode::LevelBriefing || prev_cm == CutsceneMode::OpeningBackstory) {
                     platform_set_mouse_lock(win, pin, true);
                 }
@@ -364,19 +385,21 @@ int main(int argc, char** argv) {
                         accum = 0.0;
                     }
 
-                    // Campaign Progression Auto-Advance: clearing Exit Gate (FPS) or Map Piece (6DoF) unlocks next level & saves!
+                    // Campaign Progression Auto-Advance: clearing Exit Gate (FPS) or Map Piece (6DoF) opens Doom Rank Tally & unlocks next level!
                     if (world.party.role == PartyRole::Off && !world.level.is_pacman_secret &&
-                        (world.exit_gate_reached || world.map_piece_collected) && cfg.active_level < 10u) {
+                        (world.exit_gate_reached || world.map_piece_collected) && cfg.active_level < 10u && !tally_shown) {
                         level_clear_timer += static_cast<f32>(dt);
-                        if (level_clear_timer >= 2.2f) {
+                        if (level_clear_timer >= 1.6f) {
+                            tally_shown = true;
+                            record_best_rank(cfg.active_level, world.compute_level_rank());
                             u32 next_lv = clamp_val(cfg.active_level + 1u, 1u, 10u);
                             if (next_lv > cfg.max_unlocked_level) cfg.max_unlocked_level = next_lv;
                             save_config("config.ini", cfg);
-                            u32 keep_score = world.score;
-                            i32 keep_lives = world.lives;
-                            load_current_level(next_lv, true);
-                            world.score = keep_score;
-                            world.lives = keep_lives;
+                            pending_next_level = next_lv;
+                            pending_keep_score = world.score;
+                            pending_keep_lives = world.lives;
+                            ui_state.start_level_tally(world);
+                            platform_set_mouse_lock(win, pin, false);
                             accum = 0.0;
                         }
                     }
@@ -386,6 +409,7 @@ int main(int argc, char** argv) {
                         victory_timer += static_cast<f32>(dt);
                         if (victory_timer >= 2.2f) {
                             victory_shown          = true;
+                            record_best_rank(10u, world.compute_level_rank());
                             cfg.campaign_completed = true;
                             cfg.max_unlocked_level = 10u;
                             save_config("config.ini", cfg);
@@ -415,7 +439,8 @@ int main(int argc, char** argv) {
         audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
         if (ui_state.cutscene == CutsceneMode::LevelBriefing || ui_state.cutscene == CutsceneMode::OpeningBackstory) {
             audio.set_track(MusicTrack::Briefing8Bit);
-        } else if (ui_state.cutscene == CutsceneMode::CartoonEnding || ui_state.cutscene == CutsceneMode::SecretCredits) {
+        } else if (ui_state.cutscene == CutsceneMode::CartoonEnding || ui_state.cutscene == CutsceneMode::SecretCredits ||
+                   ui_state.cutscene == CutsceneMode::LevelTally) {
             audio.set_track(MusicTrack::Ending8Bit);
         } else if (ui_state.cutscene == CutsceneMode::UltraSecretSplash || world.level.is_pacman_secret || world.fx_disco_timer > 0.0f) {
             audio.set_track(MusicTrack::Disco8Bit);
@@ -443,7 +468,9 @@ int main(int argc, char** argv) {
             lpose.biome = AcousticBiome::SnowPlaza;
         }
         audio.set_listener(lpose);
-        audio.set_atmosphere(world.compute_audio_atmosphere(!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None));
+        const bool live_play = !ui_state.menu_open && ui_state.cutscene == CutsceneMode::None;
+        platform_set_rumble(live_play ? world.rumble_low : 0.0f, live_play ? world.rumble_high : 0.0f);
+        audio.set_atmosphere(world.compute_audio_atmosphere(live_play));
         for (const auto& ev : world.pending_sfx) {
             audio.push_event(ev);
         }
@@ -483,6 +510,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    platform_set_rumble(0.0f, 0.0f);
     if (hi_score_dirty) save_config("config.ini", cfg);
     world.leave_partymatch();
     audio.stop();

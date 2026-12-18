@@ -52,8 +52,13 @@ u32 count_wall_blocks(const Vec3& a, const Vec3& b, const std::vector<Aabb>& col
     return hits;
 }
 
+bool is_boss_cast(CastKind k) {
+    return k == CastKind::Pterodactyl || k == CastKind::SantaBoss ||
+           k == CastKind::NutcrackerMech || k == CastKind::FrostOwlQueen;
+}
+
 const char* immunity_hint_for_cast(CastKind k, u32 boss_phase, u8 armor_tier) {
-    if (armor_tier >= 1u && k != CastKind::Pterodactyl && k != CastKind::SantaBoss) {
+    if (armor_tier >= 1u && !is_boss_cast(k)) {
         u8 need = min_weapon_tier_for_cast(k, boss_phase, armor_tier);
         if (need >= 4u) return "HEAVY ARMOR PLATE! USE [4] GRENADE OR [5] CREAM BFG!";
         if (need == 3u) return "ARMORED ELITE! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
@@ -61,14 +66,16 @@ const char* immunity_hint_for_cast(CastKind k, u32 boss_phase, u8 armor_tier) {
     }
     switch (k) {
         case CastKind::GigglyElf:
-        case CastKind::NastyBird:   return "ARMORED! FLUTE BOUNCED - USE [2] CANDY OR HIGHER!";
-        case CastKind::Penguin:     return "TOUGH PENGUIN! USE [3] PARTY POPPER OR HIGHER!";
-        case CastKind::Reindeer:    return "HEAVY ANTLERS! USE [4] GRENADE, [5] CREAM OR CLOSE [3]!";
-        case CastKind::PolarBear:   return "POLAR BEAR ARMOR! USE [4] GRENADE OR [5] CREAM BFG!";
-        case CastKind::Pterodactyl: return "CRYSTAL SCALES! USE [3] POPPER OR HIGHER!";
-        case CastKind::SantaBoss:   return (boss_phase >= 3u) ? "SANTA PHASE 3 SHIELD! USE [4] GRENADE OR [5] CREAM!"
-                                                              : "SANTA ARMOR! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
-        case CastKind::CandyCane:   break;
+        case CastKind::NastyBird:      return "ARMORED! FLUTE BOUNCED - USE [2] CANDY OR HIGHER!";
+        case CastKind::Penguin:        return "TOUGH PENGUIN! USE [3] PARTY POPPER OR HIGHER!";
+        case CastKind::Reindeer:       return "HEAVY ANTLERS! USE [4] GRENADE, [5] CREAM OR CLOSE [3]!";
+        case CastKind::PolarBear:      return "POLAR BEAR ARMOR! USE [4] GRENADE OR [5] CREAM BFG!";
+        case CastKind::Pterodactyl:    return "CRYSTAL SCALES! USE [3] POPPER OR HIGHER!";
+        case CastKind::NutcrackerMech: return "CLOCKWORK BRASS! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
+        case CastKind::FrostOwlQueen:  return "GLACIER FEATHERS! USE [4] CONFETTI GRENADE OR [5] CREAM BFG!";
+        case CastKind::SantaBoss:      return (boss_phase >= 3u) ? "SANTA PHASE 3 SHIELD! USE [4] GRENADE OR [5] CREAM!"
+                                                                 : "SANTA ARMOR! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
+        case CastKind::CandyCane:      break;
     }
     return "SWITCH TO A STRONGER WEAPON!";
 }
@@ -199,6 +206,26 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     key_collected.assign(level.keys.size(), false);
     door_unlocked.assign(level.locked_doors.size(), false);
     door_open_t.assign(level.locked_doors.size(), 0.0f);
+    elev_y.clear();
+    elev_prev_y.clear();
+    for (const auto& el : level.elevators) {
+        f32 s0 = 0.5f - 0.5f * std::cos(el.phase);
+        f32 y0 = el.base_pos.y + s0 * el.travel_y;
+        elev_y.push_back(y0);
+        elev_prev_y.push_back(y0);
+    }
+    crack_hp.assign(level.crack_walls.size(), 100.0f);
+    crack_broken.assign(level.crack_walls.size(), false);
+    jump_pad_cd      = 0.0f;
+    on_ice_now       = false;
+    rumble_low       = 0.0f;
+    rumble_high      = 0.0f;
+    hitmarker_timer  = 0.0f;
+    hitmarker_crit   = false;
+    hitmarker_immune = false;
+    streak_count     = 0u;
+    streak_timer     = 0.0f;
+    crack_broken_cnt = 0u;
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
 
@@ -322,6 +349,17 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     key_collected.clear();
     door_unlocked.clear();
     door_open_t.clear();
+    elev_y.clear();
+    elev_prev_y.clear();
+    crack_hp.clear();
+    crack_broken.clear();
+    jump_pad_cd = 0.0f;
+    on_ice_now  = false;
+    rumble_low  = 0.0f;
+    rumble_high = 0.0f;
+    hitmarker_timer = 0.0f;
+    streak_count    = 0u;
+    streak_timer    = 0.0f;
     rebuild_active_colliders();
 
     crumb_meter            = 100.0f;
@@ -452,6 +490,14 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     pickup_banner_timer  = max_val(0.0f, pickup_banner_timer - kSimDt);
     locked_hint_cooldown = max_val(0.0f, locked_hint_cooldown - kSimDt);
     score_popup_timer    = max_val(0.0f, score_popup_timer - kSimDt);
+    jump_pad_cd          = max_val(0.0f, jump_pad_cd - kSimDt);
+    rumble_low           = max_val(0.0f, rumble_low  - kSimDt * 3.8f);
+    rumble_high          = max_val(0.0f, rumble_high - kSimDt * 5.2f);
+    hitmarker_timer      = max_val(0.0f, hitmarker_timer - kSimDt);
+    if (streak_timer > 0.0f) {
+        streak_timer = max_val(0.0f, streak_timer - kSimDt);
+        if (streak_timer <= 0.0f) streak_count = 0u;
+    }
     if (combo_timer > 0.0f) {
         combo_timer = max_val(0.0f, combo_timer - kSimDt);
         if (combo_timer <= 0.0f) combo_mult = 1u;
@@ -774,6 +820,40 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     bool cocoa_boost = (super_cocoa_timer > 0.0f);
     if (level.mode == LevelMode::OnFootFPS) {
+        // Step Moving Candy-Cane Elevators & carry player smoothly when riding!
+        for (std::size_t ei = 0; ei < level.elevators.size() && ei < elev_y.size(); ++ei) {
+            const auto& el = level.elevators[ei];
+            elev_prev_y[ei] = elev_y[ei];
+            f32 s = 0.5f - 0.5f * std::cos(sim_time * el.speed + el.phase);
+            elev_y[ei] = el.base_pos.y + s * el.travel_y;
+            f32 dy = elev_y[ei] - elev_prev_y[ei];
+            if (elev_collider_base + ei < active_colliders.size()) {
+                Vec3 c{el.base_pos.x, elev_y[ei], el.base_pos.z};
+                active_colliders[elev_collider_base + ei] = {c - el.half_ext, c + el.half_ext};
+            }
+            // Carry player smoothly if standing directly on top of the elevator deck!
+            f32 prev_top = elev_prev_y[ei] + el.half_ext.y;
+            f32 feet_y   = fps.pos.y - fps.radius;
+            if (std::fabs(fps.pos.x - el.base_pos.x) <= el.half_ext.x + 0.45f &&
+                std::fabs(fps.pos.z - el.base_pos.z) <= el.half_ext.z + 0.45f &&
+                feet_y >= prev_top - 0.35f && feet_y <= prev_top + 0.55f) {
+                fps.pos.y += dy;
+                if (dy < 0.0f && fps.vel.y <= 0.1f) fps.grounded = true;
+            }
+        }
+
+        // Detect Slippery Glacial Ice Skating Patches underfoot!
+        on_ice_now = false;
+        f32 feet_now = fps.pos.y - fps.radius;
+        for (const auto& ip : level.ice_patches) {
+            if (std::fabs(fps.pos.x - ip.center.x) <= ip.half_x &&
+                std::fabs(fps.pos.z - ip.center.z) <= ip.half_z &&
+                std::fabs(feet_now - ip.y_level) <= 0.55f) {
+                on_ice_now = true;
+                break;
+            }
+        }
+
         FpsInput fi{};
         fi.move_right = in.move_right * (cocoa_boost ? 1.25f : 1.0f);
         fi.move_fwd   = in.move_fwd   * (cocoa_boost ? 1.25f : 1.0f);
@@ -785,8 +865,30 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.has_jetpack      = has_jetpack;
         fi.infinite_jetpack = (invincible_timer > 0.0f || super_cocoa_timer > 0.0f);
         fi.sprint           = in.sprint_boost || cocoa_boost || (spring_boots_timer > 0.0f);
+        fi.on_ice           = on_ice_now;
         fi.jump_mul         = (spring_boots_timer > 0.0f) ? 1.62f : 1.0f;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
+
+        // Gumdrop Spring Jump-Pads: high-arc vertical launch onto rooftops & balconies!
+        if (jump_pad_cd <= 0.0f) {
+            f32 fy = fps.pos.y - fps.radius;
+            for (const auto& jp : level.jump_pads) {
+                f32 dx = fps.pos.x - jp.pos.x;
+                f32 dz = fps.pos.z - jp.pos.z;
+                if ((dx * dx + dz * dz) <= (jp.radius * jp.radius) && std::fabs(fy - jp.pos.y) <= 1.25f) {
+                    fps.vel.y    = max_val(fps.vel.y, jp.launch_vy);
+                    fps.vel.x   += jp.launch_hz.x;
+                    fps.vel.z   += jp.launch_hz.z;
+                    fps.grounded = false;
+                    jump_pad_cd  = 0.38f;
+                    add_rumble(0.45f, 0.72f);
+                    emit_sfx(SfxKind::BubblePop, jp.pos, {}, 1.05f, 0.68f, false);
+                    emit_sfx(SfxKind::PickupChime, jp.pos, {}, 0.70f, 1.45f, true);
+                    break;
+                }
+            }
+        }
+
         // Belt-and-suspenders safety net: impossible to ever fall into the void!
         if (fps.pos.y < -12.0f) {
             fps.reset(level.spawn_pos, fps.yaw);
@@ -848,12 +950,22 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
-                map_piece_collected = true;
-                face_happy_timer    = 2.2f;
-                award_level_clear_bonus();
-                emit_sfx(SfxKind::SecretFlourish, level.map_piece_pos, {}, 1.15f, 1.0f, true);
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
-                pickup_banner_timer = 3.2f;
+                if (active_boss() != nullptr) {
+                    if (locked_hint_cooldown <= 0.0f) {
+                        locked_hint_cooldown = 1.8f;
+                        pickup_banner_timer  = 2.6f;
+                        std::snprintf(pickup_banner, sizeof(pickup_banner), "MAP PIECE SEALED! BEFRIEND THE SANCTUM BOSS FIRST!");
+                        emit_sfx(SfxKind::ArmorRicochet, level.map_piece_pos, {}, 0.95f, 0.85f, true);
+                    }
+                } else {
+                    map_piece_collected = true;
+                    face_happy_timer    = 2.2f;
+                    award_level_clear_bonus();
+                    add_rumble(0.55f, 0.65f);
+                    emit_sfx(SfxKind::SecretFlourish, level.map_piece_pos, {}, 1.15f, 1.0f, true);
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
+                    pickup_banner_timer = 3.2f;
+                }
             }
         }
     }
@@ -976,8 +1088,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             const f32 amb_r  = (level.mode == LevelMode::OnFootFPS) ? 26.0f : 34.0f;
             const f32 amb_dy = (level.mode == LevelMode::OnFootFPS) ? 5.5f  : 26.0f;
             for (auto& g : targets) {
-                if (g.is_ally || g.alerted || g.patrol_amp <= 0.01f ||
-                    g.kind == CastKind::Pterodactyl || g.kind == CastKind::SantaBoss) continue;
+                if (g.is_ally || g.alerted || g.patrol_amp <= 0.01f || is_boss_cast(g.kind)) continue;
                 Vec3 gd = g.pos - player_pos;
                 if (length(gd) <= amb_r && std::fabs(gd.y) <= amb_dy) {
                     g.alerted        = true;
@@ -1242,7 +1353,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         target.alerted   = true;
         target.joy       = min_val(target.max_joy, target.joy + amt);
         target.hit_flash = 1.0f;
-        if (target.patrol_amp > 0.01f && target.kind != CastKind::Pterodactyl && target.kind != CastKind::SantaBoss) {
+        if (target.patrol_amp > 0.01f && !is_boss_cast(target.kind)) {
             Vec3 away = target.pos - push_from;
             if (level.mode == LevelMode::OnFootFPS) away.y = 0.0f;
             away = normalize_or(away, {0.0f, 0.0f, 1.0f});
@@ -1271,25 +1382,39 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             // Award Arcade Conversion Score * Live Friendship Streak Combo + Rooftop Sniper Longshot Bonus!
             u32 base_pts = 300u;
             switch (target.kind) {
-                case CastKind::CandyCane:   base_pts = 250u;   break;
-                case CastKind::GigglyElf:   base_pts = 300u;   break;
-                case CastKind::Penguin:     base_pts = 350u;   break;
-                case CastKind::Reindeer:    base_pts = 400u;   break;
-                case CastKind::NastyBird:   base_pts = 450u;   break;
-                case CastKind::PolarBear:   base_pts = 500u;   break;
-                case CastKind::Pterodactyl: base_pts = 2500u;  break;
-                case CastKind::SantaBoss:   base_pts = 10000u; break;
+                case CastKind::CandyCane:      base_pts = 250u;   break;
+                case CastKind::GigglyElf:      base_pts = 300u;   break;
+                case CastKind::Penguin:        base_pts = 350u;   break;
+                case CastKind::Reindeer:       base_pts = 400u;   break;
+                case CastKind::NastyBird:      base_pts = 450u;   break;
+                case CastKind::PolarBear:      base_pts = 500u;   break;
+                case CastKind::Pterodactyl:    base_pts = 2500u;  break;
+                case CastKind::NutcrackerMech: base_pts = 4500u;  break;
+                case CastKind::FrostOwlQueen:  base_pts = 5500u;  break;
+                case CastKind::SantaBoss:      base_pts = 10000u; break;
             }
             bool snipe = (zoom_mag > 1.35f) && (length(target.pos - player_pos) >= 30.0f);
             u32 gained = base_pts * combo_mult + (snipe ? 200u : 0u);
             add_score(gained, snipe ? "SNIPER ALLY!" : (combo_mult >= 2u ? "COMBO ALLY!" : "NEW ALLY!"));
-            combo_mult  = min_val(combo_mult + 1u, 5u);
-            combo_timer = 6.0f;
+            combo_mult   = min_val(combo_mult + 1u, 5u);
+            combo_timer  = 6.0f;
+            streak_count = min_val(streak_count + 1u, 99u);
+            streak_timer = 5.5f;
+            trigger_hitmarker(true, false);
+            add_rumble(0.42f, 0.78f);
 
             if (target.kind == CastKind::Pterodactyl) {
                 emit_sfx(SfxKind::VoiceAllyCheer, target.pos, {}, 1.25f, 0.85f, false);
                 pickup_banner_timer = 4.0f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "PTERODACTYL BEFRIENDED! READY FOR 6DOF SKIES!");
+            } else if (target.kind == CastKind::NutcrackerMech) {
+                emit_sfx(SfxKind::SecretFlourish, target.pos, {}, 1.20f, 1.05f, true);
+                pickup_banner_timer = 4.2f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NUTCRACKER MECH BEFRIENDED! GRAB THE MAP PIECE!");
+            } else if (target.kind == CastKind::FrostOwlQueen) {
+                emit_sfx(SfxKind::SecretFlourish, target.pos, {}, 1.20f, 1.12f, true);
+                pickup_banner_timer = 4.2f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "QUEEN FROST-OWL BEFRIENDED! SANCTUM UNSEALED!");
             } else if (target.kind == CastKind::SantaBoss) {
                 emit_sfx(SfxKind::VoiceSantaHoHoHo, target.pos, {}, 1.35f, 1.05f, false);
                 emit_sfx(SfxKind::SecretFlourish, target.pos, {}, 1.20f, 1.0f, true);
@@ -1308,6 +1433,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         target.alerted = true;
         if (!weapon_can_affect_cast(w, target.kind, target.boss_phase, hit_dist, target.armor_tier)) {
             target.hit_flash = 0.75f;
+            trigger_hitmarker(false, true);
+            add_rumble(0.18f, 0.35f);
             emit_sfx(SfxKind::ArmorRicochet, target.pos, {}, 1.05f, 1.0f, false);
             if (ricochet_hint_cd <= 0.0f) {
                 ricochet_hint_cd    = 1.45f;
@@ -1316,6 +1443,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
             return false;
         }
+        trigger_hitmarker(false, false);
+        add_rumble(0.20f, 0.42f);
         apply_joy(target, amt, push_from);
         return true;
     };
@@ -1323,6 +1452,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
         if (invincible_timer > 0.0f || nibble_cooldown > 0.0f) return;
         nibble_cooldown = 0.95f;  // Fair anti-pileup nibble grace window!
+        add_rumble(0.75f, 0.55f);
         bool bleeped = record_nibble(attacker_id, base_loss * nibble_damage_scale(cfg.difficulty));
         face_hurt_timer = 0.65f;
         if (bleeped) {
@@ -1374,8 +1504,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         const bool player_sprinting = !is_6dof_lvl && (length(Vec3{fps.vel.x, 0.0f, fps.vel.z}) > 8.5f);
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
             auto& cand = targets[idx];
-            if (cand.is_ally || cand.patrol_amp <= 0.01f ||
-                cand.kind == CastKind::Pterodactyl || cand.kind == CastKind::SantaBoss) continue;
+            if (cand.is_ally || cand.patrol_amp <= 0.01f || is_boss_cast(cand.kind)) continue;
             Vec3 dp = player_pos - cand.pos;
             f32 dist_c = length(dp);
             f32 sight_r = is_6dof_lvl ? 28.0f : (cand.alerted ? 28.0f : 22.0f);
@@ -1426,7 +1555,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (t.is_ally) {
             t.laugh_phase += kSimDt * 8.0f;
             // Befriended Ally Companion AI: follow player gently at 6-11m & toss Golden Joy Sparkles at hungry foes!
-            if (t.patrol_amp > 0.01f && t.kind != CastKind::Pterodactyl && t.kind != CastKind::SantaBoss) {
+            if (t.patrol_amp > 0.01f && !is_boss_cast(t.kind)) {
                 Vec3 to_p = player_pos - t.pos;
                 if (!is_6dof_lvl) to_p.y = 0.0f;
                 f32 dp = length(to_p);
@@ -1487,6 +1616,60 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_aim_pos, active_colliders)) {
                     t.ai_state    = EnemyAiState::Windup;
                     t.state_timer = 0.55f;
+                }
+            }
+            continue;
+        }
+
+        // BOSS 1B: L5 CLOCKWORK NUTCRACKER MECH MID-BOSS (Hovering 6DoF Toy-Soldier Sentinel!)
+        if (t.kind == CastKind::NutcrackerMech) {
+            f32 a = sim_time * 0.85f;
+            Vec3 orbit = t.base_pos + Vec3{std::cos(a) * 9.5f, std::sin(sim_time * 1.6f) * 4.5f, std::sin(a) * 8.5f};
+            t.pos = lerp(t.pos, orbit, min_val(1.0f, kSimDt * 2.4f));
+            if (dist_p < 58.0f && sim_time > 1.2f) {
+                if (t.ai_state == EnemyAiState::Windup) {
+                    if (t.state_timer <= 0.0f) {
+                        // 4-way spinning Peppermint Waves + Twin aimed Candy-Cannon Gift Bombs!
+                        for (int k = -1; k <= 1; k += 2) {
+                            Vec3 v = normalize_or(dir_p + fside * (static_cast<f32>(k) * 0.14f), dir_p) * (20.0f * diff_aggro);
+                            spawn_proj(ProjectileKind::GiftBomb, t.pos + fside * (static_cast<f32>(k) * 1.25f), v, 0.45f, 12.0f, static_cast<i32>(i), false);
+                        }
+                        for (int k = 0; k < 4; ++k) {
+                            f32 ang = static_cast<f32>(k) * (kPi * 0.5f) + sim_time;
+                            Vec3 v{std::cos(ang) * 16.0f * diff_aggro, std::sin(ang * 2.0f) * 3.0f, std::sin(ang) * 16.0f * diff_aggro};
+                            spawn_proj(ProjectileKind::PeppermintWave, t.pos, v, 0.46f, 10.0f, static_cast<i32>(i), false);
+                        }
+                        t.ai_state        = EnemyAiState::Patrol;
+                        t.attack_cooldown = 2.4f / diff_aggro;
+                    }
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_aim_pos, active_colliders)) {
+                    t.ai_state    = EnemyAiState::Windup;
+                    t.state_timer = 0.50f;
+                }
+            }
+            continue;
+        }
+
+        // BOSS 1C: L8 QUEEN FROST-OWL MID-BOSS (Sweeping 6DoF Crystalline Aviary Sovereign!)
+        if (t.kind == CastKind::FrostOwlQueen) {
+            f32 a = sim_time * 0.92f;
+            Vec3 orbit = t.base_pos + Vec3{std::sin(a) * 12.0f, std::cos(a * 1.5f) * 5.8f, std::cos(a) * 9.0f};
+            t.pos = lerp(t.pos, orbit, min_val(1.0f, kSimDt * 2.5f));
+            if (dist_p < 64.0f && sim_time > 1.2f) {
+                if (t.ai_state == EnemyAiState::Windup) {
+                    if (t.state_timer <= 0.0f) {
+                        // 5-fan Crystalline Ice-Dart Volley + Central Glacial SnowBoulder!
+                        for (int k = -2; k <= 2; ++k) {
+                            Vec3 v = normalize_or(dir_p + fside * (static_cast<f32>(k) * 0.14f) + Vec3{0.0f, (k & 1) ? 0.08f : -0.05f, 0.0f}, dir_p) * (22.0f * diff_aggro);
+                            spawn_proj(ProjectileKind::IceDart, t.pos + dir_p * 1.8f, v, 0.42f, 11.0f, static_cast<i32>(i), false);
+                        }
+                        spawn_proj(ProjectileKind::SnowBoulder, t.pos + dir_p * 2.2f, dir_p * (17.5f * diff_aggro), 0.56f, 15.0f, static_cast<i32>(i), false);
+                        t.ai_state        = EnemyAiState::Patrol;
+                        t.attack_cooldown = 2.2f / diff_aggro;
+                    }
+                } else if (t.attack_cooldown <= 0.0f && enemy_has_los(t.pos, player_aim_pos, active_colliders)) {
+                    t.ai_state    = EnemyAiState::Windup;
+                    t.state_timer = 0.48f;
                 }
             }
             continue;
@@ -1741,6 +1924,15 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (confetti_bursts.size() < 10u) {
             confetti_bursts.push_back({pos, 0.0f, 0.72f, static_cast<u32>(tick_count * 73u + 17u)});
         }
+        // Confetti Grenade AoE shatters nearby Duke-3D Crackable Secret Walls immediately!
+        for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+            if (crack_broken[cw]) continue;
+            Vec3 wc = (level.crack_walls[cw].box.min + level.crack_walls[cw].box.max) * 0.5f;
+            if (length(wc - pos) <= kBlastR + 2.2f) {
+                damage_crack_wall(cw, 150.0f, pos);
+            }
+        }
+        add_rumble(0.85f, 0.72f);
         bubble_pop_events += 2u;  // Crisp celebratory double-POP SFX on confetti blast!
         emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, pos, {}, 1.25f, 1.0f, false);
     };
@@ -1839,6 +2031,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             gr.from_ally = true;
             if (projectiles.size() < 48u) projectiles.push_back(gr);
             alert_nearby_guards(player_pos, 26.0f);  // Loud mortar thoomp!
+            add_rumble(0.45f, 0.30f);
             emit_sfx(SfxKind::WeaponConfettiGrenadeLaunch, muzzle, dir * 18.0f, 1.05f, 1.0f, true);
             last_pulse.start      = muzzle;
             last_pulse.end        = muzzle + dir * 2.2f;
@@ -1858,6 +2051,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
             if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
+            add_rumble(active_weapon == WeaponSlot::WhippedCreamLauncher ? 0.80f : (active_weapon == WeaponSlot::PartyPopper ? 0.36f : 0.14f),
+                       active_weapon == WeaponSlot::WhippedCreamLauncher ? 0.65f : 0.22f);
             if (cocoa_boost) joy_dmg *= 2.0f;
             fire_cooldown = (rapid_fire_timer > 0.0f) ? (cd_sec * 0.48f) : cd_sec;
 
@@ -1883,6 +2078,19 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
             Vec3 impact = origin + dir * best_t;
             bool any_hit = false;
+            // Direct-hit & BFG/Popper blast damage on Duke-3D Crackable Secret Walls!
+            for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+                if (crack_broken[cw]) continue;
+                const Aabb& wb = level.crack_walls[cw].box;
+                Vec3 cl{clamp_val(impact.x, wb.min.x, wb.max.x), clamp_val(impact.y, wb.min.y, wb.max.y), clamp_val(impact.z, wb.min.z, wb.max.z)};
+                f32 wd = length(impact - cl);
+                if (wd <= max_val(0.35f, splash_r * 0.85f)) {
+                    f32 cdmg = (active_weapon == WeaponSlot::WhippedCreamLauncher) ? 150.0f
+                             : (active_weapon == WeaponSlot::PartyPopper)          ? 55.0f : 26.0f;
+                    damage_crack_wall(cw, cdmg, impact);
+                    any_hit = true;
+                }
+            }
             if (hit_idx >= 0) {
                 if (apply_weapon_joy(targets[static_cast<std::size_t>(hit_idx)], active_weapon, joy_dmg, origin, best_t)) {
                     any_hit = true;
@@ -2048,11 +2256,91 @@ void GameWorld::rebuild_active_colliders() {
             active_colliders.push_back(level.locked_doors[d].closed_box);
         }
     }
+    for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        if (!crack_broken[cw]) {
+            active_colliders.push_back(level.crack_walls[cw].box);
+        }
+    }
+    elev_collider_base = active_colliders.size();
+    for (std::size_t ei = 0; ei < level.elevators.size() && ei < elev_y.size(); ++ei) {
+        const auto& el = level.elevators[ei];
+        Vec3 c{el.base_pos.x, elev_y[ei], el.base_pos.z};
+        active_colliders.push_back({c - el.half_ext, c + el.half_ext});
+    }
+}
+
+void GameWorld::add_rumble(f32 low_freq, f32 high_freq) {
+    rumble_low  = clamp_val(max_val(rumble_low,  low_freq),  0.0f, 1.0f);
+    rumble_high = clamp_val(max_val(rumble_high, high_freq), 0.0f, 1.0f);
+}
+
+void GameWorld::trigger_hitmarker(bool crit, bool immune) {
+    hitmarker_timer  = crit ? 0.28f : 0.16f;
+    hitmarker_crit   = crit;
+    hitmarker_immune = immune;
+}
+
+bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos) {
+    if (idx >= level.crack_walls.size() || idx >= crack_broken.size() || crack_broken[idx]) return false;
+    crack_hp[idx] = max_val(0.0f, crack_hp[idx] - dmg);
+    trigger_hitmarker(crack_hp[idx] <= 0.0f, false);
+    if (crack_hp[idx] > 0.0f) {
+        emit_sfx(SfxKind::CookieCrunch, hit_pos, {}, 0.85f, 0.85f, false);
+        add_rumble(0.30f, 0.35f);
+        return false;
+    }
+    crack_broken[idx] = true;
+    ++crack_broken_cnt;
+    const auto& cw = level.crack_walls[idx];
+    Vec3 ctr = (cw.box.min + cw.box.max) * 0.5f;
+    // Burst 24 golden gingerbread rubble chunks & spawn the hidden reward pickup!
+    static constexpr u32 kWallRgb[4] = {0x9E4B1Cu, 0xB35C26u, 0xFFD433u, 0xFFFDF8u};
+    for (int k = 0; k < 24 && eaten_crumbs.size() < 64u; ++k) {
+        f32 az = static_cast<f32>(k) * 2.39996f;
+        f32 sp = 3.2f + static_cast<f32>((k * 5) % 5) * 1.4f;
+        CrumbParticle cp{};
+        cp.pos     = ctr + Vec3{std::cos(az) * 0.6f, static_cast<f32>(k % 4) * 0.65f - 0.6f, std::sin(az) * 0.6f};
+        cp.vel     = {std::cos(az) * sp, 3.8f + static_cast<f32>(k % 3) * 1.6f, std::sin(az) * sp};
+        cp.radius  = 0.16f + static_cast<f32>(k % 3) * 0.06f;
+        cp.max_age = 1.45f;
+        cp.rgb     = kWallRgb[k % 4];
+        eaten_crumbs.push_back(cp);
+    }
+    PickupEntity reward{};
+    reward.kind     = cw.reward_pickup;
+    reward.base_pos = cw.reward_pos;
+    reward.cur_pos  = cw.reward_pos;
+    reward.active   = true;
+    pickups.push_back(reward);
+    rebuild_active_colliders();
+    add_score(1000u, "CRACKED SECRET WALL!");
+    add_rumble(0.95f, 0.85f);
+    emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, ctr, {}, 1.20f, 0.82f, false);
+    emit_sfx(SfxKind::SecretFlourish, ctr, {}, 1.05f, 1.08f, true);
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "SMASHED! %s", cw.label[0] ? cw.label : "SECRET VAULT OPEN!");
+    pickup_banner_timer = 3.4f;
+    return true;
+}
+
+char GameWorld::compute_level_rank(f32* out_par_sec) const {
+    const f32 par = (level.mode == LevelMode::Flight6DoF) ? 240.0f : 300.0f;
+    if (out_par_sec) *out_par_sec = par;
+    f32 ally_ratio   = targets.empty() ? 1.0f : (static_cast<f32>(allies_count()) / static_cast<f32>(targets.size()));
+    f32 secret_ratio = level.secrets.empty() ? 1.0f : (static_cast<f32>(secrets_found_count()) / static_cast<f32>(level.secrets.size()));
+    f32 pts = 0.0f;
+    pts += ally_ratio * 40.0f;
+    pts += secret_ratio * 25.0f;
+    pts += (sim_time <= par) ? 20.0f : (sim_time <= par * 1.5f ? 12.0f : 5.0f);
+    pts += (lives_lost_in_level == 0u) ? 15.0f : (lives_lost_in_level == 1u ? 7.0f : 0.0f);
+    if (pts >= 85.0f && lives_lost_in_level == 0u) return 'S';
+    if (pts >= 70.0f) return 'A';
+    if (pts >= 50.0f) return 'B';
+    return 'C';
 }
 
 const TargetEntity* GameWorld::active_boss() const {
     for (const auto& t : targets) {
-        if ((t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss) && !t.is_ally) {
+        if (is_boss_cast(t.kind) && !t.is_ally) {
             return &t;
         }
     }
@@ -2236,7 +2524,7 @@ void GameWorld::build_dynamic_mesh(
     // 1. Toy-Story Sculpted Cast (with Overhead 3D Life Meters, Telegraphs, Frustum Cull & Distance LOD!)
     for (std::size_t i = 0; i < targets.size(); ++i) {
         const auto& t = targets[i];
-        bool is_boss = (t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss);
+        bool is_boss = is_boss_cast(t.kind);
         f32 dist = 0.0f;
         if (!in_view(t.pos, is_boss ? 5.2f : max_val(t.radius * 2.4f, 2.2f), is_boss ? 240.0f : 135.0f, dist)) {
             continue;
@@ -2428,6 +2716,32 @@ void GameWorld::build_dynamic_mesh(
         if (!in_view((mn + mx) * 0.5f, length(mx - mn) * 0.5f + 1.5f, 195.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 34.0f);
         sculpt_locked_door(verts, indices, mn, mx, ld.color, sim_time);
+    }
+
+    // 1E. M5 Duke-3D Interactive World Toys: Gumdrop Jump-Pads, Moving Candy Elevators & Cracked Secret Walls!
+    for (const auto& jp : level.jump_pads) {
+        f32 dist = 0.0f;
+        if (!in_view(jp.pos, jp.radius + 1.5f, 130.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 30.0f);
+        sculpt_jump_pad(verts, indices, jp.pos, jp.radius, sim_time);
+    }
+    for (std::size_t ei = 0; ei < level.elevators.size() && ei < elev_y.size(); ++ei) {
+        const auto& el = level.elevators[ei];
+        f32 ey = lerp_val(elev_prev_y[ei], elev_y[ei], interp_alpha);
+        Vec3 ctr{el.base_pos.x, ey, el.base_pos.z};
+        f32 dist = 0.0f;
+        if (!in_view(ctr, el.travel_y + 3.5f, 160.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 34.0f);
+        sculpt_elevator_platform(verts, indices, ctr, el.half_ext, el.base_pos.y, el.travel_y, sim_time);
+    }
+    for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        if (crack_broken[cw]) continue;
+        const auto& w = level.crack_walls[cw];
+        Vec3 ctr = (w.box.min + w.box.max) * 0.5f;
+        f32 dist = 0.0f;
+        if (!in_view(ctr, length(w.box.max - w.box.min) * 0.6f + 1.5f, 145.0f, dist)) continue;
+        f32 dmg_r = clamp_val(1.0f - (crack_hp[cw] / 100.0f), 0.0f, 1.0f);
+        sculpt_crack_wall(verts, indices, w.box.min, w.box.max, dmg_r, sim_time);
     }
 
     // 2. Signature High-Contrast Weapon FX (distinct per Friendship Arsenal slot!).
@@ -2763,8 +3077,8 @@ AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay) const 
         Vec3 d  = t.pos - player_pos;
         f32 dist = length(d);
 
-        // Active Bosses (L2 Pterodactyl / L10 3-Phase Santa Claus)
-        if (t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss) {
+        // Active Bosses (L2 Pterodactyl, L5 Nutcracker Mech, L8 Queen Frost-Owl, L10 3-Phase Santa Claus!)
+        if (is_boss_cast(t.kind)) {
             if (dist < 68.0f) {
                 f32 prox = clamp_val(1.0f - (dist - 14.0f) / 54.0f, 0.35f, 1.0f);
                 f32 ph_b = (t.kind == CastKind::SantaBoss)

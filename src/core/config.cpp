@@ -261,6 +261,12 @@ void apply_kv(const char* key, const char* val, Config& c) {
         c.max_unlocked_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
     } else if (eq(key, "campaign_completed")) {
         c.campaign_completed = parse_bool(val, c.campaign_completed);
+    } else if (eq(key, "level_ranks")) {
+        for (int i = 0; i < 10; ++i) {
+            char ch = (val[i] != '\0') ? val[i] : '-';
+            c.level_ranks[i] = (ch == 'S' || ch == 'A' || ch == 'B' || ch == 'C') ? ch : '-';
+        }
+        c.level_ranks[10] = '\0';
     } else if (eq(key, "high_score")) {
         c.high_score = static_cast<u32>(std::strtoul(val, nullptr, 10));
     } else if (eq(key, "pm_arena_level")) {
@@ -545,6 +551,7 @@ bool save_config(const char* path, const Config& c) {
         "pm_join_addr = %s\n"
         "max_unlocked_level = %u\n"
         "campaign_completed = %s\n"
+        "level_ranks = %.10s\n"
         "high_score = %u\n",
         diff_str(c.difficulty),
         c.active_level,
@@ -604,6 +611,7 @@ bool save_config(const char* path, const Config& c) {
         c.pm_join_addr,
         c.max_unlocked_level,
         c.campaign_completed ? "on" : "off",
+        c.level_ranks,
         c.high_score);
     std::fclose(f);
     return true;

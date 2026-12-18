@@ -82,6 +82,7 @@ void platform_set_mouse_lock(PlatformWindow& win, PlatformInputState& input, boo
 void platform_resize_window(PlatformWindow& win, u32 width, u32 height);
 void platform_set_fullscreen(PlatformWindow& win, bool fullscreen);
 void platform_set_title(PlatformWindow& win, const char* title);
+void platform_set_rumble(f32 low_freq, f32 high_freq);
 f64  platform_time_sec();
 u64  platform_exe_size_bytes();
 

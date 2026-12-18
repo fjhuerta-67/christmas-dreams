@@ -17,6 +17,7 @@ struct FpsInput {
     bool jetpack          = false; // J key (or hold Space mid-air): fire Bubble-Blower Jetpack!
     bool has_jetpack      = false; // Optional findable equipment: must be picked up in the level first!
     bool infinite_jetpack = false; // Unlimited soap bubbles during Treat Jar / Hot Cocoa!
+    bool on_ice           = false; // Slippery Glacial Ice Skating Floor -> low friction + 1.22x speed!
     f32  jump_mul         = 1.0f;  // 1.0 normal; 1.62 during Spring Boots super-jump bonus!
 };
 

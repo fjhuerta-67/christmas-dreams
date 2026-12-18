@@ -409,17 +409,20 @@ void add_overhead_life_meter(
 u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase, u8 armor_tier) {
     u8 base = 1u;
     switch (kind) {
-        case CastKind::CandyCane:   base = 1u; break;
+        case CastKind::CandyCane:      base = 1u; break;
         case CastKind::GigglyElf:
-        case CastKind::NastyBird:   base = 2u; break;
+        case CastKind::NastyBird:      base = 2u; break;
         case CastKind::Penguin:
         case CastKind::Reindeer:
-        case CastKind::Pterodactyl: base = 3u; break;
-        case CastKind::PolarBear:   base = 4u; break;
-        case CastKind::SantaBoss:   base = (boss_phase >= 3u) ? 4u : 3u; break;
+        case CastKind::Pterodactyl:
+        case CastKind::NutcrackerMech: base = 3u; break;
+        case CastKind::PolarBear:
+        case CastKind::FrostOwlQueen:  base = 4u; break;
+        case CastKind::SantaBoss:      base = (boss_phase >= 3u) ? 4u : 3u; break;
     }
     // Progressive Level Armor bumps weapon requirement (+1 tier on armored elites, capped at 4 so Grenade/BFG always work!)
-    if (armor_tier >= 1u && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss) {
+    if (armor_tier >= 1u && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss &&
+        kind != CastKind::NutcrackerMech && kind != CastKind::FrostOwlQueen) {
         if (armor_tier >= 2u || base <= 2u) {
             base = min_val(static_cast<u8>(base + 1u), static_cast<u8>(4u));
         }
@@ -453,8 +456,10 @@ void sculpt_character(
     if (kind == CastKind::PolarBear)        { top_y = 1.95f; bar_hw = 0.88f; }
     else if (kind == CastKind::Reindeer)    { top_y = 2.45f; bar_hw = 0.80f; }
     else if (kind == CastKind::NastyBird)   { top_y = 1.25f; bar_hw = 0.72f; }
-    else if (kind == CastKind::Pterodactyl) { top_y = 2.60f; bar_hw = 1.75f; }
-    else if (kind == CastKind::SantaBoss)   { top_y = 3.65f; bar_hw = 1.65f; }
+    else if (kind == CastKind::Pterodactyl)    { top_y = 2.60f; bar_hw = 1.75f; }
+    else if (kind == CastKind::NutcrackerMech) { top_y = 3.55f; bar_hw = 1.60f; }
+    else if (kind == CastKind::FrostOwlQueen)  { top_y = 2.85f; bar_hw = 1.70f; }
+    else if (kind == CastKind::SantaBoss)      { top_y = 3.65f; bar_hw = 1.65f; }
 
     if (is_ally) {
         mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, {1, 0, 0}, {0, 0, 1}, bar_hw * 0.85f, 0.06f, 14, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.6f);
@@ -634,10 +639,63 @@ void sculpt_character(
             }
             break;
         }
+        case CastKind::NutcrackerMech: {
+            // L5 MID-BOSS: Giant Clockwork Toy-Soldier Nutcracker Mech with Twin Candy Cannons & Spinning Gold Key!
+            static constexpr SculptPart kNut[] = {
+                {2, MAT_TOY_ENAMEL,     0, 0, -2,  6, {  0,  10,   0}, {95, 115, 72},    0,   0, 0xD81426u},  // Crimson armor torso
+                {2, MAT_ORNAMENT_BRASS, 0, 0, -2, 24, {  0,  30,  75}, {78,  14, 10},    0,   0, 0xFFD433u},  // Gold braid
+                {2, MAT_ORNAMENT_BRASS, 0, 0, -2, 24, {  0, -15,  75}, {78,  14, 10},    0,   0, 0xFFD433u},  // Gold belt
+                {0, MAT_ICING_CREAM,   12, 8, -1,  0, {  0, 165,   0}, {62,  58, 58},    0,   0, 0xFACCA6u},  // Painted wooden head
+                {2, MAT_POWDER_SNOW,    0, 0, -1,  0, {  0, 128,  52}, {48,  16, 16},    0,   0, 0xFCFCFFu},  // Handlebar mustache
+                {1, MAT_TOY_ENAMEL,    12, 0, -2,  4, {  0, 205,   0}, { 0, 310,  0},  640, 720, 0x1A1E36u},  // Tall Shako hat
+                {0, MAT_ORNAMENT_BRASS, 8, 6, -2, 36, {  0, 260,  66}, {22,  26, 10},    0,   0, 0xFFD433u},  // Gold Shako emblem
+                {1, MAT_CANDY_CANE,    10, 0, -2, 10, {-125,  75, -10},{-125, 75,135}, 240, 200, 0xFAF7F5u},  // Left candy cannon
+                {1, MAT_CANDY_CANE,    10, 0, -2, 10, { 125,  75, -10},{ 125, 75,135}, 240, 200, 0xFAF7F5u},  // Right candy cannon
+                {1, MAT_TOY_ENAMEL,    10, 0, -2,  0, { -52,-105,   0},{ -52,-215, 0}, 300, 340, 0x1A1E36u},  // Left boot thruster
+                {1, MAT_TOY_ENAMEL,    10, 0, -2,  0, {  52,-105,   0},{  52,-215, 0}, 300, 340, 0x1A1E36u},  // Right boot thruster
+            };
+            emit_parts(verts, indices, p, right, fwd, kNut, sizeof(kNut) / sizeof(kNut[0]), em_hit);
+            // Spinning giant brass wind-up key on its back + glowing cyan jet flame!
+            f32 ka = anim_phase * 2.8f;
+            Vec3 kr = right * std::cos(ka) + Vec3{0, 1, 0} * std::sin(ka);
+            Vec3 ku = -right * std::sin(ka) + Vec3{0, 1, 0} * std::cos(ka);
+            Vec3 kpos = p - fwd * 1.15f + Vec3{0.0f, 0.35f, 0.0f};
+            mesh_add_cylinder(verts, indices, p - fwd * 0.65f + Vec3{0.0f, 0.35f, 0.0f}, kpos, 0.14f, 0.14f, 8, rgb24(0xFFD433u), MAT_ORNAMENT_BRASS, 2.8f + em_hit, -2.0f);
+            mesh_add_torus_ring(verts, indices, kpos + kr * 0.55f, kr, ku, 0.42f, 0.11f, 12, 5, rgb24(0xFFD433u), MAT_ORNAMENT_BRASS, 3.6f + em_hit);
+            mesh_add_torus_ring(verts, indices, kpos - kr * 0.55f, kr, ku, 0.42f, 0.11f, 12, 5, rgb24(0xFFD433u), MAT_ORNAMENT_BRASS, 3.6f + em_hit);
+            add_toy_eyes(verts, indices, p + Vec3{0.0f, 1.72f, 0.0f} + fwd * 0.54f, fwd, right, 0.22f, 0.11f, is_ally);
+            if (ai_state == EnemyAiState::Windup && !is_ally) {
+                for (f32 s : {-1.25f, 1.25f}) {
+                    mesh_add_sphere(verts, indices, p + right * s + fwd * 1.45f + Vec3{0.0f, 0.75f, 0.0f}, {0.34f, 0.34f, 0.34f}, 8, 6, {1.0f, 0.20f, 0.32f}, MAT_ORNAMENT_BRASS, 7.0f, -2.0f);
+                }
+            }
+            break;
+        }
+        case CastKind::FrostOwlQueen: {
+            // L8 MID-BOSS: Majestic Crystalline Snowy Queen Frost-Owl with Sweeping Sapphire Wings & Golden Tiara!
+            Vec3 plum_c = rgb24(is_ally ? 0xFFF29Cu : 0xECF6FFu);
+            Vec3 wing_c = rgb24(is_ally ? 0xFFD433u : 0x3AD4FFu);
+            f32 flap = std::sin(anim_phase * 2.5f) * 1.05f;
+            mesh_add_sphere(verts, indices, p, {1.15f, 1.35f, 1.05f}, 12, 9, plum_c, MAT_POWDER_SNOW, em_hit + 0.35f, -1.0f);
+            Vec3 head = p + Vec3{0.0f, 1.35f, 0.0f} + fwd * 0.30f;
+            mesh_add_sphere(verts, indices, head, {0.82f, 0.76f, 0.78f}, 11, 8, plum_c, MAT_POWDER_SNOW, em_hit + 0.35f, -1.0f);
+            // Glowing crystalline Golden Tiara crown + Ice-Sapphire crest gem!
+            mesh_add_torus_ring(verts, indices, head + Vec3{0.0f, 0.68f, 0.0f}, right, fwd, 0.62f, 0.11f, 14, 5, rgb24(0xFFD433u), MAT_ORNAMENT_BRASS, 4.4f + em_hit);
+            mesh_add_sphere(verts, indices, head + Vec3{0.0f, 0.88f, 0.0f} + fwd * 0.56f, {0.20f, 0.32f, 0.16f}, 8, 5, {0.24f, 0.96f, 1.0f}, MAT_GLACIAL_ICE, 7.2f + em_hit, -2.0f);
+            // Curved golden owl beak + giant sweeping glacial wings!
+            mesh_add_cylinder(verts, indices, head + fwd * 0.72f, head + fwd * 1.25f - Vec3{0.0f, 0.25f, 0.0f}, 0.24f, 0.04f, 8, rgb24(0xFFAE1Au), MAT_ORNAMENT_BRASS, em_hit + (ai_state == EnemyAiState::Windup ? 5.5f : 0.6f), -2.0f);
+            for (f32 s : {-1.0f, 1.0f}) {
+                mesh_add_oriented_box(verts, indices, p + right * (s * 1.95f) + Vec3{0.0f, 0.35f + flap * 0.45f, 0.0f}, right, {0, 1, 0}, -fwd, {1.25f, 0.14f, 0.82f}, wing_c, MAT_GLACIAL_ICE, em_hit + 1.4f, -2.0f);
+                mesh_add_oriented_box(verts, indices, p + right * (s * 3.55f) + Vec3{0.0f, 0.35f + flap, -0.20f},       right, {0, 1, 0}, -fwd, {1.05f, 0.10f, 0.58f}, plum_c, MAT_POWDER_SNOW, em_hit + 0.8f, -1.0f);
+            }
+            add_toy_eyes(verts, indices, head + fwd * 0.68f + Vec3{0.0f, 0.10f, 0.0f}, fwd, right, 0.32f, 0.16f, is_ally);
+            break;
+        }
     }
 
     // Progressive Level 3D Sculpted Toy-Story Armor (Tier 1 Tin Plate, Tier 2 Glacial Ice Mail, Tier 3 Royal Gold Plate!)
-    if (armor_tier > 0u && !is_ally && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss) {
+    if (armor_tier > 0u && !is_ally && kind != CastKind::Pterodactyl && kind != CastKind::SantaBoss &&
+        kind != CastKind::NutcrackerMech && kind != CastKind::FrostOwlQueen) {
         static constexpr u32 kPlateRgb[3] = {0xD4DFEBu, 0x4CEEFFu, 0xFFD433u};
         static constexpr u32 kTrimRgb[3]  = {0xFA243Du, 0xE6FCFFu, 0xEB1224u};
         u32 ti = min_val(static_cast<u32>(armor_tier - 1u), 2u);
@@ -2227,6 +2285,72 @@ void prop_add_candy_windmill(
         Vec3 su = -r * std::sin(a) + u * std::cos(a);
         mesh_add_oriented_box(verts, indices, hub + sr * 2.5f, sr, su, b, {2.3f, 0.52f, 0.10f}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.45f);
     }
+}
+
+void sculpt_jump_pad(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    f32 radius,
+    f32 sim_time) {
+    f32 pulse = 0.5f + 0.5f * std::sin(sim_time * 6.5f);
+    // Brass candy-coil base + vibrant bouncing magenta-gumdrop cushion + levitating energy chevrons!
+    mesh_add_cylinder(verts, indices, pos, pos + Vec3{0.0f, 0.26f, 0.0f}, radius, radius * 0.94f, 14, {0.98f, 0.78f, 0.22f}, MAT_ORNAMENT_BRASS, 0.8f);
+    mesh_add_sphere(verts, indices, pos + Vec3{0.0f, 0.24f, 0.0f}, {radius * 0.84f, 0.32f + pulse * 0.08f, radius * 0.84f}, 12, 6, {1.0f, 0.14f, 0.62f}, MAT_TOY_ENAMEL, 2.2f + pulse * 2.0f, -2.0f);
+    f32 ring_y = 0.45f + std::fmod(sim_time * 1.4f, 1.4f);
+    mesh_add_torus_ring(verts, indices, pos + Vec3{0.0f, ring_y, 0.0f}, {1, 0, 0}, {0, 0, 1}, radius * 0.68f, 0.075f, 14, 4, {0.22f, 0.98f, 1.0f}, MAT_ORNAMENT_BRASS, 5.4f);
+}
+
+void sculpt_elevator_platform(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& half_ext,
+    f32 base_y,
+    f32 travel_y,
+    f32 sim_time) {
+    // Vertical Candy-Cane Guide Rails running along the rear corners + Solid Frosted Brass Platform!
+    f32 top_y = base_y + travel_y + 1.1f;
+    for (f32 sx : {-1.0f, 1.0f}) {
+        Vec3 rp{center.x + sx * (half_ext.x + 0.20f), base_y, center.z - (half_ext.z + 0.15f)};
+        mesh_add_cylinder(verts, indices, rp, {rp.x, top_y, rp.z}, 0.16f, 0.16f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.3f);
+    }
+    mesh_add_box(verts, indices, center - half_ext, center + half_ext, {0.96f, 0.78f, 0.22f}, MAT_ORNAMENT_BRASS, 0.35f);
+    mesh_add_box(verts, indices,
+                 {center.x - half_ext.x + 0.22f, center.y + half_ext.y - 0.04f, center.z - half_ext.z + 0.22f},
+                 {center.x + half_ext.x - 0.22f, center.y + half_ext.y + 0.06f, center.z + half_ext.z - 0.22f},
+                 {0.86f, 0.10f, 0.20f}, MAT_VELVET_WOOL, 0.25f);
+    // Glowing corner beacons pulsing with motion!
+    f32 em = 4.2f + 1.6f * std::sin(sim_time * 5.0f);
+    for (f32 sx : {-1.0f, 1.0f}) {
+        for (f32 sz : {-1.0f, 1.0f}) {
+            mesh_add_sphere(verts, indices,
+                            {center.x + sx * (half_ext.x - 0.18f), center.y + half_ext.y + 0.14f, center.z + sz * (half_ext.z - 0.18f)},
+                            {0.15f, 0.15f, 0.15f}, 6, 4, {0.22f, 0.98f, 1.0f}, MAT_ORNAMENT_BRASS, em, -2.0f);
+        }
+    }
+}
+
+void sculpt_crack_wall(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& mn,
+    const Vec3& mx,
+    f32 damage_ratio,
+    f32 sim_time) {
+    Vec3 ctr = (mn + mx) * 0.5f;
+    Vec3 ext = (mx - mn) * 0.5f;
+    // Cracked Gingerbread-Gold Vault Block with glowing amber fissure seams (Duke-3D crack tell!)
+    mesh_add_box(verts, indices, mn, mx, {0.58f, 0.28f, 0.12f}, MAT_GINGERBREAD, damage_ratio * 1.4f);
+    f32 em = 3.8f + damage_ratio * 5.0f + 1.4f * std::sin(sim_time * 6.0f);
+    Vec3 crack_c{1.0f, 0.78f - damage_ratio * 0.35f, 0.14f};
+    // Diagonal glowing crack bands across front & side faces so players immediately spot blastable walls!
+    mesh_add_oriented_box(verts, indices, ctr, {0.707f, 0.707f, 0.0f}, {-0.707f, 0.707f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                          {ext.x * 0.85f, 0.10f + damage_ratio * 0.08f, ext.z + 0.05f}, crack_c, MAT_ORNAMENT_BRASS, em, -2.0f);
+    mesh_add_oriented_box(verts, indices, ctr, {0.707f, -0.707f, 0.0f}, {0.707f, 0.707f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                          {ext.x * 0.75f, 0.09f + damage_ratio * 0.07f, ext.z + 0.05f}, crack_c, MAT_ORNAMENT_BRASS, em, -2.0f);
+    mesh_add_oriented_box(verts, indices, ctr, {0.0f, 0.707f, 0.707f}, {0.0f, -0.707f, 0.707f}, {1.0f, 0.0f, 0.0f},
+                          {ext.z * 0.80f, 0.09f + damage_ratio * 0.07f, ext.x + 0.05f}, crack_c, MAT_ORNAMENT_BRASS, em, -2.0f);
 }
 
 }  // namespace cd

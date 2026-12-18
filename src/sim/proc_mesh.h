@@ -80,14 +80,16 @@ void mesh_add_torus_ring(
 
 // Toy-Story sculpted ChristmasLand cast & first-person Friendship Arsenal!
 enum class CastKind : u8 {
-    CandyCane   = 0,
-    GigglyElf   = 1,
-    Penguin     = 2,
-    PolarBear   = 3,
-    NastyBird   = 4,
-    Reindeer    = 5,  // Tall glowing-red-nose antler charger!
-    Pterodactyl = 6,  // L2 Boss: Giant soaring crystal-roost mount!
-    SantaBoss   = 7,  // L10 Final Boss: 3-Phase Workshop & Golden Sleigh Santa!
+    CandyCane      = 0,
+    GigglyElf      = 1,
+    Penguin        = 2,
+    PolarBear      = 3,
+    NastyBird      = 4,
+    Reindeer       = 5,  // Tall glowing-red-nose antler charger!
+    Pterodactyl    = 6,  // L2 Boss: Giant soaring crystal-roost mount!
+    SantaBoss      = 7,  // L10 Final Boss: 3-Phase Workshop & Golden Sleigh Santa!
+    NutcrackerMech = 8,  // L5 Mid-Boss: Giant Clockwork Nutcracker Toy Mech!
+    FrostOwlQueen  = 9,  // L8 Mid-Boss: Majestic Crystalline Queen Frost-Owl!
 };
 
 enum class EnemyAiState : u8 {
@@ -168,6 +170,31 @@ void sculpt_locked_door(
     const Vec3& mn,
     const Vec3& mx,
     KeyColor color,
+    f32 sim_time);
+
+// M5 Duke-3D Interactive World Toys: Gumdrop Jump-Pad, Candy-Cane Elevator & Cracked Secret Wall!
+void sculpt_jump_pad(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    f32 radius,
+    f32 sim_time);
+
+void sculpt_elevator_platform(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& half_ext,
+    f32 base_y,
+    f32 travel_y,
+    f32 sim_time);
+
+void sculpt_crack_wall(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& mn,
+    const Vec3& mx,
+    f32 damage_ratio,
     f32 sim_time);
 
 void sculpt_special_prop(

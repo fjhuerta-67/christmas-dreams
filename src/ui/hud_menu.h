@@ -21,6 +21,20 @@ enum class CutsceneMode : u8 {
     UltraSecretSplash = 3,  // "YOU FOUND THE ULTRA SECRET LEVEL!" + 8-Bit Dancing Gingerbread Man!
     OpeningBackstory  = 4,  // CDInteractive Presents: 3-chapter animated Opening Backstory at launch!
     SecretCredits     = 5,  // Hidden CDInteractive C64 Demoscene Credits Hall of Fame (F12 / "CDI" / hidden CDi crest)!
+    LevelTally        = 6,  // Classic Doom-style End-of-Level Rank Tally (Allies%, Secrets%, Par Time, S/A/B/C Medal!)
+};
+
+struct LevelTallyData {
+    u32  level_index = 1u;
+    u32  allies      = 0u;
+    u32  allies_tot  = 0u;
+    u32  secrets     = 0u;
+    u32  secrets_tot = 0u;
+    f32  clear_sec   = 0.0f;
+    f32  par_sec     = 300.0f;
+    u32  lives_lost  = 0u;
+    u32  score       = 0u;
+    char rank        = 'B';
 };
 
 struct MenuActions {
@@ -70,12 +84,14 @@ struct UiState {
     i32          typing_field   = 0;   // 0=none, 1=custom_width, 2=custom_height, 3=partymatch_ip
     char         edit_buf[48]   = {};
     f32          saved_flash     = 0.0f;
-    char         status_msg[64]  = {};
-    u8           secret_code_idx = 0;  // Tracks hidden "C-D-I" studio sequence -> Secret CDInteractive Credits!
+    char           status_msg[64]  = {};
+    u8             secret_code_idx = 0;  // Tracks hidden "C-D-I" studio sequence -> Secret CDInteractive Credits!
+    LevelTallyData tally{};
 
     void start_opening_backstory();
     void start_secret_credits();
     void start_level_briefing(u32 level_1_to_10);
+    void start_level_tally(const GameWorld& world);
     void start_cartoon_ending();
     void start_ultra_secret_splash(u32 from_level_1_to_10);
     // Advances active Briefing / Cartoon Ending / Ultra-Secret Splash; returns true while cutscene owns the screen.

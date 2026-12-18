@@ -67,6 +67,36 @@ struct PacCandySpawn {
     bool power = false;
 };
 
+// M5 Interactive Duke-3D World Toys: Gumdrop Jump-Pads, Moving Candy Elevators, Ice Rinks & Crackable Secret Walls!
+struct JumpPadSpawn {
+    Vec3 pos;
+    f32  radius    = 2.1f;
+    f32  launch_vy = 18.0f;
+    Vec3 launch_hz = {};
+};
+
+struct ElevatorSpawn {
+    Vec3 base_pos;
+    Vec3 half_ext = {2.3f, 0.35f, 2.3f};
+    f32  travel_y = 4.8f;
+    f32  speed    = 0.85f;
+    f32  phase    = 0.0f;
+};
+
+struct IcePatchSpawn {
+    Vec3 center;
+    f32  half_x = 12.0f;
+    f32  half_z = 12.0f;
+    f32  y_level = 0.0f;
+};
+
+struct CrackWallSpawn {
+    Aabb       box;
+    PickupKind reward_pickup = PickupKind::UltimateTreatJar;
+    Vec3       reward_pos    = {};
+    char       label[36]     = {};
+};
+
 struct LevelData {
     u32                           level_index    = 1;  // 1..10 main worlds, 11 = Ultra-Secret Pac-Man Maze!
     LevelMode                     mode           = LevelMode::OnFootFPS;
@@ -86,6 +116,10 @@ struct LevelData {
     std::vector<KeySpawn>         keys;
     std::vector<LockedDoorSpawn>  locked_doors;
     std::vector<PacCandySpawn>    pac_candies;
+    std::vector<JumpPadSpawn>     jump_pads;
+    std::vector<ElevatorSpawn>    elevators;
+    std::vector<IcePatchSpawn>    ice_patches;
+    std::vector<CrackWallSpawn>   crack_walls;
     Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                          has_map_piece  = false;
     Vec3                          exit_pos       = {0.0f, 0.0f, 0.0f};

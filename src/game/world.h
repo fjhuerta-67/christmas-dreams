@@ -251,8 +251,25 @@ struct GameWorld {
     std::vector<bool> door_unlocked;
     std::vector<f32>  door_open_t;
     std::vector<Aabb> active_colliders;
+    std::size_t       elev_collider_base   = 0;
+    std::vector<f32>  elev_y;
+    std::vector<f32>  elev_prev_y;
+    std::vector<f32>  crack_hp;
+    std::vector<bool> crack_broken;
+    f32               jump_pad_cd          = 0.0f;
+    bool              on_ice_now           = false;
     f32               locked_hint_cooldown = 0.0f;
     bool              automap_open         = false;
+
+    // M5 Game Feel: Gamepad Rumble/Haptics, Crisp Crosshair Hit-Markers & Joy Combo Streaks!
+    f32  rumble_low       = 0.0f;
+    f32  rumble_high      = 0.0f;
+    f32  hitmarker_timer  = 0.0f;
+    bool hitmarker_crit   = false;
+    bool hitmarker_immune = false;
+    u32  streak_count     = 0u;
+    f32  streak_timer     = 0.0f;
+    u32  crack_broken_cnt = 0u;
 
     // Fixed-tick interpolation state for silky 120-240+ FPS rendering + 1st/3rd Person Camera ('V')!
     bool third_person   = false;
@@ -297,6 +314,10 @@ struct GameWorld {
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
     void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;
+    void add_rumble(f32 low_freq, f32 high_freq);
+    void trigger_hitmarker(bool crit, bool immune);
+    char compute_level_rank(f32* out_par_sec = nullptr) const;
+    bool damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos);
 
     u32         allies_count() const;
     u32         secrets_found_count() const;

@@ -584,6 +584,20 @@ void platform_set_title(PlatformWindow& win, const char* title) {
     }
 }
 
+void platform_set_rumble(f32 low_freq, f32 high_freq) {
+    // Subtle haptic feedback via macOS NSHapticFeedbackManager when available (zero extra framework deps!)
+    f32 peak = max_val(low_freq, high_freq);
+    static f64 s_next_haptic = 0.0;
+    if (peak >= 0.45f) {
+        f64 now = platform_time_sec();
+        if (now >= s_next_haptic) {
+            s_next_haptic = now + 0.09;
+            [[NSHapticFeedbackManager defaultPerformer] performFeedbackPattern:NSHapticFeedbackPatternGeneric
+                                                               performanceTime:NSHapticFeedbackPerformanceTimeNow];
+        }
+    }
+}
+
 f64 platform_time_sec() {
     if (g_tb.denom == 0) {
         mach_timebase_info(&g_tb);
