@@ -111,6 +111,86 @@ struct UiBuilder {
         text(cx - tw * 0.5f, y, char_h, s, r, g, b, a, true);
     }
 
+    // Auto-fitting single-line text: shrinks font cleanly whenever needed so text NEVER overflows its box!
+    void text_fit(f32 x, f32 y, f32 max_w, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool shadow = true) {
+        if (!s || !s[0] || max_w <= 0.001f) return;
+        f32 tw = text_width(s, char_h);
+        f32 h  = char_h;
+        if (tw > max_w) {
+            h = char_h * (max_w / tw);
+            y += (char_h - h) * 0.5f;
+        }
+        text(x, y, h, s, r, g, b, a, shadow);
+    }
+
+    void text_centered_fit(f32 cx, f32 y, f32 max_w, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f) {
+        if (!s || !s[0] || max_w <= 0.001f) return;
+        f32 tw = text_width(s, char_h);
+        f32 h  = char_h;
+        if (tw > max_w) {
+            h = char_h * (max_w / tw);
+            y += (char_h - h) * 0.5f;
+            tw = max_w;
+        }
+        text(cx - tw * 0.5f, y, h, s, r, g, b, a, true);
+    }
+
+    // True word-wrapping paragraph renderer with optional typewriter limit (max_chars >= 0)!
+    // Guarantees EVERY wrapped line stays strictly inside [x .. x + max_w] and [y .. y + max_h]!
+    void text_wrapped(
+        f32 x, f32 y, f32 max_w, f32 max_h, f32 char_h, f32 line_step,
+        const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool centered = false, int max_chars = -1) {
+        if (!s || !s[0] || max_w <= 0.001f) return;
+        f32 px_w = (char_h / 7.0f) / max_val(aspect, 0.5f);
+        f32 char_adv = 6.0f * px_w;
+        int max_cols = max_val(4, static_cast<int>(max_w / max_val(char_adv, 1e-5f)));
+
+        f32 cur_y = y;
+        int emitted = 0;
+        const char* p = s;
+        while (*p && (cur_y + char_h <= y + max_h + 0.002f)) {
+            while (*p == ' ') ++p;
+            if (!*p) break;
+            if (*p == '\n') { ++p; cur_y += line_step; continue; }
+
+            // Find longest prefix of words fitting within max_cols!
+            int len = 0;
+            int last_space = -1;
+            while (p[len] && p[len] != '\n' && len < max_cols) {
+                if (p[len] == ' ') last_space = len;
+                ++len;
+            }
+            if (p[len] != '\0' && p[len] != '\n' && p[len] != ' ' && last_space > 0) {
+                len = last_space;
+            }
+            // Trim trailing spaces
+            int vis_len = len;
+            while (vis_len > 0 && p[vis_len - 1] == ' ') --vis_len;
+
+            int take = vis_len;
+            if (max_chars >= 0) {
+                int rem = max_chars - emitted;
+                if (rem <= 0) break;
+                if (take > rem) take = rem;
+            }
+            if (take > 0) {
+                char line[128];
+                int n = min_val(take, 127);
+                std::memcpy(line, p, static_cast<std::size_t>(n));
+                line[n] = '\0';
+                if (centered) {
+                    text_centered_fit(x + max_w * 0.5f, cur_y, max_w, char_h, line, r, g, b, a);
+                } else {
+                    text_fit(x, cur_y, max_w, char_h, line, r, g, b, a, true);
+                }
+            }
+            emitted += vis_len + 1;
+            p += len;
+            if (*p == '\n') ++p;
+            cur_y += line_step;
+        }
+    }
+
     // Festive Holiday Calligraphic / Cursive Script renderer (~0.8 KB, 0 FPS impact!)
     // Adds graceful forward cursive slant, calligraphic broad-nib stroke weight, golden drop-shadow & ribbon flourish!
     void text_script(f32 x, f32 y, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool flourish = true) {
@@ -168,6 +248,19 @@ struct UiBuilder {
         text_script(cx - tw * 0.5f, y, char_h, s, r, g, b, a, flourish);
     }
 
+    void text_script_centered_fit(f32 cx, f32 y, f32 max_w, f32 char_h, const char* s, f32 r, f32 g, f32 b, f32 a = 1.0f, bool flourish = true) {
+        if (!s || !s[0] || max_w <= 0.001f) return;
+        f32 py = char_h / 7.0f;
+        f32 px = py / max_val(aspect, 0.5f);
+        f32 tw = static_cast<f32>(std::strlen(s)) * (5.55f * px);
+        f32 h  = char_h;
+        if (tw > max_w) {
+            h = char_h * (max_w / tw);
+            y += (char_h - h) * 0.5f;
+        }
+        text_script_centered(cx, y, h, s, r, g, b, a, flourish);
+    }
+
     // Draws a crisp triangle for Santa hats, pine trees, cartoon flames, wings & comic speech tails!
     void tri(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 r, f32 g, f32 b, f32 a) {
         verts.push_back({x0, y0, 0, 0, r, g, b, a});
@@ -182,11 +275,18 @@ struct UiBuilder {
         quad(cx - rx * 0.65f, cy - rad_y, rx * 1.30f, rad_y * 2.0f, r, g, b, a);
     }
 
-    // Draws a crisp limited-motion comic speech bubble with triangle tail!
-    void speech_bubble(f32 x, f32 y, f32 w, f32 h, f32 tail_x, f32 tail_y, const char* msg, f32 char_h = 0.022f) {
+    // Draws a crisp limited-motion comic speech bubble with triangle tail & auto-wrapped text!
+    void speech_bubble(f32 x, f32 y, f32 w, f32 h, f32 tail_x, f32 tail_y, const char* msg, f32 char_h = 0.019f) {
         box_framed(x, y, w, h, 0.004f, 0.08f, 0.06f, 0.10f, 0.96f, 1.0f, 0.98f, 0.92f, 0.98f);
         tri(x + w * 0.35f, y + h, x + w * 0.50f, y + h, tail_x, tail_y, 1.0f, 0.98f, 0.92f, 0.98f);
-        text_centered(x + w * 0.5f, y + (h - char_h) * 0.5f, char_h, msg, 0.14f, 0.06f, 0.10f, 1.0f);
+        f32 pad_x = 0.014f;
+        f32 inner_w = max_val(0.05f, w - pad_x * 2.0f);
+        if (text_width(msg, char_h) <= inner_w) {
+            text_centered_fit(x + w * 0.5f, y + (h - char_h) * 0.5f, inner_w, char_h, msg, 0.14f, 0.06f, 0.10f, 1.0f);
+        } else {
+            f32 lh = min_val(char_h * 0.92f, h * 0.34f);
+            text_wrapped(x + pad_x, y + h * 0.16f, inner_w, h * 0.78f, lh, lh * 1.45f, msg, 0.14f, 0.06f, 0.10f, 1.0f, true);
+        }
     }
 };
 
@@ -553,13 +653,13 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
         ui.dot(sx, sy, 0.005f * tw, 0.90f, 0.96f, 1.0f, 0.80f * tw);
     }
 
-    // 2. Classic Festive Header Frame!
+    // 2. Classic Festive Header Frame (auto-fitted so long titles never overflow!)
     ui.box_framed(0.05f, 0.04f, 0.90f, 0.11f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.44f, 0.05f, 0.12f, 0.96f);
     char hdr[96];
     std::snprintf(hdr, sizeof(hdr), "Mission %u: %s", lvl, level_name_short(lvl));
-    ui.text_script_centered(0.50f, 0.055f, 0.036f, hdr, 1.0f, 0.95f, 0.74f, 1.0f, true);
+    ui.text_script_centered_fit(0.50f, 0.055f, 0.84f, 0.036f, hdr, 1.0f, 0.95f, 0.74f, 1.0f, true);
     const char* mode_tag = is_6dof ? "MODE: PURE 6DOF PTERODACTYL FLIGHT" : "MODE: ON-FOOT FPS VILLAGE & MAZES";
-    ui.text_centered(0.50f, 0.116f, 0.019f, mode_tag, is_6dof ? 0.28f : 0.40f, 0.96f, is_6dof ? 1.0f : 0.54f);
+    ui.text_centered_fit(0.50f, 0.116f, 0.84f, 0.019f, mode_tag, is_6dof ? 0.28f : 0.40f, 0.96f, is_6dof ? 1.0f : 0.54f);
 
     // 3. LEFT STAGE: Illustrated Old-School Gingerbread Man Portrait Box!
     ui.box_framed(0.06f, 0.19f, 0.32f, 0.62f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.04f, 0.11f, 0.24f, 0.96f);
@@ -588,39 +688,30 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
         ui.quad(0.075f + static_cast<f32>(b) * 0.012f, 0.795f - bh, 0.008f, bh,
                 (b % 2 == 0) ? 0.22f : 1.0f, (b % 2 == 0) ? 0.94f : 0.82f, (b % 2 == 0) ? 1.0f : 0.24f, 0.95f);
     }
-    ui.text(0.180f, 0.768f, 0.016f, "8-BIT CHIPTUNE ON!", 0.78f, 0.96f, 1.0f);
+    ui.text_fit(0.180f, 0.768f, 0.190f, 0.016f, "8-BIT CHIPTUNE ON!", 0.78f, 0.96f, 1.0f);
 
-    // 4. RIGHT STORY DIALOGUE BOX (Typewriter Reveal!)
+    // 4. RIGHT STORY DIALOGUE BOX (True Word-Wrapped Typewriter Reveal — Zero Overflow!)
     ui.box_framed(0.41f, 0.19f, 0.53f, 0.62f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.05f, 0.08f, 0.17f, 0.96f);
     ui.quad(0.41f, 0.19f, 0.53f, 0.058f, 0.10f, 0.18f, 0.34f, 0.96f);
-    ui.text(0.43f, 0.208f, 0.022f, "GINGER THE GINGERBREAD MAN:", 1.0f, 0.86f, 0.26f);
+    ui.text_fit(0.43f, 0.208f, 0.49f, 0.022f, "GINGER THE GINGERBREAD MAN:", 1.0f, 0.86f, 0.26f);
 
-    const char* lines[4] = {sc.line1, sc.line2, sc.line3, sc.line4};
-    int rem = shown_chars;
-    for (int i = 0; i < 4; ++i) {
-        char part[96] = {};
-        int len = static_cast<int>(std::strlen(lines[i]));
-        int take = clamp_val(rem, 0, len);
-        if (take > 0) {
-            std::memcpy(part, lines[i], static_cast<std::size_t>(take));
-            part[take] = '\0';
-            ui.text(0.43f, 0.285f + static_cast<f32>(i) * 0.072f, 0.022f, part, 0.96f, 0.98f, 1.00f);
-        }
-        rem -= len;
-    }
+    char story_buf[384];
+    std::snprintf(story_buf, sizeof(story_buf), "%s %s %s %s", sc.line1, sc.line2, sc.line3, sc.line4);
+    ui.text_wrapped(0.43f, 0.270f, 0.49f, 0.295f, 0.020f, 0.038f, story_buf, 0.96f, 0.98f, 1.00f, 1.0f, false, shown_chars);
 
-    // Highlighted Mission Objective Banner + Controls Quick-Card!
-    ui.box_framed(0.43f, 0.595f, 0.49f, 0.095f, 0.003f, 0.24f, 0.94f, 1.0f, 0.92f, 0.04f, 0.14f, 0.22f, 0.92f);
-    ui.text(0.445f, 0.608f, 0.017f, "MISSION OBJECTIVE:", 0.28f, 0.96f, 1.0f);
-    ui.text(0.445f, 0.644f, 0.018f, sc.objective, 1.0f, 0.94f, 0.72f);
+    // Highlighted Mission Objective Banner (auto word-wrapped cleanly inside cyan frame!)
+    ui.box_framed(0.43f, 0.585f, 0.49f, 0.110f, 0.003f, 0.24f, 0.94f, 1.0f, 0.92f, 0.04f, 0.14f, 0.22f, 0.92f);
+    ui.text_fit(0.445f, 0.597f, 0.46f, 0.016f, "MISSION OBJECTIVE:", 0.28f, 0.96f, 1.0f);
+    ui.text_wrapped(0.445f, 0.626f, 0.46f, 0.062f, 0.017f, 0.027f, sc.objective, 1.0f, 0.94f, 0.72f);
 
-    ui.text(0.43f, 0.725f, 0.016f, "TIPS: [CTRL/C] CROUCH BEHIND COVER  |  [V] 1P/3P CAM  |  [M] AUTOMAP", 0.76f, 0.88f, 1.0f);
-    ui.text(0.43f, 0.760f, 0.016f, "      [J / AIR SPACE] BUBBLE JETPACK (FIND IN HOUSES!)  |  [F9] ENDING", 0.96f, 0.74f, 0.96f);
+    // Wrapped Controls Quick-Card strictly inside dialogue panel!
+    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [CTRL/C] CROUCH BEHIND COVER | [V] 1P/3P | [M] MAP", 0.76f, 0.88f, 1.0f);
+    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK (IN HOUSES!) | [F9] ENDING", 0.96f, 0.74f, 0.96f);
 
     // 5. Pulsing Retro Press-Start Footer!
     f32 pulse = 0.65f + 0.35f * std::sin(t * 6.5f);
     ui.box_framed(0.24f, 0.855f, 0.52f, 0.078f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.22f, 0.98f, 0.46f, 0.06f, 0.14f, 0.95f);
-    ui.text_centered(0.50f, 0.882f, 0.024f, "PRESS SPACE / ENTER / CLICK TO PLAY!", 1.0f, 0.98f, 0.86f);
+    ui.text_centered_fit(0.50f, 0.882f, 0.48f, 0.024f, "PRESS SPACE / ENTER / CLICK TO PLAY!", 1.0f, 0.98f, 0.86f);
 }
 
 void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
@@ -784,14 +875,14 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
             f32 cy = 0.78f + static_cast<f32>(c) * 0.068f - scroll * 0.95f;
             if (cy > vy + 0.04f && cy < vy + vh - 0.05f) {
                 bool hi = (c == 0 || c == 1 || c == ncred - 1);
-                ui.text_centered(0.69f, cy, hi ? 0.024f : 0.019f, kCredits[c],
-                                 hi ? 1.0f : 0.90f, hi ? 0.86f : 0.96f, hi ? 0.24f : 1.0f);
+                ui.text_centered_fit(0.69f, cy, 0.44f, hi ? 0.024f : 0.019f, kCredits[c],
+                                     hi ? 1.0f : 0.90f, hi ? 0.86f : 0.96f, hi ? 0.24f : 1.0f);
             }
         }
     }
 
     // Top Cinema Title Bar & Scene Progress Pills (1..5)!
-    ui.text_script_centered(0.50f, 0.018f, 0.034f, "Christmas Dreams - Cartoon Finale", 1.0f, 0.92f, 0.60f, 1.0f, false);
+    ui.text_script_centered_fit(0.44f, 0.018f, 0.66f, 0.034f, "Christmas Dreams - Cartoon Finale", 1.0f, 0.92f, 0.60f, 1.0f, false);
     for (int p = 0; p < 5; ++p) {
         f32 px = 0.81f + static_cast<f32>(p) * 0.032f;
         bool cur = (p == scene);
@@ -799,12 +890,12 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
                       cur ? 0.92f : 0.10f, cur ? 0.14f : 0.14f, cur ? 0.22f : 0.24f, 0.95f);
     }
 
-    // Bottom Subtitle Caption Bar & Controls!
+    // Bottom Subtitle Caption Bar & Controls (auto-fitted strictly inside frame!)
     ui.box_framed(0.06f, 0.848f, 0.88f, 0.056f, 0.003f, 0.98f, 0.82f, 0.24f, 0.95f, 0.06f, 0.08f, 0.16f, 0.95f);
-    ui.text_centered(0.50f, 0.866f, 0.020f, caption, 1.0f, 0.97f, 0.86f);
-    ui.text_centered(0.50f, 0.935f, 0.017f,
-                     "[ SPACE / CLICK ] NEXT SCENE   |   [ ESC / ENTER ] RETURN TO GAME   |   8-BIT FINALE CHIPTUNE",
-                     0.76f, 0.88f, 1.0f);
+    ui.text_centered_fit(0.50f, 0.866f, 0.84f, 0.020f, caption, 1.0f, 0.97f, 0.86f);
+    ui.text_centered_fit(0.50f, 0.935f, 0.92f, 0.017f,
+                         "[ SPACE / CLICK ] NEXT SCENE   |   [ ESC / ENTER ] RETURN TO GAME   |   8-BIT FINALE CHIPTUNE",
+                         0.76f, 0.88f, 1.0f);
 }
 
 }  // namespace
@@ -1570,18 +1661,18 @@ void build_hud_and_menu_ui(
         if (sel) {
             ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0025f, 1.0f, 0.84f, 0.24f, 1.0f, 0.42f, 0.08f, 0.14f, 0.94f);
             ui.text(0.205f, ry + row_h * 0.16f, font_h, ">", 1.0f, 0.88f, 0.24f);
-            ui.text(0.228f, ry + row_h * 0.16f, font_h, rows[r], 1.0f, 0.98f, 0.92f);
+            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 1.0f, 0.98f, 0.92f);
         } else {
             ui.quad(0.19f, ry, 0.62f, row_h * 0.86f, 0.08f, 0.13f, 0.24f, 0.45f);
-            ui.text(0.228f, ry + row_h * 0.16f, font_h, rows[r], 0.78f, 0.88f, 0.98f);
+            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 0.78f, 0.88f, 0.98f);
         }
     }
 
     // Bottom Menu Footer / Saved Status!
     if (ui_state.saved_flash > 0.0f && ui_state.status_msg[0]) {
-        ui.text_centered(0.50f, 0.835f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
+        ui.text_centered_fit(0.50f, 0.835f, 0.64f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
     } else {
-        ui.text_centered(0.50f, 0.838f, 0.017f, "ARROWS / MOUSE: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER: SELECT  |  ESC: BACK", 0.76f, 0.86f, 0.96f);
+        ui.text_centered_fit(0.50f, 0.838f, 0.64f, 0.017f, "ARROWS / MOUSE: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER: SELECT  |  ESC: BACK", 0.76f, 0.86f, 0.96f);
     }
 }
 

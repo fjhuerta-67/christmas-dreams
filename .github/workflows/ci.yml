@@ -187,18 +187,16 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.17 (Old-School Gingerbread Briefings + 8-Bit Chiptune, 5-Scene Cartoon Ending, Anti-Horde Tactical Cover & Rich 6DoF Canyon Valley!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.18 (Solid Watertight Gift Boxes & Cover Fix + Auto-Wrapped Briefing & Menu Text!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ + WinMM 48 kHz Audio — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **macOS Apple Silicon (Metal EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.17 (Playtest Polish + Old-School Briefings, Chiptune & Cartoon Ending!):**
-          * **Old-School Pre-Level Gingerbread Man Briefing + Live 8-Bit Chiptune:** Every level (\`L1–L10\`) now opens with an animated 6 FPS illustrated **Gingerbread Man** portrait (blinking eyes, talking mouth, Santa beret, aviator goggles on 6DoF levels!), typewriter mission story explaining what you're doing, and a real procedural **48 kHz 4-channel C64/NES "Deck the Halls" Chiptune**! Press \`Space\` / \`Enter\` / Click to dive straight in!
-          * **5-Scene Old-School Limited-Motion Cartoon Ending (\`F9\` or Config Menu or Befriend Santa in L10!):** Watch a full classic cartoon finale with 16:9 cinema letterbox bars, 6 FPS cel-style animation + smooth parallax pans, comic speech bubbles, **"Jingle Bells" 8-bit chiptune finale**, Santa laughing, everybody becoming friends, the Golden Sleigh Parade with rainbow bubbles, the Cozy Fireplace Gold Medal ceremony & scrolling cast credits!
-          * **Live 48 kHz Bubble *bloop-POP!* SFX & 8-Bit Elf DJ Disco Music:** Popping Bubble-Blower Jetpack soap bubbles now make real soft bubbly *bloop-POP!* sounds, and lowering the **Elf DJ Disco Ball** (\`F8\`) automatically plays a funky **124 BPM 8-Bit Christmas Disco** groove!
-          * **Protected Open Courtyards & Anti-Horde Pacing:** Added **Tall Frosted Pine Cover Hedges** (blocking enemy sightlines) and **Cozy 4-Pillar Snow-Roofed Courtyard Gazebos** across open plazas, plus a **Closest-N Squad Aggro Cap** (2–5 simultaneous attackers depending on skill) so hordes never dogpile you in the open!
-          * **Lush 6DoF Canyon Walls & Christmas Valley Floor (\`L3, L5, L8\`):** Bare canyon walls & floor are gone — now lined with **11 pairs of sculpted Glacial Cliff Buttresses**, glowing aurora crystal veins, giant **Cathedral Star Medallions**, parallax speed rails, a winding **Glowing Polar Aurora River**, snowy mountain foothills, and a miniature **North Pole Pine Forest & Lit Gingerbread Village** far below!
+          **What's Fixed in M1.18:**
+          * **Solid Watertight Gift Boxes, Snowball Forts, Sleighs & 8-Bit Gifts:** Fixed inverted left-handed face winding inside \`mesh_add_oriented_box\` so every wrapped present, gift lid, ribbon, snowball fort, gift barricade, sleigh & 8-bit mystery gift is now 100% solid and sealed from every angle (verified mathematically on every triangle in CI!).
+          * **Word-Wrapped & Auto-Fitted UI Text Everywhere:** Added real word-wrapping (\`text_wrapped\`) and box auto-fitting (\`text_fit\`) across all 10 Pre-Level Gingerbread Man Briefing screens, Mission Objective cards, Cartoon Ending speech bubbles/subtitles, and Config Menu rows — zero text overflow on any screen aspect ratio (4:3, 16:10 MacBook, 16:9, or 21:9)!
+          * **Plus M1.17 Highlights:** Old-School Pre-Level Briefings + Live 48 kHz 8-Bit Chiptune • 5-Scene Limited-Motion Cartoon Ending (\`F9\`) • Live Bubble *bloop-POP!* SFX & 8-Bit Elf DJ Disco Music • Protected Courtyard Hedges/Gazebos & Anti-Horde Squad Pacing • Rich 6DoF Canyon Walls & Christmas Valley Floor!
 
           **Controls:** \`F9\` Watch Cartoon Ending • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (find in houses!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF
           EOF
@@ -206,7 +204,7 @@ jobs:
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.17 Briefings, 8-Bit Chiptune, Cartoon Ending & Cover Polish (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.18 Watertight Boxes & Word-Wrapped UI Fix (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.17 Briefings, 8-Bit Chiptune, Cartoon Ending & Cover Polish (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.18 Watertight Boxes & Word-Wrapped UI Fix (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

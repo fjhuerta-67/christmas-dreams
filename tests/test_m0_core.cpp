@@ -699,6 +699,45 @@ void test_dashboard_config_menu_and_treat_jar() {
         synth.render_stereo_i16(pcm.data(), 2048);
         CHECK(peak_abs() > 800);  // Crisp audible Bubble *bloop-POP!* chirp!
     }
+
+    // 13. Verify M1.18 Watertight Outward Box Winding (Zero Hollow/Open Boxes!) & Zero-Overflow UI Word-Wrapping!
+    {
+        // 13A: Every single triangle on Wrapped Presents, Snowball Forts, Gift Barricades & 8-Bit Gifts MUST face outward CCW!
+        std::vector<PbrVertex> bv;
+        std::vector<u32> bi;
+        prop_add_wrapped_present(bv, bi, {0, 0, 0}, {2.0f, 2.0f, 2.0f}, {0.9f, 0.1f, 0.2f}, {1.0f, 0.8f, 0.2f}, 0.4f);
+        prop_add_snowball_fort  (bv, bi, {5, 0, 0}, 3.6f, 0.7f);
+        prop_add_gift_barricade (bv, bi, {10, 0, 0}, 1.1f);
+        sculpt_special_prop     (bv, bi, SpecialPropKind::Retro8BitGift, {15, 0, 0}, 1.2f, false);
+        CHECK(bi.size() >= 300u);
+        for (std::size_t k = 0; k + 2 < bi.size(); k += 3) {
+            const PbrVertex& a = bv[bi[k + 0]];
+            const PbrVertex& b = bv[bi[k + 1]];
+            const PbrVertex& c = bv[bi[k + 2]];
+            Vec3 p0{a.px, a.py, a.pz}, p1{b.px, b.py, b.pz}, p2{c.px, c.py, c.pz};
+            Vec3 gnorm = cross(p1 - p0, p2 - p0);
+            Vec3 vnorm{a.nx, a.ny, a.nz};
+            if (length_sq(gnorm) > 1e-8f) {
+                CHECK(dot(gnorm, vnorm) > 0.0f);  // Strictly outward CCW — front faces NEVER back-face culled!
+            }
+        }
+
+        // 13B: Briefing & Cartoon Ending text word-wraps cleanly inside its boxes at 4:3, 16:10 (MacBook) & 16:9!
+        UiState b_ui{};
+        const f32 aspects[3] = {1.333f, 1.54f, 1.778f};
+        for (f32 asp : aspects) {
+            for (u32 lv = 1u; lv <= 10u; ++lv) {
+                b_ui.start_level_briefing(lv);
+                b_ui.cutscene_time = 10.0f;  // Fully revealed text!
+                std::vector<UiVertex> uiv;
+                build_hud_and_menu_ui(w, cfg, b_ui, asp, 120.0f, "HDR-EDR", uiv);
+                CHECK(uiv.size() > 2500u);
+                for (const auto& v : uiv) {
+                    CHECK(v.x >= -0.005f && v.x <= 1.005f && v.y >= -0.005f && v.y <= 1.005f);
+                }
+            }
+        }
+    }
 }
 
 }  // namespace

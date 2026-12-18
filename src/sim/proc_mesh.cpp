@@ -14,12 +14,14 @@ bool mesh_is_lod_coarse() { return g_mesh_lod_coarse; }
 void mesh_add_box(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,
-    const Vec3& mn,
-    const Vec3& mx,
+    const Vec3& mn_in,
+    const Vec3& mx_in,
     const Vec3& c,
     MaterialId mat,
     f32 emissive,
     f32 rough_hint) {
+    Vec3 mn{min_val(mn_in.x, mx_in.x), min_val(mn_in.y, mx_in.y), min_val(mn_in.z, mx_in.z)};
+    Vec3 mx{max_val(mn_in.x, mx_in.x), max_val(mn_in.y, mx_in.y), max_val(mn_in.z, mx_in.z)};
     struct Face { Vec3 n; Vec3 v[4]; };
     const Face faces[6] = {
         {{ 0, 0, 1}, {{mn.x, mn.y, mx.z}, {mx.x, mn.y, mx.z}, {mx.x, mx.y, mx.z}, {mn.x, mx.y, mx.z}}},
@@ -52,15 +54,17 @@ void mesh_add_oriented_box(
     MaterialId mat,
     f32 emissive,
     f32 rough_hint) {
-    Vec3 rx = axis_r * half_ext.x;
-    Vec3 uy = axis_u * half_ext.y;
-    Vec3 bz = axis_b * half_ext.z;
+    // Enforce right-handed outward CCW winding automatically so NO box can EVER be inside-out/open!
+    Vec3 b_safe = (dot(cross(axis_r, axis_u), axis_b) < 0.0f) ? (-axis_b) : axis_b;
+    Vec3 rx = axis_r * std::fabs(half_ext.x);
+    Vec3 uy = axis_u * std::fabs(half_ext.y);
+    Vec3 bz = b_safe * std::fabs(half_ext.z);
     auto pt = [&](f32 sx, f32 sy, f32 sz) { return center + rx * sx + uy * sy + bz * sz; };
 
     struct Face { Vec3 n; Vec3 v[4]; };
     const Face faces[6] = {
-        { axis_b, {pt(-1,-1, 1), pt( 1,-1, 1), pt( 1, 1, 1), pt(-1, 1, 1)}},
-        {-axis_b, {pt( 1,-1,-1), pt(-1,-1,-1), pt(-1, 1,-1), pt( 1, 1,-1)}},
+        { b_safe, {pt(-1,-1, 1), pt( 1,-1, 1), pt( 1, 1, 1), pt(-1, 1, 1)}},
+        {-b_safe, {pt( 1,-1,-1), pt(-1,-1,-1), pt(-1, 1,-1), pt( 1, 1,-1)}},
         { axis_r, {pt( 1,-1, 1), pt( 1,-1,-1), pt( 1, 1,-1), pt( 1, 1, 1)}},
         {-axis_r, {pt(-1,-1,-1), pt(-1,-1, 1), pt(-1, 1, 1), pt(-1, 1,-1)}},
         { axis_u, {pt(-1, 1, 1), pt( 1, 1, 1), pt( 1, 1,-1), pt(-1, 1,-1)}},
