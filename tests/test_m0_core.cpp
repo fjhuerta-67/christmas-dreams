@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "audio/chiptune.h"
+#include "audio/sound_engine.h"
 #include "core/config.h"
 #include "core/lz_unpack.h"
 #include "core/math.h"
@@ -685,7 +685,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(!cut_ui.step_cutscene(esc, 0.016f));
 
         // 12E: 48 kHz 8-Bit Chiptune Synth (Briefing, Ending, 8-Bit Disco) + Crisp Bubble *bloop-POP!* SFX!
-        ChiptuneAudio synth{};
+        SoundEngine synth{};
         synth.set_volumes(0.9f, 0.8f, 0.9f);
         std::vector<i16> pcm(2048 * 2);
         auto peak_abs = [&]() -> i32 {
@@ -696,17 +696,17 @@ void test_dashboard_config_menu_and_treat_jar() {
             }
             return pk;
         };
-        synth.set_track(ChiptuneTrack::Briefing);
+        synth.set_track(MusicTrack::Briefing8Bit);
         synth.render_stereo_i16(pcm.data(), 2048);
         CHECK(peak_abs() > 1200);
-        synth.set_track(ChiptuneTrack::Ending);
+        synth.set_track(MusicTrack::Ending8Bit);
         synth.render_stereo_i16(pcm.data(), 2048);
         CHECK(peak_abs() > 1200);
-        synth.set_track(ChiptuneTrack::Disco8Bit);
+        synth.set_track(MusicTrack::Disco8Bit);
         synth.render_stereo_i16(pcm.data(), 2048);
         CHECK(peak_abs() > 1200);
-        synth.set_track(ChiptuneTrack::Silent);
-        synth.trigger_bubble_pop();
+        synth.set_track(MusicTrack::Silent);
+        synth.play_2d(SfxKind::BubblePop);
         synth.render_stereo_i16(pcm.data(), 2048);
         CHECK(peak_abs() > 800);  // Crisp audible Bubble *bloop-POP!* chirp!
     }
@@ -1028,22 +1028,22 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(ew.rebake_requested);
 
         // Verify 48 kHz procedural CRUNCH, BURP & Oven DING SFX all synthesize audible non-silent PCM!
-        ChiptuneAudio sfx{};
+        SoundEngine sfx{};
         sfx.set_volumes(0.95f, 0.0f, 1.0f);
-        sfx.set_track(ChiptuneTrack::Silent);
+        sfx.set_track(MusicTrack::Silent);
         std::vector<i16> spcm(4096 * 2);
         auto sfx_peak = [&]() -> i32 {
             i32 pk = 0;
             for (i16 s : spcm) { i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s); if (a > pk) pk = a; }
             return pk;
         };
-        sfx.trigger_crunch();
+        sfx.play_2d(SfxKind::CookieCrunch);
         sfx.render_stereo_i16(spcm.data(), 4096);
         CHECK(sfx_peak() > 1500);
-        sfx.trigger_burp();
+        sfx.play_2d(SfxKind::CartoonBurp);
         sfx.render_stereo_i16(spcm.data(), 4096);
         CHECK(sfx_peak() > 1500);
-        sfx.trigger_oven_ding();
+        sfx.play_2d(SfxKind::OvenDing);
         sfx.render_stereo_i16(spcm.data(), 4096);
         CHECK(sfx_peak() > 1500);
 
@@ -1121,6 +1121,116 @@ void test_dashboard_config_menu_and_treat_jar() {
         scw.fps.reset(scw.level.exit_pos, 0.0f);
         scw.step(idle, cfg);
         CHECK(scw.exit_gate_reached && scw.level_clear_scored && scw.score >= pre_exit + 4000u);
+    }
+
+    // 17. Verify M3 Glorious Spherical Dolby Atmos, Open-HRTF, 7.1.4+LFE, 10 Level Soundtracks & Pure Descent Zero-Auto-Level 6DoF!
+    {
+        // 17A: Pure Descent Zero-Auto-Level 6DoF — default HorizonAssist::Off NEVER auto-levels an upside-down Pterodactyl!
+        Config def_cfg{};
+        CHECK(def_cfg.dof6_horizon_assist == HorizonAssist::Off);
+        CHECK(def_cfg.spatial_mode == SpatialAudioMode::Spherical);
+        GameWorld dw{};
+        dw.load_level_index(3u, 20261225ULL);
+        // Flip the Pterodactyl 180 degrees completely upside-down!
+        dw.dof6.rot = Quat::from_axis_angle({0.0f, 0.0f, 1.0f}, kPi);
+        UnifiedInput fly_fwd{}; fly_fwd.move_fwd = 1.0f;
+        for (int i = 0; i < 180; ++i) dw.step(fly_fwd, def_cfg);  // Full 3 seconds flying forward!
+        CHECK(dw.dof6.rot.up().y < -0.95f);  // Stays 100% upside-down — pure Descent disorientation!
+
+        // 17B: All 13 Procedural Soundtracks (L1..L10 distinct songs + L6 Clockwork Madness + Briefing/Ending/Disco) @ 48 kHz 32f!
+        SoundEngine se{};
+        se.set_volumes(0.90f, 0.85f, 0.90f);
+        std::vector<f32> buf12(1024u * 12u, 0.0f);
+        for (u32 trk = 1u; trk <= 13u; ++trk) {
+            se.set_track(static_cast<MusicTrack>(trk));
+            se.render_interleaved_f32(buf12.data(), 1024u, 12u, SpatialAudioMode::Spherical);
+            f32 pk = 0.0f;
+            bool finite_ok = true;
+            for (f32 v : buf12) {
+                if (!std::isfinite(v)) finite_ok = false;
+                f32 a = std::fabs(v);
+                if (a > pk) pk = a;
+            }
+            CHECK(finite_ok && pk > 0.04f && pk <= 0.985f);  // Loud Hi-Fi audio + true-peak brickwall limiter!
+        }
+
+        // 17C: True 7.1.4 Dolby Atmos Overhead Ceiling Speakers + Discrete 3D Objects + Dedicated .1 LFE Sub-Bass!
+        se.set_track(MusicTrack::Silent);
+        ListenerPose lp{};
+        lp.pos   = {0.0f, 0.0f, 0.0f};
+        lp.rot   = Quat::identity();
+        lp.biome = AcousticBiome::MoonlitIceCavern;
+        se.set_listener(lp);
+
+        // Emit diving Nasty Bird straight ABOVE listener (0, +8, 0) + Whipped Cream BFG -> hits Ceiling & LFE!
+        se.play_3d(SfxKind::VoiceBirdSwoop, {0.0f, 8.0f, 0.0f}, {0.0f, -15.0f, 0.0f}, 1.2f);
+        se.play_2d(SfxKind::WeaponWhippedCreamBfg, 1.2f);
+        se.render_interleaved_f32(buf12.data(), 1024u, 12u, SpatialAudioMode::Spherical);
+        f32 lfe_e = 0.0f, top_e = 0.0f;
+        for (u32 f = 0; f < 1024u; ++f) {
+            lfe_e += buf12[f * 12u + 3u] * buf12[f * 12u + 3u];
+            top_e += buf12[f * 12u + 8u] * buf12[f * 12u + 8u] + buf12[f * 12u + 9u] * buf12[f * 12u + 9u];
+        }
+        CHECK(lfe_e > 0.5f);   // Dedicated .1 Home Theater LFE subwoofer kicks!
+        CHECK(top_e > 0.05f);  // Overhead Atmos ceiling height speakers (TFL/TFR) active!
+
+        // Verify Object-First Atmos Planar API emits discrete 3D object positioned ABOVE listener (+Y)!
+        SoundEngine atm{};
+        atm.set_volumes(0.95f, 0.0f, 1.0f);
+        atm.set_listener(lp);
+        atm.play_3d(SfxKind::VoiceElfGiggle, {0.0f, 10.0f, 0.0f}, {}, 1.0f);
+        std::vector<f32> bed_flat(12u * 512u, 0.0f);
+        f32* bed_ptrs[12];
+        for (int k = 0; k < 12; ++k) bed_ptrs[k] = bed_flat.data() + k * 512u;
+        std::vector<f32> obj_bufs(8u * 512u, 0.0f);
+        SoundEngine::AtmosObjectOut obj_meta[8]{};
+        u32 nobj = atm.render_atmos_planar(bed_ptrs, obj_bufs.data(), obj_meta, 8u, 512u);
+        CHECK(nobj == 1u && obj_meta[0].active && obj_meta[0].y > 1.5f);
+
+        // 17D: True 6DoF Quaternion Open-HRTF Binaural Ear Localization (Right Ear -> flips to Left Ear when Inverted!)
+        auto measure_hrtf_lr = [&](const Quat& listener_rot, f32& out_l, f32& out_r) {
+            SoundEngine he{};
+            he.set_volumes(1.0f, 0.0f, 1.0f);
+            ListenerPose hp{}; hp.pos = {0, 0, 0}; hp.rot = listener_rot;
+            he.set_listener(hp);
+            he.play_3d(SfxKind::VoiceElfGiggle, {8.0f, 0.0f, 0.0f}, {}, 1.2f);
+            std::vector<f32> st(2048u * 2u, 0.0f);
+            he.render_interleaved_f32(st.data(), 2048u, 2u, SpatialAudioMode::HrtfHeadphones);
+            out_l = out_r = 0.0f;
+            for (u32 f = 0; f < 2048u; ++f) {
+                out_l += st[f * 2u + 0u] * st[f * 2u + 0u];
+                out_r += st[f * 2u + 1u] * st[f * 2u + 1u];
+            }
+        };
+        f32 el_up = 0.0f, er_up = 0.0f, el_inv = 0.0f, er_inv = 0.0f;
+        measure_hrtf_lr(Quat::identity(), el_up, er_up);
+        measure_hrtf_lr(Quat::from_axis_angle({0.0f, 0.0f, 1.0f}, kPi), el_inv, er_inv);
+        CHECK(er_up > el_up * 1.4f);     // Upright: world +X sounds strongly in Right Ear!
+        CHECK(el_inv > er_inv * 1.4f);   // Upside-down (Pure Descent!): world +X swaps cleanly to Left Ear!
+
+        // 17E: Verify All Cast Voices, Rare F-(BLEEEP!) (Classic 1 kHz & Sleigh Bell), and GameWorld SFX Event Emission!
+        const SfxKind voice_kinds[] = {
+            SfxKind::WeaponFlute, SfxKind::WeaponCandy, SfxKind::WeaponPartyPopper,
+            SfxKind::WeaponConfettiGrenadeBoom, SfxKind::VoicePolarBearGrumble,
+            SfxKind::VoiceSantaHoHoHo, SfxKind::VoicePterodactylWing, SfxKind::VoiceBleep,
+        };
+        std::vector<f32> st2(2048u * 2u, 0.0f);
+        for (SfxKind sk : voice_kinds) {
+            SoundEngine vs{};
+            vs.set_volumes(1.0f, 0.0f, 1.0f);
+            vs.play_2d(sk, 1.0f, 1.0f, (sk == SfxKind::VoiceBleep) ? 1u : 0u);
+            vs.render_interleaved_f32(st2.data(), 2048u, 2u, SpatialAudioMode::Stereo);
+            f32 pk = 0.0f;
+            for (f32 v : st2) if (std::fabs(v) > pk) pk = std::fabs(v);
+            CHECK(pk > 0.02f);
+        }
+        // GameWorld emits 3D pending_sfx when shooting & picking up items!
+        GameWorld sw{};
+        sw.load_level_index(1u, 20261225ULL);
+        sw.pending_sfx.clear();
+        UnifiedInput fire_s{}; fire_s.fire_pulse = true;
+        sw.step(fire_s, def_cfg);
+        CHECK(!sw.pending_sfx.empty() && sw.pending_sfx[0].kind == SfxKind::WeaponFlute);
     }
 }
 

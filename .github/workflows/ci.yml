@@ -24,10 +24,10 @@ jobs:
         run: ./build/test_m0_core
 
       - name: Check headless test binary size
-        run: python3 tools/check_size.py ./build/test_m0_core 460800
+        run: python3 tools/check_size.py ./build/test_m0_core 634880
 
   windows-m1-build:
-    name: Windows x64 M1 Build (Vulkan HDR10 + Procedural PBR & RT + <=450 KB Gate)
+    name: Windows x64 M3 Build (Vulkan HDR10 + Dolby Atmos 7.1.4 + <=620 KB Gate)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -70,9 +70,9 @@ jobs:
         shell: pwsh
         run: .\build\Release\test_m0_core.exe
 
-      - name: Enforce M1 Binary Size Gate (<= 450 KB)
+      - name: Enforce M3 Binary Size Gate (<= 620 KB)
         shell: pwsh
-        run: python tools/check_size.py build/Release/ChristmasDreams.exe 460800
+        run: python tools/check_size.py build/Release/ChristmasDreams.exe 634880
 
       - name: Stage flat distribution (ChristmasDreams.exe at root)
         shell: pwsh
@@ -89,7 +89,7 @@ jobs:
           path: dist_win/
 
   macos-m1-build:
-    name: macOS Apple Silicon M1 Build (Metal EDR/HDR + Procedural PBR & RT + <=450 KB Gate)
+    name: macOS Apple Silicon M3 Build (Metal EDR/HDR + CoreAudio 32f Spatial + <=620 KB Gate)
     runs-on: macos-26
     steps:
       - name: Checkout repository
@@ -120,8 +120,8 @@ jobs:
       - name: Run macOS deterministic core tests
         run: ./build/test_m0_core
 
-      - name: Enforce M1 Binary Size Gate (<= 450 KB)
-        run: python3 tools/check_size.py build/ChristmasDreams 460800
+      - name: Enforce M3 Binary Size Gate (<= 620 KB)
+        run: python3 tools/check_size.py build/ChristmasDreams 634880
 
       - name: Package native ChristmasDreams.app bundle
         run: |
@@ -187,26 +187,26 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.21 (2-Step Sniper Scope Zoom, Option C "Eaten!" Cartoon Sequence + *BUUUURP!*, Fixed PC Fullscreen, Ultra-Secret Psychedelic 3D Pac-Man Maze + Tickle Mechanic on EVERY Level, Full Arcade Score & Combo System!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 3.0 (Glorious 48 kHz 32-Bit Spherical Dolby Atmos 7.1.4 + Live 3D Audio Objects, 10 Per-Level Orchestral Christmas Soundtracks + Clockwork Madness, Auto-Harmonizing Weapons & Formant Voices, Pure Descent Zero-Auto-Level 6DoF, PLUS Sniper Zoom, Eaten+BURP, Fixed PC Fullscreen, Ultra-Secret Pac-Man Maze & Arcade Score!)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ + WinMM 48 kHz Audio — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (Metal EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **Windows x64 (Native Vulkan Linear 16-bit HDR10 PQ + Native Dolby Atmos 7.1.4 & 24 Live 3D Objects / WASAPI 7.1/5.1 32f — RTX 4070 Home Theater Ready!):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (Metal EDR/HDR + Native CoreAudio AudioUnit 48 kHz 32-bit Float 7.1/5.1/Open-HRTF — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New & Fixed in M1.21:**
-          * **2-Step Rooftop Sniper Scope Zoom (\`Right-Click\` Hold or \`Z\` Cycle):** Smoothly zooms \`1× → 2.5× → 5.0× → 1×\` (\`90° → 36° → 18°\` optical FOV), auto-scales mouse sensitivity by \`1 / zoom\`, extends sniper reach to **240m**, and renders a crisp **Peppermint & Brass Sniper Scope Overlay** with live rangefinder (\`RANGE XXM\`) and emerald enemy target lock-on (\`LOCK: <ENEMY> XXM (YY%)\`)!
-          * **Option C Gingerbread Man "Eaten!" Sequence WITH A CARTOON BURP:** When your Crumb Meter hits 0, enjoy a 2-beat comic sequence: **Beat 1** slow-mo orbiting **3D Chomp-Cam** + 28 flying 3D baked cookie crumbs + procedural \`*CRUNCH!*\` SFX; **Beat 2** old-school 90s **bite-by-bite cartoon** showing the exact enemy who ate you munching Ginger down to his bow tie, topped off with a synthesized 48 kHz **\`*BUUUURP!*\` SFX**, rising neon-mint burp cloud & \`"*BUUUURP!* DELICIOUS!"\` bubble — followed by a warm **Oven DING!** respawn with 3s fresh-baked protection (or the **"Out of Fresh Batches!"** Cartoon Oven Game Over screen at 0 lives)!
-          * **Fixed PC Fullscreen Mode (\`F11\` / \`Alt+Enter\` / Config Menu):** Enabled Per-Monitor DPI Awareness V2 on Win32, switched to true borderless \`WS_POPUP | WS_VISIBLE\` stripping \`WS_EX_*EDGE\` flags on the active monitor (\`MONITOR_DEFAULTTONEAREST\`), silenced \`Alt+Enter\` beep, re-applied \`ClipCursor\`, and eliminated duplicate Vulkan swapchain recreation!
-          * **Ultra-Secret Psychedelic 3D Pac-Man Candy Maze Hidden on EVERY Level (\`L1–L10\`):** Every Mega-Map hides a shimmering rainbow-gold **Ultra-Secret Portal** in a secret alcove! Touch it for the **\`"YOU FOUND THE ULTRA SECRET LEVEL!"\`** splash screen featuring an animated **8-bit pixel-art dancing Gingerbread Man** + 8-bit Disco chiptune, then warp into a **15×15 ultra-psychedelic 3D Pac-Man Candy Maze**! Eat all ~95 glowing candies + 4 Power-Candies while all 6 iconic ChristmasLand characters chase you — if caught, **MASH \`Click / Space / E\` to TICKLE them** until their Laugh Meter hits 100%! Eat every candy for **+5,000 PTS, +2 Extra Lives & full ammo**!
-          * **Full Arcade Score, High Score & \`1×–5×\` Friendship Combo System:** Score points for every enemy befriended (\`× 1×–5×\` streak combo + \`+200\` Sniper Bonus!), Hallucination Plants & Elf DJ Discos (\`+500\`), Secrets (\`+1,000\`), Ultra-Secret Portals (\`+1,500\`), Pac-Man Candies & Tickles, plus Level Speed Time Bonus, No-Lives-Lost **Perfect Cookie Bonus (\`+3,000\`)**, and 100% All-Allies Bonus — with live floating popups & persistent \`high_score\` saved in \`config.ini\`!
+          **What's New in Milestone 3.0 (Home Theater Audio + Pure Descent 6DoF + M1.21 Suite):**
+          * **Glorious Spherical Dolby Atmos (\`ISpatialAudioClient\` 7.1.4 Bed + up to 24 Live 3D Audio Objects) & Multi-Channel PCM Fallback:** On Windows 10/11 with *Dolby Atmos for Home Theater* or *Dolby Atmos for Headphones* enabled, streams a full **12-channel \`7.1.4\` surround+ceiling bed** (orchestral music + 4-ch Arctic FDN Reverb + dedicated \`.1\` LFE subwoofer!) PLUS **up to 24 live 3D spherical audio objects \`(x, y, z)\`** directly to your receiver! Automatically falls back to **WASAPI 48 kHz 32-bit Float 7.1 / 5.1 Surround** (with spherical VBAP & \`.1\` LFE) or **Open-HRTF Binaural Headphones** (Woodworth ITD + ILD head shadow + pinna elevation cues)! Live audio mode shown right in the HUD (\`ATMOS 7.1.4+24OBJ\`, \`WASAPI 7.1 32F\`, \`OPEN-HRTF 32F\`, \`COREAUDIO 32F\`).
+          * **One Full-Spectrum Hi-Fi Procedural Song Per Level (\`L1–L10\`) + Special Clockwork Madness + 124 BPM Disco:** Zero WAVs! **L1** *Jingle Bells* (Brass), **L2** *Deck the Halls* (Baroque Strings), **L3** *Silent Night* (Soaring Moonlit Choir & Harp), **L4** *Dance of the Sugar Plum Fairy* (FM Celesta), **L5** *Carol of the Bells / Shchedryk* (Driving Bell Ostinato), **L6** *Clockwork Toyland Carousel Madness* (escalating hypnotic carousel with playful key-change modulations!), **L7** *God Rest Ye Merry Gentlemen* (Brass & LFE Timpani), **L8** *Angels We Have Heard on High*, **L9** *We Wish You a Merry Christmas*, **L10** *Joy to the World Boss Fanfare*, plus **Briefing / Ending 8-Bit Chiptunes** & **124 BPM Christmas Disco**!
+          * **Auto-Harmonizing Friendship Arsenal + 3D Gibberish Voices, Giggly Elves, Doppler Birds & Rare \`F—(BLEEEP!)\`:** Every weapon shot locks onto the level's live chord progression! Physical-modeled **Christmas Flute**, modal **CandyThrower**, **45 Hz LFE Party Popper**, bouncing/exploding **38 Hz LFE Confetti Grenades**, **35–80 Hz LFE Whipped Cream BFG**, spatialized **Giggly Elves**, **60 Hz Polar Bear chest rumbles**, **Doppler-swooping Nasty Birds**, **40 Hz Pterodactyl wingbeats**, **Santa "HO-HO-HO!"**, live **3D ray acoustic wall occlusion**, and balanced Hi-Fi bass/treble mastering with \`-1.0 dBTP\` brickwall limiter!
+          * **Pure Descent Zero-Auto-Level 6DoF Flight (Now Default!):** \`6DOF HORIZON ASSIST\` now defaults to **\`OFF (PURE DESCENT!)\`** — the Pterodactyl NEVER auto-levels! Roll upside-down, spiral sideways, and loop freely relying purely on the 3D graphics & spherical 6DoF audio (sound flips ears cleanly when you fly inverted!). Optional \`Gentle\` / \`Strong\` assist remains in Config → Controls.
+          * **Plus Complete M1.21 Gameplay & Fixes Suite:** **2-Step Rooftop Sniper Scope Zoom** (\`RMB\` / \`Z\`: \`1× → 2.5× → 5.0×\` with rangefinder & target lock-on), **Option C "Eaten!" Sequence WITH A CARTOON BURP** (3D Chomp-Cam + 28 flying crumbs + bite-by-bite comic + synthesized \`*BUUUURP!*\` & Oven DING respawn), **Fixed PC Fullscreen Mode** (DPI Awareness V2 + true borderless \`WS_POPUP\`), **Ultra-Secret Psychedelic 3D Pac-Man Candy Maze** hidden on EVERY level (\`L1–L10\`) with **8-Bit Dancing Gingerbread Man Splash** & **Tickle Struggle**, and full **Arcade Score, High Score & \`1×–5×\` Friendship Combo System**!
 
-          **Controls:** \`RMB\` / \`Z\` Sniper Scope Zoom • \`1–5\` Progressive Friendship Arsenal • \`Click / Space / E\` Tickle Chasers in Pac-Man Maze • \`F11\` / \`Alt+Enter\` Fullscreen • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`F9\` Cartoon Ending • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu
+          **Controls:** \`RMB\` / \`Z\` Sniper Scope Zoom • \`Q\` / \`E\` 6DoF Barrel Roll (Zero Auto-Level!) • \`1–5\` Progressive Friendship Arsenal • \`Click / Space / E\` Tickle Chasers in Pac-Man Maze • \`F11\` / \`Alt+Enter\` Fullscreen • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`F9\` Cartoon Ending • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & Sound Mode Menu
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.21 Sniper Zoom, Eaten+BURP, Fixed PC Fullscreen, Ultra-Secret Pac-Man & Score (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M3.0 Spherical Dolby Atmos, Full Music/SFX, Pure Descent 6DoF, Pac-Man Secret & Sniper/Burp (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.21 Sniper Zoom, Eaten+BURP, Fixed PC Fullscreen, Ultra-Secret Pac-Man & Score (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M3.0 Spherical Dolby Atmos, Full Music/SFX, Pure Descent 6DoF, Pac-Man Secret & Sniper/Burp (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

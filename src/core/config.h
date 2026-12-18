@@ -142,13 +142,13 @@ struct Config {
     f32           mouse_sens_6dof     = 0.0026f;
     bool          invert_pitch_fps    = false;
     bool          invert_pitch_6dof   = false;
-    HorizonAssist dof6_horizon_assist = HorizonAssist::Gentle;
+    HorizonAssist dof6_horizon_assist = HorizonAssist::Off;
 
-    // 3a. Sound (Mono / Stereo / Spherical / HRTF Headphones)
+    // 3a. Sound (Mono / Stereo / Spherical Dolby Atmos 7.1.4 / HRTF Headphones)
     f32              vol_master   = 0.85f;
     f32              vol_music    = 0.70f;
     f32              vol_sfx      = 0.90f;
-    SpatialAudioMode spatial_mode = SpatialAudioMode::HrtfHeadphones;
+    SpatialAudioMode spatial_mode = SpatialAudioMode::Spherical;
     BleepStyle       bleep_style  = BleepStyle::Classic1kHz;
 
     // 3b & 3c. Video Resolution, Fullscreen & Graphics Quality

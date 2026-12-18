@@ -14,7 +14,7 @@ find_package(Threads REQUIRED)
 # Portable 90% Core (zero OS or GPU dependencies — compiles identically on Windows, macOS, Linux, Android, Xbox!)
 add_library(cd_core STATIC
     src/core/config.cpp
-    src/audio/chiptune.cpp
+    src/audio/sound_engine.cpp
     src/gfx/proc_tex.cpp
     src/sim/collision.cpp
     src/sim/proc_mesh.cpp
@@ -29,7 +29,7 @@ target_link_libraries(cd_core PUBLIC Threads::Threads)
 if(APPLE)
     target_link_libraries(cd_core PUBLIC "-framework AudioToolbox")
 elseif(WIN32)
-    target_link_libraries(cd_core PUBLIC winmm)
+    target_link_libraries(cd_core PUBLIC ole32 winmm)
 endif()
 
 if(MSVC)

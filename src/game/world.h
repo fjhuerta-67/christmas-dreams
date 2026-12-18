@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include "audio/sound_engine.h"
 #include "core/config.h"
 #include "core/math.h"
 #include "gfx/gpu_types.h"
@@ -129,7 +130,11 @@ struct GameWorld {
     std::vector<ConfettiBurst>    confetti_bursts;
     std::vector<CrumbParticle>    eaten_crumbs;
     std::vector<PacCandyEntity>   pac_candies;
+    std::vector<SoundEvent>       pending_sfx;
     std::vector<bool>             secret_found;
+    f32                           voice_chatter_cd   = 0.8f;
+    f32                           prev_wing_phase    = 0.0f;
+    u32                           pac_waka_parity    = 0u;
     PulseTracer                   last_pulse{};
     WeaponSlot                    active_weapon      = WeaponSlot::ChristmasFlute;
     u8                            weapons_owned_mask = 0x01u;  // Bit 0..4: Flute always owned; earn 2..5 progressively!
@@ -248,6 +253,7 @@ struct GameWorld {
     void load_pacman_secret_level(u32 from_level_1_to_10, u64 seed);
     void step(const UnifiedInput& in, const Config& cfg);
     void add_score(u32 pts, const char* reason);
+    void emit_sfx(SfxKind kind, const Vec3& pos, const Vec3& vel = {}, f32 gain = 1.0f, f32 pitch = 1.0f, bool is_2d = false, u8 extra = 0);
     void award_level_clear_bonus();
     u32  pac_candies_remaining() const;
     bool record_nibble(i32 attacker_id, f32 crumb_loss);

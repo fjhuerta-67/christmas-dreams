@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include <vector>
 
-#include "audio/chiptune.h"
+#include "audio/sound_engine.h"
 #include "core/config.h"
 #include "core/rng.h"
 #include "game/world.h"
@@ -50,7 +50,7 @@ int main() {
         }
 
         PlatformWindow win{};
-        if (!platform_create_window(win, "Christmas Dreams - M1.21 Sniper, Burp, Ultra-Secret Pac-Man & Score", cfg.window_width, cfg.window_height)) {
+        if (!platform_create_window(win, "Christmas Dreams - M3 Spherical Dolby Atmos, Full Music & Pure Descent 6DoF", cfg.window_width, cfg.window_height)) {
             show_mac_alert("Christmas Dreams", "Failed to create macOS window.");
             return 1;
         }
@@ -71,17 +71,14 @@ int main() {
 
         PlatformInputState pin{};
         UiState ui_state{};
-        ChiptuneAudio audio{};
+        SoundEngine audio{};
+        SpatialAudioMode active_audio_mode = cfg.spatial_mode;
         audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
-        audio.start();
+        audio.start(active_audio_mode);
 
         f32 victory_timer    = 0.0f;
         bool victory_shown   = false;
         bool hi_score_dirty  = false;
-        u32 prev_bubble_pops = 0;
-        u32 prev_crunches    = 0;
-        u32 prev_burps       = 0;
-        u32 prev_oven_dings  = 0;
 
         GameWorld world{};
         world.third_person = cfg.third_person;
@@ -91,10 +88,6 @@ int main() {
             renderer.upload_static_level(world.level.vertices, world.level.indices);
             victory_timer    = 0.0f;
             victory_shown    = false;
-            prev_bubble_pops = 0;
-            prev_crunches    = 0;
-            prev_burps       = 0;
-            prev_oven_dings  = 0;
             if (show_briefing) {
                 ui_state.start_level_briefing(cfg.active_level);
                 platform_set_mouse_lock(win, pin, false);
@@ -139,10 +132,6 @@ int main() {
                     if (prev_cm == CutsceneMode::UltraSecretSplash) {
                         world.load_pacman_secret_level(ui_state.cutscene_level, current_seed);
                         renderer.upload_static_level(world.level.vertices, world.level.indices);
-                        prev_bubble_pops = 0;
-                        prev_crunches    = 0;
-                        prev_burps       = 0;
-                        prev_oven_dings  = 0;
                         platform_set_mouse_lock(win, pin, true);
                     } else if (prev_cm == CutsceneMode::LevelBriefing) {
                         platform_set_mouse_lock(win, pin, true);
@@ -291,14 +280,14 @@ int main() {
                             world.invincible_timer   = 10.0f;
                             std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "PAC-MAN CLEARED! +5000 PTS, +2 LIVES & FULL AMMO!");
                             world.pickup_banner_timer = 4.2f;
-                            audio.trigger_oven_ding();
+                            audio.play_2d(SfxKind::OvenDing);
                             platform_set_mouse_lock(win, pin, true);
                             accum = 0.0;
                         } else if (world.rebake_requested) {
                             if (hi_score_dirty) { save_config(cfg_path, cfg); hi_score_dirty = false; }
                             world.score = 0;
                             load_current_level(cfg.active_level, false);
-                            audio.trigger_oven_ding();
+                            audio.play_2d(SfxKind::OvenDing);
                             platform_set_mouse_lock(win, pin, true);
                             accum = 0.0;
                         }
@@ -316,32 +305,20 @@ int main() {
                 }
             }
 
-            // Live 48 kHz 8-Bit Chiptune Music (Briefing, Cartoon Ending & Elf DJ Disco!) + Bubble *POP!* SFX!
+            // Live M3 48 kHz 32-bit Float Spherical Audio (10 Orchestral Soundtracks + Auto-Harmonizing Weapons + 3D Voices!)
+            if (cfg.spatial_mode != active_audio_mode) {
+                active_audio_mode = cfg.spatial_mode;
+                audio.reconfigure_mode(active_audio_mode);
+            }
             audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
             if (ui_state.cutscene == CutsceneMode::LevelBriefing) {
-                audio.set_track(ChiptuneTrack::Briefing);
+                audio.set_track(MusicTrack::Briefing8Bit);
             } else if (ui_state.cutscene == CutsceneMode::CartoonEnding) {
-                audio.set_track(ChiptuneTrack::Ending);
+                audio.set_track(MusicTrack::Ending8Bit);
             } else if (ui_state.cutscene == CutsceneMode::UltraSecretSplash || world.level.is_pacman_secret || world.fx_disco_timer > 0.0f) {
-                audio.set_track(ChiptuneTrack::Disco8Bit);
+                audio.set_track(MusicTrack::Disco8Bit);
             } else {
-                audio.set_track(ChiptuneTrack::Silent);
-            }
-            while (prev_bubble_pops < world.bubble_pop_events) {
-                audio.trigger_bubble_pop();
-                ++prev_bubble_pops;
-            }
-            while (prev_crunches < world.crunch_events) {
-                audio.trigger_crunch();
-                ++prev_crunches;
-            }
-            while (prev_burps < world.burp_events) {
-                audio.trigger_burp();
-                ++prev_burps;
-            }
-            while (prev_oven_dings < world.oven_ding_events) {
-                audio.trigger_oven_ding();
-                ++prev_oven_dings;
+                audio.set_track_for_level(world.level.level_index);
             }
 
             f32 alpha    = (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
@@ -349,10 +326,30 @@ int main() {
             Quat cam_rot = world.interpolated_cam_rot(alpha);
             f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
 
+            // Push full 6DoF Listener Orientation & Biome Reverb + flush all 3D SFX/Voice events lock-free!
+            ListenerPose lpose{};
+            lpose.pos = cam_pos;
+            lpose.vel = (world.level.mode == LevelMode::Flight6DoF) ? world.dof6.vel : world.fps.vel;
+            lpose.rot = cam_rot;
+            if (world.level.is_pacman_secret || world.level.level_index == 6u || world.fx_disco_timer > 0.0f) {
+                lpose.biome = AcousticBiome::PsychedelicDisco;
+            } else if (world.level.mode == LevelMode::Flight6DoF) {
+                lpose.biome = AcousticBiome::MoonlitIceCavern;
+            } else if (world.level.level_index == 4u || world.level.level_index == 9u || world.level.level_index == 10u) {
+                lpose.biome = AcousticBiome::GingerbreadHall;
+            } else {
+                lpose.biome = AcousticBiome::SnowPlaza;
+            }
+            audio.set_listener(lpose);
+            for (const auto& ev : world.pending_sfx) {
+                audio.push_event(ev);
+            }
+            world.pending_sfx.clear();
+
             SceneUniforms uniforms{};
             world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, false, renderer.output_mode, uniforms);
             world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices, alpha);
-            build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts);
+            build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts, audio.output_mode_label());
             renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices, ui_verts);
             win.resized = false;
 
@@ -364,13 +361,12 @@ int main() {
                 char title[256];
                 std::snprintf(
                     title, sizeof(title),
-                    "Christmas Dreams [%s] | Score %u | %.0f FPS | %ux%u | %s | %llu KB | Esc: Config",
+                    "Christmas Dreams [%s] | Score %u | %.0f FPS | %s | %s | %llu KB | Esc: Config",
                     level_name_short(world.level.level_index),
                     world.score,
                     fps,
-                    clamp_val(cfg.window_width, 640u, 5120u),
-                    clamp_val(cfg.window_height, 360u, 2880u),
                     renderer.output_mode_label(),
+                    audio.output_mode_label(),
                     static_cast<unsigned long long>(exe_kb));
                 platform_set_title(win, title);
                 if (hi_score_dirty) {

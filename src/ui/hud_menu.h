@@ -80,6 +80,7 @@ void build_hud_and_menu_ui(
     f32 aspect,
     f32 fps,
     const char* hdr_label,
-    std::vector<UiVertex>& out_verts);
+    std::vector<UiVertex>& out_verts,
+    const char* audio_label = nullptr);
 
 }  // namespace cd

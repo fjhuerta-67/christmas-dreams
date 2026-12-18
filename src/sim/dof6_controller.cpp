@@ -17,25 +17,30 @@ void Dof6Controller::step(
     const Aabb* colliders,
     std::size_t collider_count,
     f32 dt) {
-    constexpr f32 kRollRate      = 2.6f;   // rad/s
+    constexpr f32 kRollRate      = 2.85f;  // rad/s crisp Descent barrel-roll rate
     constexpr f32 kThrustAccel   = 44.0f;  // m/s^2
     constexpr f32 kBoostMult     = 1.65f;
     constexpr f32 kMaxSpeed      = 24.0f;
     constexpr f32 kLinearDrag    = 3.1f;   // Crisp Descent stop-on-a-dime feel
 
-    // Local body-space incremental quaternion rotations -> zero gimbal lock!
+    // Local body-space incremental quaternion rotations -> zero gimbal lock, zero forced world-up!
     Quat dq_yaw   = Quat::from_axis_angle({0.0f, 1.0f, 0.0f}, -in.look_dx);
     Quat dq_pitch = Quat::from_axis_angle({1.0f, 0.0f, 0.0f}, -in.look_dy);
     Quat dq_roll  = Quat::from_axis_angle({0.0f, 0.0f, 1.0f}, -in.roll_input * kRollRate * dt);
     rot = Quat::normalize(rot * dq_yaw * dq_pitch * dq_roll);
 
-    // Optional Horizon-Leveling Assist (gently brings wings level unless actively rolling or vertical).
+    // Default HorizonAssist::Off = Pure Descent zero-auto-level 6DoF (Pterodactyl NEVER levels itself!).
+    // Optional Gentle/Strong auto-level or manual 'R' horizon-level stays available if enabled.
     f32 assist_rate = 0.0f;
-    if (in.level_horizon) {
+    if (assist_mode != HorizonAssist::Off) {
+        if (in.level_horizon) {
+            assist_rate = 4.5f;
+        } else if (std::fabs(in.roll_input) < 0.05f) {
+            if (assist_mode == HorizonAssist::Gentle) assist_rate = 0.75f;
+            else if (assist_mode == HorizonAssist::Strong) assist_rate = 2.4f;
+        }
+    } else if (in.level_horizon) {
         assist_rate = 4.5f;
-    } else if (std::fabs(in.roll_input) < 0.05f) {
-        if (assist_mode == HorizonAssist::Gentle) assist_rate = 0.75f;
-        else if (assist_mode == HorizonAssist::Strong) assist_rate = 2.4f;
     }
     if (assist_rate > 0.0f) {
         Vec3 fwd = rot.forward();

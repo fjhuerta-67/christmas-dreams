@@ -1,0 +1,249 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include "core/config.h"
+#include "core/math.h"
+#include "core/types.h"
+
+namespace cd {
+
+// 14 Procedural Soundtracks: 1 Signature Orchestral Song per Campaign Level (L1..L10) + Briefing/Ending/Disco!
+enum class MusicTrack : u8 {
+    Silent                   = 0,
+    Level1_JingleBells       = 1,   // L1: Bright Holiday Brass, Celesta & Sleigh Bells (Jingle Bells, PD)
+    Level2_DeckTheHalls      = 2,   // L2: Festive Baroque Strings & Glockenspiel (Deck the Halls, PD)
+    Level3_SilentNight6DoF   = 3,   // L3: Soaring Moonlit Choir Pad, Harp & Sub-Bass (Silent Night, PD)
+    Level4_SugarPlumFairy    = 4,   // L4: Crystalline FM Celesta & Pizzicato (Tchaikovsky 1892, PD)
+    Level5_CarolOfTheBells   = 5,   // L5: Driving 4-Note Bell & String Ostinato (Shchedryk 1914, PD)
+    Level6_ClockworkMadness  = 6,   // L6: Special Hypnotic Clockwork Toy-Ride Carousel Madness (Original Homage!)
+    Level7_GodRestYeMerry    = 7,   // L7: Heroic Minor Orchestral Brass & LFE Timpani (Traditional, PD)
+    Level8_AngelsGloria6DoF  = 8,   // L8: High-Altitude Cosmic Brass & Shimmering Arps (Gloria, PD)
+    Level9_WeWishYouMerry    = 9,   // L9: Energetic Festive Brass Waltz & Sub-Bass (Traditional, PD)
+    Level10_JoyToTheWorld    = 10,  // L10: Triumphant Santa Final Boss Fanfare & Timpani (Handel, PD)
+    Briefing8Bit             = 11,  // Pre-Level Gingerbread Briefing (8-Bit C64/NES Chiptune!)
+    Ending8Bit               = 12,  // 5-Scene Cartoon Ending Finale (8-Bit C64/NES Chiptune!)
+    Disco8Bit                = 13,  // 124 BPM Funky Hi-Fi Christmas Disco (Elf DJ Booth & Ultra-Secret Pac-Man!)
+};
+
+enum class AcousticBiome : u8 {
+    SnowPlaza        = 0,  // Soft high-damped snow absorption
+    GingerbreadHall  = 1,  // Warm cozy woody early reflections
+    MoonlitIceCavern = 2,  // Crisp bright crystalline 6DoF echoes!
+    PsychedelicDisco = 3,  // Lush shimmering wide hall
+};
+
+enum class SfxKind : u8 {
+    // Auto-Harmonizing Friendship Arsenal (locked to live level chord progression!)
+    WeaponFlute = 0,
+    WeaponCandy,
+    WeaponPartyPopper,
+    WeaponConfettiGrenadeLaunch,
+    WeaponConfettiGrenadeBounce,
+    WeaponConfettiGrenadeBoom,
+    WeaponWhippedCreamBfg,
+
+    // 3-Band Formant Gibberish Voices, Giggly Elves, Cast Timbres & Rare "F—(BLEEEP!)"
+    VoiceElfGiggle,
+    VoicePolarBearGrumble,
+    VoiceSantaHoHoHo,
+    VoiceBirdSwoop,
+    VoicePterodactylWing,
+    VoiceGibberishChatter,
+    VoiceAllyCheer,
+    VoiceBleep,
+
+    // Iconic Cartoon, Pac-Man & World Action SFX
+    BubblePop,
+    CookieCrunch,
+    CartoonBurp,
+    OvenDing,
+    PickupChime,
+    KeyFanfare,
+    DoorSlide,
+    SecretFlourish,
+    PacCandyWaka,
+    PacPowerSurge,
+    TickleGiggle,
+    TreatJarShimmer,
+    PlayerNibble,
+};
+
+struct SoundEvent {
+    SfxKind kind      = SfxKind::BubblePop;
+    u8      extra     = 0;       // e.g., BleepStyle or chord voice offset
+    u8      is_2d     = 0;       // 1 = listener-centered 2D / stereo bed
+    u8      pad       = 0;
+    Vec3    pos       = {};      // World-space emitter position (meters)
+    Vec3    vel       = {};      // World-space emitter velocity (m/s) for true 3D Doppler!
+    f32     gain      = 1.0f;
+    f32     pitch     = 1.0f;
+    f32     occlusion = 0.0f;    // [0..1] SDF/ray acoustic wall occlusion -> smooth LP filter!
+};
+
+struct ListenerPose {
+    Vec3          pos   = {};
+    Vec3          vel   = {};
+    Quat          rot   = Quat::identity();  // Full 6DoF listener orientation!
+    AcousticBiome biome = AcousticBiome::SnowPlaza;
+};
+
+// M3 48 kHz / 32-bit Float Spherical 3D Audio Engine:
+// - Windows: Native Dolby Atmos (ISpatialAudioClient 7.1.4 bed + up to 24 live 3D Audio Objects!)
+//            -> automatic WASAPI 48 kHz 32f Multi-Channel (7.1/5.1/2.0) -> WinMM safety fallback.
+// - macOS:   Native CoreAudio AudioUnit 48 kHz 32-bit Float (7.1/5.1 HDMI AVR or 2.0 Open-HRTF!).
+// - Linux:   Headless deterministic 32-bit float / 16-bit PCM renderer for CI & DSP verification.
+class SoundEngine {
+public:
+    static constexpr u32 kSampleRate      = 48000;
+    static constexpr u32 kMaxVoices       = 48;
+    static constexpr u32 kMaxAtmosObjects = 24;
+    static constexpr u32 kQueueCapacity   = 256;  // Power-of-two lock-free SPSC ring buffer!
+
+    SoundEngine();
+    ~SoundEngine();
+
+    bool start(SpatialAudioMode mode);
+    void stop();
+    void reconfigure_mode(SpatialAudioMode mode);
+
+    const char*      output_mode_label() const;
+    bool             is_atmos_active() const { return atmos_active_.load(std::memory_order_relaxed); }
+    u32              output_channel_count() const { return active_channels_.load(std::memory_order_relaxed); }
+    SpatialAudioMode spatial_mode() const { return static_cast<SpatialAudioMode>(spatial_mode_.load(std::memory_order_relaxed)); }
+
+    // Lock-free calls from the 60 Hz sim/main thread (zero malloc, zero mutex!):
+    void set_track(MusicTrack track);
+    void set_track_for_level(u32 level_1_to_11);
+    void set_volumes(f32 master, f32 music, f32 sfx);
+    void set_spatial_mode(SpatialAudioMode mode);
+    void set_listener(const ListenerPose& pose);
+    bool push_event(const SoundEvent& ev);
+
+    // Convenience helpers
+    void play_2d(SfxKind kind, f32 gain = 1.0f, f32 pitch = 1.0f, u8 extra = 0);
+    void play_3d(SfxKind kind, const Vec3& pos, const Vec3& vel = {}, f32 gain = 1.0f, f32 pitch = 1.0f, f32 occlusion = 0.0f, u8 extra = 0);
+
+    // Pure portable 48 kHz / 32-bit Float rendering entrypoints (OS audio callbacks + headless tests!):
+    // num_channels: 1=Mono, 2=Stereo/Open-HRTF, 6=5.1, 8=7.1, 12=7.1.4 Atmos Bed!
+    void render_interleaved_f32(f32* out_interleaved, u32 frame_count, u32 num_channels, SpatialAudioMode mode);
+    void render_stereo_i16(i16* out_interleaved, u32 frame_count, SpatialAudioMode mode = SpatialAudioMode::HrtfHeadphones);
+
+    // Native Dolby Atmos Object-First Renderer:
+    // Fills 12 planar 7.1.4 static bed channels (FL,FR,FC,LFE,BL,BR,SL,SR,TFL,TFR,TBL,TBR)
+    // AND up to max_objects discrete 3D mono objects with listener-relative (x,y,z) positions!
+    struct AtmosObjectOut {
+        f32  x, y, z;       // Listener-relative position in meters (+X right, +Y up, -Z forward!)
+        f32  gain;
+        bool active;
+    };
+    u32 render_atmos_planar(
+        f32* bed_12[12],
+        f32* obj_bufs,          // Flat [max_objects * frame_count] mono float buffers
+        AtmosObjectOut* obj_meta,
+        u32 max_objects,
+        u32 frame_count);
+
+    // Exposed live musical harmony state (for verification & auto-harmonizing weapon cues!)
+    u8 current_chord_midi(u32 idx_0_to_2) const { return cur_chord_[idx_0_to_2 % 3u]; }
+
+private:
+    struct Voice {
+        bool    active      = false;
+        bool    is_2d       = false;
+        SfxKind kind        = SfxKind::BubblePop;
+        u8      extra       = 0;
+        Vec3    pos         = {};
+        Vec3    vel         = {};
+        f32     gain        = 1.0f;
+        f32     pitch       = 1.0f;
+        f32     occlusion   = 0.0f;
+        f32     age         = 0.0f;
+        f32     dur         = 0.25f;
+        f32     phase0      = 0.0f;
+        f32     phase1      = 0.0f;
+        f32     phase2      = 0.0f;
+        f32     f0          = 440.0f;
+        f32     f1          = 880.0f;
+        f32     f2          = 1320.0f;
+        f32     lp_state    = 0.0f;   // Occlusion + air absorption filter
+        f32     bp1_y1      = 0.0f, bp1_y2 = 0.0f;  // Formant resonator 1
+        f32     bp2_y1      = 0.0f, bp2_y2 = 0.0f;  // Formant resonator 2
+        f32     hrtf_l_lp   = 0.0f;   // Head-shadow + pinna state L
+        f32     hrtf_r_lp   = 0.0f;   // Head-shadow + pinna state R
+        f32     pinna_z1    = 0.0f, pinna_z2 = 0.0f;
+        f32     itd_ring[64]{};       // Fractional Woodworth ITD ear delay ring
+        u8      itd_wr      = 0;
+        u32     rng         = 1u;
+    };
+
+    // 4-Channel Prime-Length Householder FDN Arctic Reverb!
+    static constexpr u32 kFdn0 = 1327;
+    static constexpr u32 kFdn1 = 1741;
+    static constexpr u32 kFdn2 = 2237;
+    static constexpr u32 kFdn3 = 2791;
+
+    struct MasterEq {
+        f32 low_z[12]{};   // Warm 75 Hz bass low-shelf per channel
+        f32 high_z[12]{};  // Silky 9.5 kHz air high-shelf per channel
+        f32 lfe_lp1 = 0.0f;
+        f32 lfe_lp2 = 0.0f;
+        f32 lim_env = 1.0f;
+    };
+
+    void drain_events();
+    void spawn_voice(const SoundEvent& ev);
+    void step_music_sample(f32& out_l, f32& out_r, f32& out_sub, f32& out_rear_l, f32& out_rear_r, f32& out_top, f32 music_vol);
+    f32  step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send);
+    void step_fdn_reverb(f32 in_l, f32 in_r, AcousticBiome biome, f32 out_4[4]);
+    void apply_master_eq_limiter(f32 ch_12[12], u32 active_mask_count);
+
+    // Lock-free SPSC Event Queue
+    SoundEvent       queue_[kQueueCapacity]{};
+    std::atomic<u32> q_write_{0};
+    std::atomic<u32> q_read_{0};
+
+    // Lock-free Double-Buffered Listener Snapshot (seq-lock free atomic index flip!)
+    ListenerPose     listener_slots_[2]{};
+    std::atomic<u32> listener_idx_{0};
+
+    std::atomic<u8>   track_{0};
+    std::atomic<u8>   spatial_mode_{static_cast<u8>(SpatialAudioMode::Spherical)};
+    std::atomic<u32>  vol_master_q16_{55705};  // 0.85
+    std::atomic<u32>  vol_music_q16_{45875};   // 0.70
+    std::atomic<u32>  vol_sfx_q16_{58982};     // 0.90
+    std::atomic<bool> running_{false};
+    std::atomic<bool> atmos_active_{false};
+    std::atomic<u32>  active_channels_{2};
+    char              backend_label_[40] = "HEADLESS 48K 32F";
+
+    // Audio-thread synth state (single-writer!)
+    u8    cur_track_     = 0;
+    u64   music_cursor_  = 0;
+    u8    cur_chord_[3]  = {60, 64, 67};
+    f32   lead_ph_       = 0.0f;
+    f32   lead2_ph_      = 0.0f;
+    f32   arp_ph_        = 0.0f;
+    f32   arp_mod_ph_    = 0.0f;
+    f32   bass_ph_       = 0.0f;
+    f32   sub_ph_        = 0.0f;
+    f32   pad_ph_[3]{};
+    f32   bell_lp_       = 0.0f;
+    u32   music_rng_     = 0x12252026u;
+    u32   voice_rng_     = 0xC00C1E26u;
+
+    Voice voices_[kMaxVoices]{};
+
+    // Arctic FDN Reverb state
+    f32   fdn_buf0_[kFdn0]{};
+    f32   fdn_buf1_[kFdn1]{};
+    f32   fdn_buf2_[kFdn2]{};
+    f32   fdn_buf3_[kFdn3]{};
+    u32   fdn_idx_[4]{};
+    f32   fdn_lp_[4]{};
+
+    MasterEq eq_{};
+    void*    backend_ = nullptr;
+};
+
+}  // namespace cd

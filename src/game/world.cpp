@@ -87,6 +87,10 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     bubbles.clear();
     confetti_bursts.clear();
     eaten_crumbs.clear();
+    pending_sfx.clear();
+    voice_chatter_cd   = 0.8f;
+    prev_wing_phase    = 0.0f;
+    pac_waka_parity    = 0u;
     has_jetpack        = false;
     bubble_spawn_accum = 0.0f;
     bubble_pop_events  = 0;
@@ -232,6 +236,8 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     bubbles.clear();
     confetti_bursts.clear();
     eaten_crumbs.clear();
+    pending_sfx.clear();
+    voice_chatter_cd = 0.8f;
     secret_found.clear();
     special_cooldown.clear();
     key_collected.clear();
@@ -283,6 +289,26 @@ void GameWorld::add_score(u32 pts, const char* reason) {
     } else {
         std::snprintf(score_popup, sizeof(score_popup), "+%u PTS!", pts);
     }
+}
+
+void GameWorld::emit_sfx(SfxKind kind, const Vec3& pos, const Vec3& vel, f32 gain, f32 pitch, bool is_2d, u8 extra) {
+    if (pending_sfx.size() >= 64u) return;
+    SoundEvent ev{};
+    ev.kind  = kind;
+    ev.extra = extra;
+    ev.is_2d = is_2d ? 1u : 0u;
+    ev.pos   = pos;
+    ev.vel   = vel;
+    ev.gain  = gain;
+    ev.pitch = pitch;
+    // Live 3D Ray Acoustic Occlusion: muffled low-pass behind solid gingerbread/ice walls!
+    if (!is_2d) {
+        f32 dist = length(pos - curr_cam_pos);
+        if (dist > 1.5f && dist < 85.0f && !enemy_has_los(pos, curr_cam_pos, active_colliders)) {
+            ev.occlusion = 0.78f;
+        }
+    }
+    pending_sfx.push_back(ev);
 }
 
 void GameWorld::award_level_clear_bonus() {
@@ -409,10 +435,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (!eaten_second_crunch && eaten_timer >= 0.45f) {
                 eaten_second_crunch = true;
                 ++crunch_events;
+                emit_sfx(SfxKind::CookieCrunch, eaten_spot, {}, 1.0f, 0.94f, true);
             }
             if (eaten_timer >= 1.05f) {
                 eaten_phase = EatenPhase::BiteCartoon;
                 ++crunch_events;
+                emit_sfx(SfxKind::CookieCrunch, eaten_spot, {}, 1.05f, 1.06f, true);
             }
         } else if (eaten_phase == EatenPhase::BiteCartoon) {
             f32 ct = eaten_timer - 1.05f;
@@ -420,6 +448,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (!eaten_burp_fired && ct >= 1.45f) {
                 eaten_burp_fired = true;
                 ++burp_events;
+                emit_sfx(SfxKind::CartoonBurp, eaten_attacker_pos, {}, 1.15f, 1.0f, true);
             }
             bool allow_skip = (ct >= 1.75f) && in.respawn_press;
             if (ct >= 2.55f || allow_skip) {
@@ -432,6 +461,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     nibble_cooldown     = 1.2f;
                     face_happy_timer    = 1.8f;
                     ++oven_ding_events;
+                    emit_sfx(SfxKind::OvenDing, level.spawn_pos, {}, 1.0f, 1.0f, true);
                     fps.reset(level.spawn_pos, 0.0f);
                     if (has_jetpack) fps.jetpack_fuel = 1.0f;
                     dof6.reset(level.spawn_pos, level.spawn_rot);
@@ -504,6 +534,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 tickle_progress += 24.0f;
                 ch.hit_flash     = 1.0f;
                 ++bubble_pop_events;  // Playful giggle pop!
+                emit_sfx(SfxKind::TickleGiggle, ch.pos, {}, 0.95f, 0.90f + tickle_progress * 0.005f, false);
             }
             if (tickle_progress >= 100.0f) {
                 // TICKLE SUCCESS! Chaser bursts out laughing & flees to Ghost Pen!
@@ -516,6 +547,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 invincible_timer  = max_val(invincible_timer, 1.8f);
                 face_happy_timer  = 2.0f;
                 ++oven_ding_events;
+                emit_sfx(SfxKind::VoiceAllyCheer, ch.pos, {}, 1.05f, 1.0f, false);
                 add_score(400u, "TICKLE LAUGH!");
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "HAHAHA! YOU TICKLED THEM!");
                 pickup_banner_timer = 2.4f;
@@ -561,11 +593,13 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     invincible_timer  = max_val(invincible_timer, 8.0f);
                     super_cocoa_timer = max_val(super_cocoa_timer, 8.0f);
                     ++oven_ding_events;
+                    emit_sfx(SfxKind::PacPowerSurge, c.pos, {}, 1.05f, 1.0f, true);
                     add_score(500u, "POWER CANDY!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "RAINBOW POWER CANDY! 8S SUGAR RUSH!");
                     pickup_banner_timer = 2.8f;
                 } else {
                     ++bubble_pop_events;
+                    emit_sfx(SfxKind::PacCandyWaka, c.pos, {}, 0.72f, 1.0f, true, static_cast<u8>(pac_waka_parity++));
                     add_score(100u, "CANDY!");
                 }
             }
@@ -580,6 +614,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? 20  : ammo_grenade;
             ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? 12  : ammo_cream;
             ++oven_ding_events;
+            emit_sfx(SfxKind::SecretFlourish, fps.pos, {}, 1.15f, 1.0f, true);
             add_score(5000u, "ULTRA SECRET CLEARED!");
             for (int k = 0; k < 3; ++k) {
                 confetti_bursts.push_back({fps.pos + Vec3{(k - 1) * 3.0f, 2.2f, -2.5f}, 0.0f, 1.4f, static_cast<u32>(k + 11)});
@@ -620,6 +655,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     t.state_timer = 8.0f;
                     t.pos         = t.base_pos;
                     ++oven_ding_events;
+                    emit_sfx(SfxKind::VoiceAllyCheer, t.pos, {}, 1.0f, 1.0f, false);
                     add_score(400u, "POWER TICKLE!");
                 } else if (invincible_timer <= 0.0f) {
                     tickle_chaser_idx = static_cast<i32>(i);
@@ -698,11 +734,19 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         curr_cam_rot  = dof6.camera_rotation();
         curr_body_pos = dof6.pos;
 
+        // Rhythmic tactile 40 Hz LFE Giant Pterodactyl wingbeats synced to your 6DoF flight!
+        if (std::floor(dof6.wing_phase / kTwoPi) > std::floor(prev_wing_phase / kTwoPi)) {
+            f32 spd_f = clamp_val(length(dof6.vel) / 28.0f, 0.25f, 1.0f);
+            emit_sfx(SfxKind::VoicePterodactylWing, dof6.pos - dof6.rot.up() * 1.4f, dof6.vel, 0.42f * spd_f, 0.92f + spd_f * 0.20f, false);
+        }
+        prev_wing_phase = dof6.wing_phase;
+
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
                 map_piece_collected = true;
                 face_happy_timer    = 2.2f;
                 award_level_clear_bonus();
+                emit_sfx(SfxKind::SecretFlourish, level.map_piece_pos, {}, 1.15f, 1.0f, true);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
                 pickup_banner_timer = 3.2f;
             }
@@ -725,6 +769,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 b.age     = 0.0f;
                 b.max_age = 0.11f;
                 ++bubble_pop_events;  // Hook for crisp Bubble *bloop-POP!* sound in Milestone 3 Audio!
+                emit_sfx(SfxKind::BubblePop, b.pos, b.vel, 0.65f, 1.0f, false);
             }
             ++bi;
         } else if (b.age >= b.max_age) {
@@ -746,6 +791,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             face_happy_timer    = 2.2f;
             pickup_banner_timer = 3.4f;
             add_score(1000u, "SECRET FOUND!");
+            emit_sfx(SfxKind::SecretFlourish, level.secrets[s].center, {}, 1.05f, 1.0f, true);
             std::snprintf(pickup_banner, sizeof(pickup_banner), "SECRET (%u/%zu): %s",
                           secrets_found_count(), level.secrets.size(), level.secrets[s].label);
         }
@@ -759,6 +805,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             ultra_secret_used      = true;
             add_score(1500u, "ULTRA SECRET FOUND!");
             ++oven_ding_events;
+            emit_sfx(SfxKind::SecretFlourish, level.ultra_secret_portal_pos, {}, 1.2f, 1.15f, true);
         }
     }
 
@@ -768,6 +815,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         face_happy_timer    = 2.5f;
         pickup_banner_timer = 3.5f;
         award_level_clear_bonus();
+        emit_sfx(SfxKind::KeyFanfare, level.exit_pos, {}, 1.15f, 1.1f, true);
         std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
     }
 
@@ -780,6 +828,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             keys_owned_mask     |= static_cast<u8>(1u << static_cast<u8>(level.keys[k].color));
             face_happy_timer     = 2.2f;
             pickup_banner_timer  = 3.4f;
+            emit_sfx(SfxKind::KeyFanfare, level.keys[k].pos, {}, 1.05f, 1.0f, true);
             std::snprintf(pickup_banner, sizeof(pickup_banner), "GOT THE %s!", key_color_name(level.keys[k].color));
         }
     }
@@ -800,6 +849,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     door_unlocked[d]    = true;
                     face_happy_timer    = 2.0f;
                     pickup_banner_timer = 3.2f;
+                    emit_sfx(SfxKind::DoorSlide, (ld.closed_box.min + ld.closed_box.max) * 0.5f, {}, 1.05f, 1.0f, false);
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s DOOR UNLOCKED!", key_color_name(ld.color));
                 } else if (locked_hint_cooldown <= 0.0f) {
                     locked_hint_cooldown = 2.4f;
@@ -827,11 +877,13 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 fx_8bit_timer       = 20.0f;
                 special_cooldown[i] = 4.0f;
                 add_score(500u, "8-BIT PARTY!");
+                emit_sfx(SfxKind::PickupChime, sp.pos, {}, 1.0f, 1.35f, false);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
             } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
                 fx_halluc_timer     = 20.0f;
                 special_cooldown[i] = 4.0f;
                 add_score(500u, "HALLUCINATION!");
+                emit_sfx(SfxKind::PacPowerSurge, sp.pos, {}, 1.0f, 0.9f, false);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
             } else {
                 Vec3 new_anchor = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
@@ -840,6 +892,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 special_cooldown[i] = 5.0f;
                 disco_anchor_pos    = new_anchor;
                 add_score(500u, "DISCO PARTY!");
+                emit_sfx(SfxKind::SecretFlourish, sp.pos, {}, 1.05f, 1.0f, false);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
             }
         }
@@ -876,6 +929,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             pk.active = false;
             face_happy_timer    = 1.2f;
             pickup_banner_timer = 2.6f;
+            if (pk.kind == PickupKind::UltimateTreatJar) {
+                emit_sfx(SfxKind::TreatJarShimmer, pk.base_pos, {}, 1.15f, 1.0f, true);
+            } else {
+                emit_sfx(SfxKind::PickupChime, pk.base_pos, {}, 0.90f, 1.0f, true);
+            }
             switch (pk.kind) {
                 case PickupKind::PeppermintCandyJar: {
                     bool unlock = !has_weapon(WeaponSlot::CandyThrower);
@@ -1003,13 +1061,18 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             combo_timer = 6.0f;
 
             if (target.kind == CastKind::Pterodactyl) {
+                emit_sfx(SfxKind::VoiceAllyCheer, target.pos, {}, 1.25f, 0.85f, false);
                 pickup_banner_timer = 4.0f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "PTERODACTYL BEFRIENDED! READY FOR 6DOF SKIES!");
             } else if (target.kind == CastKind::SantaBoss) {
+                emit_sfx(SfxKind::VoiceSantaHoHoHo, target.pos, {}, 1.35f, 1.05f, false);
+                emit_sfx(SfxKind::SecretFlourish, target.pos, {}, 1.20f, 1.0f, true);
                 campaign_victory    = true;
                 award_level_clear_bonus();
                 pickup_banner_timer = 4.5f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA LOVES YOU! CHRISTMAS IS SAVED!");
+            } else {
+                emit_sfx(SfxKind::VoiceAllyCheer, target.pos, {}, 0.95f, 1.0f, false);
             }
         }
     };
@@ -1021,8 +1084,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         face_hurt_timer = 0.65f;
         if (bleeped) {
             face_bleep_timer = 1.6f;
+            emit_sfx(SfxKind::VoiceBleep, curr_cam_pos, {}, 1.15f, 1.0f, true, static_cast<u8>(cfg.bleep_style));
             std::snprintf(pickup_banner, sizeof(pickup_banner), "F-(BLEEEP!)");
             pickup_banner_timer = 1.8f;
+        } else {
+            emit_sfx(SfxKind::PlayerNibble, curr_cam_pos, {}, 0.90f, 1.0f, true);
         }
         if (crumb_meter <= 0.0f) {
             start_eaten_sequence(attacker_id);
@@ -1304,6 +1370,34 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
+    // Periodic 3D Spherical Cast Voices (Giggly Elves, Polar Bear chest rumbles, Doppler Nasty Birds, Santa HO-HO-HO!)
+    voice_chatter_cd = max_val(0.0f, voice_chatter_cd - kSimDt);
+    if (voice_chatter_cd <= 0.0f && !targets.empty()) {
+        i32 best_v = -1;
+        f32 best_d = 38.0f;
+        std::size_t off = static_cast<std::size_t>(tick_count % targets.size());
+        for (std::size_t k = 0; k < targets.size(); ++k) {
+            std::size_t idx = (off + k) % targets.size();
+            const auto& cand = targets[idx];
+            f32 d = length(cand.pos - player_pos);
+            if (d < best_d && d > 1.5f) { best_d = d; best_v = static_cast<i32>(idx); break; }
+        }
+        if (best_v >= 0) {
+            const auto& vc = targets[static_cast<std::size_t>(best_v)];
+            SfxKind vk = SfxKind::VoiceGibberishChatter;
+            switch (vc.kind) {
+                case CastKind::GigglyElf:   vk = SfxKind::VoiceElfGiggle;        break;
+                case CastKind::PolarBear:   vk = SfxKind::VoicePolarBearGrumble; break;
+                case CastKind::SantaBoss:   vk = SfxKind::VoiceSantaHoHoHo;      break;
+                case CastKind::NastyBird:   vk = SfxKind::VoiceBirdSwoop;        break;
+                case CastKind::Pterodactyl: vk = SfxKind::VoicePterodactylWing;  break;
+                default:                    vk = SfxKind::VoiceGibberishChatter; break;
+            }
+            emit_sfx(vk, vc.pos, vc.vel, vc.is_ally ? 0.55f : 0.88f, 0.92f + static_cast<f32>(tick_count % 5u) * 0.04f, false);
+        }
+        voice_chatter_cd = 1.9f + static_cast<f32>(tick_count % 4u) * 0.45f;
+    }
+
     // Step 3D Confetti Grenade Burst Clouds!
     for (std::size_t ci = 0; ci < confetti_bursts.size(); ) {
         confetti_bursts[ci].age += kSimDt;
@@ -1332,6 +1426,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             confetti_bursts.push_back({pos, 0.0f, 0.72f, static_cast<u32>(tick_count * 73u + 17u)});
         }
         bubble_pop_events += 2u;  // Crisp celebratory double-POP SFX on confetti blast!
+        emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, pos, {}, 1.25f, 1.0f, false);
     };
 
     // 2. STEP DODGEABLE 3D PROJECTILES & BOUNCING PLAYER CONFETTI GRENADES!
@@ -1351,6 +1446,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 if (push_sphere_out_of_aabb(pr.pos, pr.radius, box, n)) {
                     if (pr.kind == ProjectileKind::ConfettiGrenade) {
                         pr.vel = (pr.vel - n * (1.62f * dot(pr.vel, n))) * 0.86f;  // Crisp wall/floor bounce!
+                        emit_sfx(SfxKind::WeaponConfettiGrenadeBounce, pr.pos, pr.vel, 0.78f, 1.0f, false);
                     } else if (pr.kind == ProjectileKind::GiftBomb && pr.ttl > 1.2f) {
                         pr.vel = pr.vel - n * (2.0f * dot(pr.vel, n));
                     } else {
@@ -1426,6 +1522,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             gr.owner_id  = -1;
             gr.from_ally = true;
             if (projectiles.size() < 48u) projectiles.push_back(gr);
+            emit_sfx(SfxKind::WeaponConfettiGrenadeLaunch, muzzle, dir * 18.0f, 1.05f, 1.0f, true);
             last_pulse.start      = muzzle;
             last_pulse.end        = muzzle + dir * 2.2f;
             last_pulse.weapon     = active_weapon;
@@ -1437,10 +1534,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             //   1 Flute = 18  |  2 Candy = 42 (2.3x)  |  3 Popper = 92 (5.1x)  |  4 Confetti Grenade = 185 (10.3x)  |  5 Cream BFG = 360 (20x!)
             f32 cd_sec = 0.14f, joy_dmg = 18.0f, splash_r = 0.0f, fx_ttl = 0.20f;
             switch (active_weapon) {
-                case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; break;
-                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy; break;
-                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; --ammo_confetti; break;
-                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; --ammo_cream; break;
+                case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
+                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
+                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; --ammo_cream;    emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
             if (cocoa_boost) joy_dmg *= 2.0f;
@@ -1540,6 +1637,7 @@ void GameWorld::start_eaten_sequence(i32 attacker_id) {
         eaten_attacker_pos = att.pos;
     }
     ++crunch_events;
+    emit_sfx(SfxKind::CookieCrunch, eaten_spot, {}, 1.10f, 1.0f, true);
     // Burst 28 3D baked cookie crumbs, frosted icing bits & colorful gumdrop buttons into the snow!
     static constexpr u32 kCrumbCols[5] = {0xB35C26u, 0x9E4B1Cu, 0xFFFDF8u, 0xF5192Eu, 0x26DE5Cu};
     eaten_crumbs.clear();

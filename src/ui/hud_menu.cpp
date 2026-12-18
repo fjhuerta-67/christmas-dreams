@@ -1668,7 +1668,8 @@ void build_hud_and_menu_ui(
     f32 aspect,
     f32 fps,
     const char* hdr_label,
-    std::vector<UiVertex>& out_verts) {
+    std::vector<UiVertex>& out_verts,
+    const char* audio_label) {
     out_verts.clear();
     UiBuilder ui{out_verts, max_val(aspect, 0.5f)};
 
@@ -1747,10 +1748,15 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
-    // Right FPS + Live 3D Resolution + HDR + Camera Mode + Automap + Menu Hint
-    std::snprintf(buf, sizeof(buf), "%.0f FPS | %uX%u | %s | [V] %s | [M] | [ESC]",
-                  fps, clamp_val(cfg.window_width, 640u, 5120u), clamp_val(cfg.window_height, 360u, 2880u),
-                  hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
+    // Right FPS + Live 3D Resolution + HDR + Audio Backend + Camera Mode + Automap + Menu Hint
+    if (audio_label && audio_label[0]) {
+        std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | %s | [V] %s | [ESC]",
+                      fps, hdr_label ? hdr_label : "HDR", audio_label, world.third_person ? "3P" : "1P");
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.0f FPS | %uX%u | %s | [V] %s | [M] | [ESC]",
+                      fps, clamp_val(cfg.window_width, 640u, 5120u), clamp_val(cfg.window_height, 360u, 2880u),
+                      hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
+    }
     ui.text_fit(0.71f, 0.017f, 0.278f, 0.016f, buf, 0.90f, 0.96f, 1.00f);
 
     // ==================== 1B. LIVE ARCADE SCORE, HIGH SCORE, COMBO & FLOATING POINTS POPUP ====================
@@ -2147,7 +2153,7 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[2],  sizeof(rows[2]),  "LOOK SENSITIVITY    : < %.2fX >", cfg.mouse_sens_fps / 0.0022f);
         std::snprintf(rows[3],  sizeof(rows[3]),  "INVERT PITCH        : < %s >", cfg.invert_pitch_fps ? "ON" : "OFF");
         std::snprintf(rows[4],  sizeof(rows[4]),  "6DOF HORIZON ASSIST : < %s >",
-                      cfg.dof6_horizon_assist == HorizonAssist::Off ? "OFF"
+                      cfg.dof6_horizon_assist == HorizonAssist::Off ? "OFF (PURE DESCENT!)"
                       : (cfg.dof6_horizon_assist == HorizonAssist::Strong ? "STRONG" : "GENTLE"));
         const char* bnames[10] = {
             "BIND MOVE FORWARD ", "BIND MOVE BACK    ", "BIND STRAFE LEFT  ", "BIND STRAFE RIGHT ",
