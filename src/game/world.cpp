@@ -121,6 +121,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     pickup_banner_timer = 2.8f;
     map_piece_collected = false;
     exit_gate_reached   = false;
+    campaign_victory    = false;
     sim_time            = 0.0f;
     fire_cooldown       = 0.0f;
     weapon_recoil       = 0.0f;
@@ -488,6 +489,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 pickup_banner_timer = 4.0f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "PTERODACTYL BEFRIENDED! READY FOR 6DOF SKIES!");
             } else if (target.kind == CastKind::SantaBoss) {
+                campaign_victory    = true;
                 pickup_banner_timer = 4.5f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA LOVES YOU! CHRISTMAS IS SAVED!");
             }
@@ -496,7 +498,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
         if (invincible_timer > 0.0f || nibble_cooldown > 0.0f) return;
-        nibble_cooldown = 0.72f;
+        nibble_cooldown = 0.95f;  // Fair anti-pileup nibble grace window!
         bool bleeped = record_nibble(attacker_id, base_loss * nibble_damage_scale(cfg.difficulty));
         face_hurt_timer = 0.65f;
         if (bleeped) {
@@ -522,6 +524,32 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     const f32 diff_aggro = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 0.72f
                          : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 1.18f
                          : (cfg.difficulty == DifficultyLevel::SantasOven) ? 1.38f : 1.0f;
+
+    // Anti-Horde Encounter Pacing (Classic Doom Eternal / Halo Attack-Token Squad Cap!):
+    // Always selects the CLOSEST N visible regular enemies so open courtyards NEVER turn into unfair dogpiles!
+    const u32 max_squad_attackers = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 2u
+                                  : (cfg.difficulty == DifficultyLevel::FestiveBaker) ? 3u
+                                  : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 4u : 5u;
+    f32 squad_d[6] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
+    i32 squad_i[6] = {-1, -1, -1, -1, -1, -1};
+    if (sim_time > 1.10f) {
+        for (std::size_t idx = 0; idx < targets.size(); ++idx) {
+            const auto& cand = targets[idx];
+            if (cand.is_ally || cand.patrol_amp <= 0.01f ||
+                cand.kind == CastKind::Pterodactyl || cand.kind == CastKind::SantaBoss) continue;
+            Vec3 dp = player_pos - cand.pos;
+            f32 dist_c = length(dp);
+            f32 agg_r  = (cand.kind == CastKind::NastyBird) ? 36.0f : (cand.kind == CastKind::Reindeer ? 26.0f : 22.0f);
+            if (dist_c >= agg_r || std::fabs(dp.y) >= (is_6dof_lvl ? 40.0f : 6.0f)) continue;
+            if (!enemy_has_los(cand.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders)) continue;
+            u32 worst = 0;
+            for (u32 s = 1; s < max_squad_attackers; ++s) if (squad_d[s] > squad_d[worst]) worst = s;
+            if (dist_c < squad_d[worst]) {
+                squad_d[worst] = dist_c;
+                squad_i[worst] = static_cast<i32>(idx);
+            }
+        }
+    }
 
     // 1. DISTINCT PER-ENEMY GAMEPLAY AI + CHEERING ALLY COMPANIONS!
     for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -649,11 +677,15 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             continue;
         }
 
-        // REGULAR CAST AI (Cover-aware! Crouching behind 1.2m Snowball Forts breaks enemy LOS!)
-        f32 aggro_r = (t.kind == CastKind::NastyBird) ? 42.0f : (t.kind == CastKind::Reindeer ? 34.0f : 28.0f);
-        bool sees_player = (sim_time > 0.75f) && (dist_p < aggro_r) &&
-                           (std::fabs(to_p.y) < (is_6dof_lvl ? 40.0f : 6.0f)) &&
-                           enemy_has_los(t.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders);
+        // REGULAR CAST AI (Cover-aware + Closest-N Squad Aggro Cap -> duck behind forts/hedges or gazebos!)
+        bool in_squad = false;
+        for (u32 s = 0; s < max_squad_attackers; ++s) {
+            if (squad_i[s] == static_cast<i32>(i)) { in_squad = true; break; }
+        }
+        bool sees_player = in_squad ||
+                           ((sim_time > 1.10f) && (dist_p < 6.8f) &&
+                            (std::fabs(to_p.y) < (is_6dof_lvl ? 40.0f : 6.0f)) &&
+                            enemy_has_los(t.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders));
 
         if (t.ai_state == EnemyAiState::Stunned) {
             if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;

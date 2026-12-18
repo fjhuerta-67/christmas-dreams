@@ -105,6 +105,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x61: g_input->req_fx_toggle   =  2; break;    // F6 -> Old CRT TV Mode!
         case 0x62: g_input->req_fx_toggle   =  3; break;    // F7 -> Hallucination Mode!
         case 0x64: g_input->req_fx_toggle         =  4; break;    // F8 -> Lower 3D Disco Ball!
+        case 0x65: g_input->req_ending_video      = true; break;  // F9 -> Watch Old-School Cartoon Ending!
         case 0x67: g_input->req_toggle_fullscreen = true; break;  // F11 -> Toggle Native Metal Fullscreen!
         case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
         case 0x09: g_input->req_toggle_camera     = true; break;  // V -> Toggle 1st-Person <-> 3rd-Person!
@@ -379,6 +380,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_toggle_map        = false;
     input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
+    input.req_ending_video      = false;
     input.req_new_seed          = false;
     input.req_quit        = false;
 

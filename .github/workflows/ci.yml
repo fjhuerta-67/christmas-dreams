@@ -187,25 +187,26 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.16 (Enterable House & Igloo Village Mazes, Sniper Rooftops, Connecting Tunnels & Findable Bubble-Blower Jetpack!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.17 (Old-School Gingerbread Briefings + 8-Bit Chiptune, 5-Scene Cartoon Ending, Anti-Horde Tactical Cover & Rich 6DoF Canyon Valley!)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ + WinMM 48 kHz Audio — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.16 (Village House Mazes, Rooftop Sniping & Bubble-Blower Jetpack!):**
-          * **Enterable Gingerbread Sniper Houses & Hollow Igloo Dens (\`L1, L2, L4, L6, L7, L9, L10\`):** Walk straight through open holiday doorways into cozy lantern-lit interiors with indoor crouch cover — or climb exterior frosted staircases onto walkable **+4.8m Sniper Rooftops** complete with waist-high crouch parapets and gingerbread chimneys!
-          * **Double-Decker Connecting Tunnels & True Village Mazes:** Every FPS level now features procedural **House-and-Igloo Village Mazes** linked by **Double-Decker Connecting Tunnels** (glowing candy-lit ground-floor passages connecting houses directly, topped with continuous elevated **Rooftop Sniper Bridges**!). Holiday **Keys** & secret pickups are now hidden right inside enterable houses & subterranean igloos!
-          * **Optional Findable Colorful Bubble-Blower Jetpack:** Explore inside Enterable Houses (look for the glowing cyan-pink dot on the \`M\` Automap!) to discover and strap on the **Bubble-Blower Jetpack**! Hold \`J\` (or hold \`Space\` mid-air) to blast straight up to sniper rooftops on a shimmering trail of **live iridescent 3D rainbow soap bubbles** that wobble, swell, and burst in tiny sparkle rings (with an automatic audio *bloop-POP!* hook ready for Milestone 3 Audio!). Straps visibly onto your Gingerbread Man's back in 3rd-person (\`V\`) with a live \`BUBBLE JET\` soap fuel gauge!
-          * **Plus M1.15 & M1.14 Highlights:** Instant \`V\` 1st/3rd-Person Camera Toggle (Playable Gingerbread Man & Full 6DoF Pterodactyl Rider) • FPS Crouch (\`Ctrl\` / \`C\`) behind Snowball Forts • Playable 120-Color 8-Bit (\`F5\`) & Vintage CRT TV (\`F6\`) • Lush 6DoF Wonderland • Native Fullscreen (\`F11\` / \`Alt+Enter\`) & All 6 Demoscene Turbo Optimizations!
+          **What's New in M1.17 (Playtest Polish + Old-School Briefings, Chiptune & Cartoon Ending!):**
+          * **Old-School Pre-Level Gingerbread Man Briefing + Live 8-Bit Chiptune:** Every level (\`L1–L10\`) now opens with an animated 6 FPS illustrated **Gingerbread Man** portrait (blinking eyes, talking mouth, Santa beret, aviator goggles on 6DoF levels!), typewriter mission story explaining what you're doing, and a real procedural **48 kHz 4-channel C64/NES "Deck the Halls" Chiptune**! Press \`Space\` / \`Enter\` / Click to dive straight in!
+          * **5-Scene Old-School Limited-Motion Cartoon Ending (\`F9\` or Config Menu or Befriend Santa in L10!):** Watch a full classic cartoon finale with 16:9 cinema letterbox bars, 6 FPS cel-style animation + smooth parallax pans, comic speech bubbles, **"Jingle Bells" 8-bit chiptune finale**, Santa laughing, everybody becoming friends, the Golden Sleigh Parade with rainbow bubbles, the Cozy Fireplace Gold Medal ceremony & scrolling cast credits!
+          * **Live 48 kHz Bubble *bloop-POP!* SFX & 8-Bit Elf DJ Disco Music:** Popping Bubble-Blower Jetpack soap bubbles now make real soft bubbly *bloop-POP!* sounds, and lowering the **Elf DJ Disco Ball** (\`F8\`) automatically plays a funky **124 BPM 8-Bit Christmas Disco** groove!
+          * **Protected Open Courtyards & Anti-Horde Pacing:** Added **Tall Frosted Pine Cover Hedges** (blocking enemy sightlines) and **Cozy 4-Pillar Snow-Roofed Courtyard Gazebos** across open plazas, plus a **Closest-N Squad Aggro Cap** (2–5 simultaneous attackers depending on skill) so hordes never dogpile you in the open!
+          * **Lush 6DoF Canyon Walls & Christmas Valley Floor (\`L3, L5, L8\`):** Bare canyon walls & floor are gone — now lined with **11 pairs of sculpted Glacial Cliff Buttresses**, glowing aurora crystal veins, giant **Cathedral Star Medallions**, parallax speed rails, a winding **Glowing Polar Aurora River**, snowy mountain foothills, and a miniature **North Pole Pine Forest & Lit Gingerbread Village** far below!
 
-          **Controls:** \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (once found!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch (FPS) • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
+          **Controls:** \`F9\` Watch Cartoon Ending • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (find in houses!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.16 Enterable Village Mazes, Tunnels & Bubble-Blower Jetpack (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.17 Briefings, 8-Bit Chiptune, Cartoon Ending & Cover Polish (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.16 Enterable Village Mazes, Tunnels & Bubble-Blower Jetpack (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.17 Briefings, 8-Bit Chiptune, Cartoon Ending & Cover Polish (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

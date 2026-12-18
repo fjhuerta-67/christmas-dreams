@@ -44,6 +44,7 @@ static const Glyph5 kFont[] = {
     {'>', {0x00, 0x41, 0x22, 0x14, 0x08}}, {'^', {0x04, 0x02, 0x01, 0x02, 0x04}},
     {'*', {0x14, 0x08, 0x3E, 0x08, 0x14}}, {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
     {',', {0x00, 0x50, 0x30, 0x00, 0x00}}, {'&', {0x36, 0x49, 0x55, 0x22, 0x50}},
+    {'?', {0x02, 0x01, 0x51, 0x09, 0x06}}, {'\'', {0x00, 0x05, 0x03, 0x00, 0x00}},
 };
 
 const u8* find_glyph(char ch) {
@@ -167,11 +168,25 @@ struct UiBuilder {
         text_script(cx - tw * 0.5f, y, char_h, s, r, g, b, a, flourish);
     }
 
+    // Draws a crisp triangle for Santa hats, pine trees, cartoon flames, wings & comic speech tails!
+    void tri(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 r, f32 g, f32 b, f32 a) {
+        verts.push_back({x0, y0, 0, 0, r, g, b, a});
+        verts.push_back({x1, y1, 0, 0, r, g, b, a});
+        verts.push_back({x2, y2, 0, 0, r, g, b, a});
+    }
+
     // Draws a crisp small circle/octagonal badge for Gingerbread cookie icons & portrait features!
     void dot(f32 cx, f32 cy, f32 rad_y, f32 r, f32 g, f32 b, f32 a) {
         f32 rx = rad_y / max_val(aspect, 0.5f);
         quad(cx - rx, cy - rad_y * 0.65f, rx * 2.0f, rad_y * 1.30f, r, g, b, a);
         quad(cx - rx * 0.65f, cy - rad_y, rx * 1.30f, rad_y * 2.0f, r, g, b, a);
+    }
+
+    // Draws a crisp limited-motion comic speech bubble with triangle tail!
+    void speech_bubble(f32 x, f32 y, f32 w, f32 h, f32 tail_x, f32 tail_y, const char* msg, f32 char_h = 0.022f) {
+        box_framed(x, y, w, h, 0.004f, 0.08f, 0.06f, 0.10f, 0.96f, 1.0f, 0.98f, 0.92f, 0.98f);
+        tri(x + w * 0.35f, y + h, x + w * 0.50f, y + h, tail_x, tail_y, 1.0f, 0.98f, 0.92f, 0.98f);
+        text_centered(x + w * 0.5f, y + (h - char_h) * 0.5f, char_h, msg, 0.14f, 0.06f, 0.10f, 1.0f);
     }
 };
 
@@ -193,7 +208,7 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 }
 
 i32 page_item_count(MenuPage p) {
-    if (p == MenuPage::Main) return 8;
+    if (p == MenuPage::Main) return 9;
     if (p == MenuPage::Controls) return 17;
     if (p == MenuPage::PartyMatch) return 9;
     return 17;  // Advanced: 4 Sound + 5 Video + 6 Quality/C64 FX/FOV/Cap/Camera + Apply + Back
@@ -274,7 +289,572 @@ void draw_gingerbread_face(UiBuilder& ui, f32 cx, f32 cy, f32 h, const GameWorld
     }
 }
 
+// =================================================================================================
+// OLD-SCHOOL CARTOON CHARACTER SPRITES (Limited-Motion 6 FPS Cel Cadence — Zero External Bitmaps!)
+// =================================================================================================
+
+void draw_cartoon_ginger(
+    UiBuilder& ui, f32 cx, f32 cy, f32 h, int frame,
+    bool talking, bool aviator_goggles, bool cheering, bool winking, bool with_medal) {
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    f32 bob = ((frame % 2) == 0) ? 0.0f : (-h * 0.022f);
+    cy += bob;
+    const f32 cr = 0.68f, cg = 0.36f, cb = 0.15f;
+
+    // Legs & white icing ankle cuffs
+    ui.quad(cx - w * 0.16f, cy + h * 0.20f, w * 0.12f, h * 0.25f, cr, cg, cb, 1.0f);
+    ui.quad(cx + w * 0.04f, cy + h * 0.20f, w * 0.12f, h * 0.25f, cr, cg, cb, 1.0f);
+    ui.quad(cx - w * 0.17f, cy + h * 0.36f, w * 0.14f, h * 0.03f, 0.99f, 0.98f, 0.96f, 1.0f);
+    ui.quad(cx + w * 0.03f, cy + h * 0.36f, w * 0.14f, h * 0.03f, 0.99f, 0.98f, 0.96f, 1.0f);
+
+    // Baked Cookie Torso + Red Bow Tie + 3 Gumdrop Buttons!
+    ui.dot(cx, cy + h * 0.07f, h * 0.22f, cr, cg, cb, 1.0f);
+    ui.quad(cx - w * 0.18f, cy + h * 0.17f, w * 0.36f, h * 0.032f, 0.99f, 0.98f, 0.96f, 1.0f);
+    ui.dot(cx, cy + h * 0.01f, h * 0.028f, 0.96f, 0.10f, 0.18f, 1.0f);
+    ui.dot(cx, cy + h * 0.08f, h * 0.028f, 0.16f, 0.88f, 0.36f, 1.0f);
+    ui.dot(cx, cy + h * 0.15f, h * 0.028f, 1.00f, 0.84f, 0.20f, 1.0f);
+    // Red Christmas Bow Tie
+    ui.tri(cx, cy - h * 0.08f, cx - w * 0.11f, cy - h * 0.12f, cx - w * 0.11f, cy - h * 0.04f, 0.94f, 0.08f, 0.16f, 1.0f);
+    ui.tri(cx, cy - h * 0.08f, cx + w * 0.11f, cy - h * 0.12f, cx + w * 0.11f, cy - h * 0.04f, 0.94f, 0.08f, 0.16f, 1.0f);
+    ui.dot(cx, cy - h * 0.08f, h * 0.026f, 1.00f, 0.84f, 0.20f, 1.0f);
+
+    // Optional Golden "Chief Friend of Christmas" Star Medal!
+    if (with_medal) {
+        ui.quad(cx - w * 0.02f, cy - h * 0.06f, w * 0.04f, h * 0.12f, 0.16f, 0.62f, 1.0f, 1.0f);
+        ui.dot(cx, cy + h * 0.07f, h * 0.068f, 1.0f, 0.86f, 0.18f, 1.0f);
+        ui.dot(cx, cy + h * 0.07f, h * 0.032f, 1.0f, 0.98f, 0.80f, 1.0f);
+    }
+
+    // Animated Arms (waving / cheering at 6 FPS cartoon cadence!)
+    f32 wave = ((frame % 4) < 2) ? -h * 0.14f : -h * 0.04f;
+    f32 ly = cheering ? (cy - h * 0.15f + wave * 0.4f) : (cy + h * 0.04f);
+    f32 ry = (cheering || talking) ? (cy - h * 0.10f + wave) : (cy + h * 0.04f);
+    ui.quad(cx - w * 0.34f, ly, w * 0.16f, h * 0.085f, cr, cg, cb, 1.0f);
+    ui.dot(cx - w * 0.34f, ly + h * 0.042f, h * 0.052f, cr, cg, cb, 1.0f);
+    ui.quad(cx + w * 0.18f, ry, w * 0.16f, h * 0.085f, cr, cg, cb, 1.0f);
+    ui.dot(cx + w * 0.34f, ry + h * 0.042f, h * 0.052f, cr, cg, cb, 1.0f);
+
+    // Big Expressive Gingerbread Head + Scalloped Icing Hairline + Crimson Santa Beret!
+    f32 hy = cy - h * 0.25f;
+    ui.dot(cx, hy, h * 0.20f, cr, cg, cb, 1.0f);
+    ui.quad(cx - w * 0.15f, hy - h * 0.14f, w * 0.30f, h * 0.035f, 0.99f, 0.98f, 0.96f, 1.0f);
+    // Jaunty Santa Hat!
+    ui.tri(cx - w * 0.17f, hy - h * 0.14f, cx + w * 0.16f, hy - h * 0.14f, cx + w * 0.04f, hy - h * 0.38f, 0.92f, 0.08f, 0.16f, 1.0f);
+    ui.quad(cx - w * 0.19f, hy - h * 0.17f, w * 0.38f, h * 0.055f, 0.98f, 0.98f, 1.00f, 1.0f);
+    ui.dot(cx + w * 0.05f, hy - h * 0.38f, h * 0.055f, 0.99f, 0.99f, 1.00f, 1.0f);
+
+    // Optional Aviator Goggles for 6DoF Pterodactyl Flight Levels!
+    if (aviator_goggles) {
+        ui.quad(cx - w * 0.18f, hy - h * 0.11f, w * 0.36f, h * 0.035f, 0.25f, 0.15f, 0.08f, 1.0f);
+        ui.dot(cx - w * 0.08f, hy - h * 0.09f, h * 0.052f, 0.98f, 0.82f, 0.22f, 1.0f);
+        ui.dot(cx + w * 0.08f, hy - h * 0.09f, h * 0.052f, 0.98f, 0.82f, 0.22f, 1.0f);
+        ui.dot(cx - w * 0.08f, hy - h * 0.09f, h * 0.036f, 0.26f, 0.94f, 1.00f, 1.0f);
+        ui.dot(cx + w * 0.08f, hy - h * 0.09f, h * 0.036f, 0.26f, 0.94f, 1.00f, 1.0f);
+    }
+
+    // Blinking Glossy Eyes + Rosy Cheeks!
+    bool blink = ((frame % 19) == 18);
+    f32 ex = w * 0.08f, ey = hy - h * 0.03f;
+    if (blink) {
+        ui.quad(cx - ex - w * 0.03f, ey, w * 0.06f, h * 0.015f, 0.05f, 0.05f, 0.08f, 1.0f);
+        ui.quad(cx + ex - w * 0.03f, ey, w * 0.06f, h * 0.015f, 0.05f, 0.05f, 0.08f, 1.0f);
+    } else {
+        ui.dot(cx - ex, ey, h * 0.036f, 0.05f, 0.05f, 0.08f, 1.0f);
+        ui.dot(cx - ex - w * 0.01f, ey - h * 0.01f, h * 0.013f, 1.0f, 1.0f, 1.0f, 1.0f);
+        if (winking && ((frame % 10) >= 4)) {
+            ui.quad(cx + ex - w * 0.035f, ey, w * 0.07f, h * 0.018f, 0.05f, 0.05f, 0.08f, 1.0f);
+        } else {
+            ui.dot(cx + ex, ey, h * 0.036f, 0.05f, 0.05f, 0.08f, 1.0f);
+            ui.dot(cx + ex - w * 0.01f, ey - h * 0.01f, h * 0.013f, 1.0f, 1.0f, 1.0f, 1.0f);
+        }
+    }
+    ui.dot(cx - w * 0.13f, hy + h * 0.04f, h * 0.034f, 1.0f, 0.42f, 0.56f, 0.78f);
+    ui.dot(cx + w * 0.13f, hy + h * 0.04f, h * 0.034f, 1.0f, 0.42f, 0.56f, 0.78f);
+
+    // Animated Talking Mouth OR Big Joyful Grin!
+    if (talking && ((frame % 2) == 1)) {
+        ui.dot(cx, hy + h * 0.085f, h * 0.048f, 0.20f, 0.05f, 0.08f, 1.0f);
+        ui.quad(cx - w * 0.05f, hy + h * 0.06f, w * 0.10f, h * 0.018f, 1.0f, 0.98f, 0.96f, 1.0f);
+    } else {
+        ui.quad(cx - w * 0.09f, hy + h * 0.08f, w * 0.18f, h * 0.032f, 0.99f, 0.98f, 0.96f, 1.0f);
+        ui.quad(cx - w * 0.11f, hy + h * 0.06f, w * 0.04f, h * 0.032f, 0.99f, 0.98f, 0.96f, 1.0f);
+        ui.quad(cx + w * 0.07f, hy + h * 0.06f, w * 0.04f, h * 0.032f, 0.99f, 0.98f, 0.96f, 1.0f);
+    }
+}
+
+void draw_cartoon_santa(UiBuilder& ui, f32 cx, f32 cy, f32 h, int frame, bool laughing) {
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    f32 jiggle = (laughing && (frame % 2 == 1)) ? (-h * 0.032f) : 0.0f;
+    cy += jiggle;
+    // Jolly Big Crimson Suit + Black Belt + Golden Buckle!
+    ui.dot(cx, cy + h * 0.09f, h * 0.27f, 0.90f, 0.08f, 0.14f, 1.0f);
+    ui.quad(cx - w * 0.26f, cy + h * 0.08f, w * 0.52f, h * 0.06f, 0.08f, 0.08f, 0.10f, 1.0f);
+    ui.box_framed(cx - w * 0.05f, cy + h * 0.085f, w * 0.10f, h * 0.05f, 0.004f, 1.0f, 0.84f, 0.18f, 1.0f, 0.12f, 0.08f, 0.06f, 1.0f);
+    ui.quad(cx - w * 0.20f, cy + h * 0.30f, w * 0.40f, h * 0.055f, 0.98f, 0.98f, 1.0f, 1.0f);
+    // Waving Crimson Arms!
+    f32 arm_y = laughing ? (cy - h * 0.14f - jiggle * 1.4f) : (cy + h * 0.02f);
+    ui.quad(cx - w * 0.42f, arm_y, w * 0.20f, h * 0.09f, 0.90f, 0.08f, 0.14f, 1.0f);
+    ui.dot(cx - w * 0.42f, arm_y + h * 0.045f, h * 0.055f, 0.98f, 0.98f, 1.0f, 1.0f);
+    ui.quad(cx + w * 0.22f, arm_y, w * 0.20f, h * 0.09f, 0.90f, 0.08f, 0.14f, 1.0f);
+    ui.dot(cx + w * 0.42f, arm_y + h * 0.045f, h * 0.055f, 0.98f, 0.98f, 1.0f, 1.0f);
+    // Rosy Face, Fluffy White Beard & Classic Santa Hat!
+    f32 hy = cy - h * 0.22f;
+    ui.dot(cx, hy, h * 0.16f, 1.00f, 0.80f, 0.68f, 1.0f);
+    ui.dot(cx, hy + h * 0.11f, h * 0.15f, 0.98f, 0.98f, 1.0f, 1.0f);
+    ui.dot(cx - w * 0.08f, hy + h * 0.07f, h * 0.08f, 0.98f, 0.98f, 1.0f, 1.0f);
+    ui.dot(cx + w * 0.08f, hy + h * 0.07f, h * 0.08f, 0.98f, 0.98f, 1.0f, 1.0f);
+    ui.tri(cx - w * 0.16f, hy - h * 0.10f, cx + w * 0.16f, hy - h * 0.10f, cx - w * 0.08f, hy - h * 0.34f, 0.92f, 0.08f, 0.14f, 1.0f);
+    ui.quad(cx - w * 0.17f, hy - h * 0.13f, w * 0.34f, h * 0.055f, 0.99f, 0.99f, 1.0f, 1.0f);
+    ui.dot(cx - w * 0.09f, hy - h * 0.34f, h * 0.052f, 0.99f, 0.99f, 1.0f, 1.0f);
+    // Twinkling Laughing Eyes & Rosy Nose!
+    ui.dot(cx - w * 0.06f, hy - h * 0.03f, h * 0.025f, 0.06f, 0.06f, 0.10f, 1.0f);
+    ui.dot(cx + w * 0.06f, hy - h * 0.03f, h * 0.025f, 0.06f, 0.06f, 0.10f, 1.0f);
+    ui.dot(cx, hy + h * 0.01f, h * 0.032f, 0.98f, 0.38f, 0.42f, 1.0f);
+    if (laughing) {
+        ui.dot(cx, hy + h * 0.07f, h * 0.042f, 0.48f, 0.06f, 0.10f, 1.0f);
+    }
+}
+
+void draw_cartoon_pterodactyl(UiBuilder& ui, f32 cx, f32 cy, f32 h, int frame) {
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    f32 flap = ((frame % 2) == 0) ? (-h * 0.24f) : (h * 0.16f);
+    const f32 tr = 0.12f, tg = 0.76f, tb = 0.86f;
+    const f32 cr = 0.96f, cg = 0.24f, cb = 0.36f;
+    // Sweeping animated coral/teal wings!
+    ui.tri(cx - w * 0.08f, cy, cx - w * 0.58f, cy + flap, cx - w * 0.24f, cy + h * 0.14f, cr, cg, cb, 1.0f);
+    ui.tri(cx + w * 0.08f, cy, cx + w * 0.58f, cy + flap, cx + w * 0.24f, cy + h * 0.14f, cr, cg, cb, 1.0f);
+    ui.dot(cx, cy + h * 0.04f, h * 0.14f, tr, tg, tb, 1.0f);
+    // Friendly Head Crest & Golden Beak!
+    ui.dot(cx + w * 0.08f, cy - h * 0.12f, h * 0.10f, tr, tg, tb, 1.0f);
+    ui.tri(cx + w * 0.06f, cy - h * 0.18f, cx - w * 0.16f, cy - h * 0.28f, cx + w * 0.02f, cy - h * 0.09f, cr, cg, cb, 1.0f);
+    ui.tri(cx + w * 0.14f, cy - h * 0.16f, cx + w * 0.36f, cy - h * 0.11f, cx + w * 0.14f, cy - h * 0.07f, 1.0f, 0.84f, 0.22f, 1.0f);
+    ui.dot(cx + w * 0.11f, cy - h * 0.14f, h * 0.025f, 0.05f, 0.05f, 0.08f, 1.0f);
+}
+
+void draw_cartoon_tree(UiBuilder& ui, f32 cx, f32 base_y, f32 h, int frame) {
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    ui.quad(cx - w * 0.06f, base_y - h * 0.14f, w * 0.12f, h * 0.14f, 0.45f, 0.22f, 0.10f, 1.0f);
+    ui.tri(cx - w * 0.36f, base_y - h * 0.12f, cx + w * 0.36f, base_y - h * 0.12f, cx, base_y - h * 0.58f, 0.08f, 0.52f, 0.22f, 1.0f);
+    ui.tri(cx - w * 0.28f, base_y - h * 0.38f, cx + w * 0.28f, base_y - h * 0.38f, cx, base_y - h * 0.82f, 0.10f, 0.62f, 0.26f, 1.0f);
+    ui.tri(cx - w * 0.20f, base_y - h * 0.62f, cx + w * 0.20f, base_y - h * 0.62f, cx, base_y - h * 0.96f, 0.14f, 0.70f, 0.30f, 1.0f);
+    // Twinkling Tree Star + Ornament Bulbs!
+    f32 tw = ((frame % 2) == 0) ? 1.0f : 0.72f;
+    ui.dot(cx, base_y - h * 0.98f, h * 0.055f, 1.0f * tw, 0.88f * tw, 0.22f, 1.0f);
+    ui.dot(cx - w * 0.12f, base_y - h * 0.32f, h * 0.030f, 1.0f, 0.14f, 0.22f, 1.0f);
+    ui.dot(cx + w * 0.14f, base_y - h * 0.26f, h * 0.030f, 0.22f, 0.94f, 1.0f, 1.0f);
+    ui.dot(cx + w * 0.08f, base_y - h * 0.56f, h * 0.028f, 1.0f, 0.82f, 0.20f, 1.0f);
+    ui.dot(cx - w * 0.07f, base_y - h * 0.68f, h * 0.028f, 1.0f, 0.32f, 0.88f, 1.0f);
+}
+
+struct LevelBriefingText {
+    const char* line1;
+    const char* line2;
+    const char* line3;
+    const char* line4;
+    const char* objective;
+};
+
+const LevelBriefingText& briefing_for_level(u32 lvl) {
+    static const LevelBriefingText kScripts[10] = {
+        { // L1: Peppermint Outpost (FPS)
+            "HI FOLKS! I'M GINGER THE GINGERBREAD MAN!",
+            "EVERYONE AT THE NORTH POLE WANTS TO EAT ME,",
+            "SO I'M USING MUSIC & TREATS TO MAKE FRIENDS!",
+            "PSST - CHECK INSIDE HOUSES FOR MY BUBBLE JETPACK!",
+            "EXPLORE THE VILLAGE, MAKE ALLIES & REACH THE EXIT GATE!"
+        },
+        { // L2: The Frozen Nest (FPS + Pterodactyl Boss)
+            "BBRRR! WE MADE IT TO THE FROZEN CRYSTAL NEST!",
+            "A GIANT PTERODACTYL GUARDS THE GLACIER ROOST.",
+            "IF I BEFRIEND HER, SHE'LL FLY ME OVER THE CANYONS!",
+            "DUCK BEHIND GAZEBOS & FIND THE RED + BLUE KEYS!",
+            "BEFRIEND THE GIANT PTERODACTYL & UNLOCK THE NORTH EXIT!"
+        },
+        { // L3: Moonlit Canyon (Pure 6DoF Flight!)
+            "GOGGLES ON! WE'RE FLYING IN FULL 360-DEGREE 6DOF!",
+            "MY NEW PTERODACTYL BUDDY LOVES BARREL ROLLS!",
+            "DODGE HUNGRY BIRDS, DIVE THROUGH GLOWING SHAFTS,",
+            "AND WATCH THE CHRISTMAS VILLAGE GLOW FAR BELOW!",
+            "UNLOCK THE SKY GATES & GRAB NORTH POLE MAP PIECE 1!"
+        },
+        { // L4: Gingerbread Candy Factory (FPS)
+            "WHOA! THE NORTH POLE CANDY & COOKIE FACTORY!",
+            "PEPPERMINT GEARS & WHIPPED CREAM FOUNTAINS!",
+            "DON'T GET EATEN - USE SNIPER ROOFTOPS & TUNNELS",
+            "TO TURN THESE HUNGRY ELVES INTO CHEERING ALLIES!",
+            "COLLECT THE KEYS INSIDE HOUSES & REACH THE EXIT GATE!"
+        },
+        { // L5: Plasma Crystal Tunnel (Pure 6DoF Flight!)
+            "HOLD ON TIGHT! NEON PLASMA TUNNEL AHEAD!",
+            "THE CRYSTAL CAVERN IS SEALED TOP TO BOTTOM.",
+            "WEAVE AROUND HOT-AIR BALLOONS & ICE CHANDELIERS",
+            "TO SNAG MAP PIECE 2 FOR OUR NORTH POLE QUEST!",
+            "FIND ALL 3 SKY KEYS & GRAB NORTH POLE MAP PIECE 2!"
+        },
+        { // L6: Clockwork Toy Carousel (FPS Madness!)
+            "WAIT... IS THAT CLOCKWORK CAROUSEL MUSIC?!",
+            "WELCOME TO THE MADNESS TOY-BOX CAROUSEL!",
+            "GIANT ABC BLOCKS, LOLLIPOPS & GIGGLY ELVES!",
+            "STAY SHARP, CROUCH BEHIND HEDGES & KEEP SMILING!",
+            "FIND RED, BLUE & GOLD KEYS TO ESCAPE THE CAROUSEL!"
+        },
+        { // L7: Polar Bear Glacier Palace (FPS)
+            "WE'VE REACHED THE POLAR BEAR GLACIER PALACE!",
+            "POLAR BEARS TOSS 3-WAY SNOW BOULDERS AT COOKIES,",
+            "SO CLIMB THE ROOFTOP STAIRS OR BLAST UP WITH",
+            "THE BUBBLE-BLOWER JETPACK FOR THE HIGH GROUND!",
+            "UNLOCK ALL 3 ROYAL DOORS & REACH THE PALACE EXIT!"
+        },
+        { // L8: Starlight Comet Trench (Pure 6DoF Flight!)
+            "FINAL FLIGHT! THE STARLIGHT COMET TRENCH!",
+            "WEAVE PAST HANGING STALACTITES & SKY TRAINS!",
+            "GRAB THIS LAST MAP PIECE AND WE'LL KNOW THE",
+            "EXACT ROUTE STRAIGHT TO SANTA'S GRAND WORKSHOP!",
+            "CLAIM THE 3RD & FINAL NORTH POLE MAP PIECE!"
+        },
+        { // L9: Neon Gift Vault (FPS)
+            "THE NEON GIFT VAULT - SKYSCRAPERS OF PRESENTS!",
+            "SANTA'S WORKSHOP IS RIGHT BEYOND THIS VAULT!",
+            "EXPLORE THE ENTERABLE HOUSES & CONNECTING TUNNELS,",
+            "STOCK UP ON WHIPPED CREAM BFG & TREAT JARS!",
+            "UNLOCK THE GOLDEN STAR DOOR TO REACH LEVEL 10!"
+        },
+        { // L10: Santa's Grand Workshop (Final Boss!)
+            "THIS IS IT! SANTA'S GRAND WORKSHOP!",
+            "SANTA THINKS I'M JUST A TASTY CHRISTMAS SNACK...",
+            "TIME TO PROVE I'M A NICE GINGERBREAD MAN!",
+            "MAKE SANTA LAUGH THROUGH ALL 3 PHASES TO WIN!",
+            "BEFRIEND SANTA CLAUS TO SAVE CHRISTMAS & WATCH THE ENDING!"
+        },
+    };
+    return kScripts[clamp_val(lvl, 1u, 10u) - 1u];
+}
+
+void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
+    const u32 lvl = clamp_val(ui_state.cutscene_level, 1u, 10u);
+    const bool is_6dof = (level_mode_for_index(lvl) == LevelMode::Flight6DoF);
+    const f32 t = ui_state.cutscene_time;
+    const int frame = static_cast<int>(t * 6.0f);  // Classic 6 FPS old-school animation!
+    const auto& sc = briefing_for_level(lvl);
+
+    // 1. Deep Polar-Night Background + Animated C64 Demoscene Aurora Raster Bars!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.02f, 0.04f, 0.11f, 0.98f);
+    for (int r = 0; r < 6; ++r) {
+        f32 ry = 0.06f + static_cast<f32>(r) * 0.032f + std::sin(t * 2.2f + static_cast<f32>(r) * 0.7f) * 0.015f;
+        f32 ph = t * 1.8f + static_cast<f32>(r) * 0.8f;
+        ui.quad(0.0f, ry, 1.0f, 0.020f,
+                0.15f + 0.18f * std::sin(ph), 0.45f + 0.35f * std::sin(ph + 2.0f), 0.75f + 0.25f * std::cos(ph), 0.22f);
+    }
+    // Twinkling retro stars across background!
+    for (int s = 0; s < 22; ++s) {
+        f32 sx = std::fmod(static_cast<f32>(s * 73 + 17) * 0.0137f, 0.96f) + 0.02f;
+        f32 sy = std::fmod(static_cast<f32>(s * 41 + 11) * 0.0193f, 0.84f) + 0.04f;
+        f32 tw = ((frame + s) % 5 == 0) ? 1.0f : 0.45f;
+        ui.dot(sx, sy, 0.005f * tw, 0.90f, 0.96f, 1.0f, 0.80f * tw);
+    }
+
+    // 2. Classic Festive Header Frame!
+    ui.box_framed(0.05f, 0.04f, 0.90f, 0.11f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.44f, 0.05f, 0.12f, 0.96f);
+    char hdr[96];
+    std::snprintf(hdr, sizeof(hdr), "Mission %u: %s", lvl, level_name_short(lvl));
+    ui.text_script_centered(0.50f, 0.055f, 0.036f, hdr, 1.0f, 0.95f, 0.74f, 1.0f, true);
+    const char* mode_tag = is_6dof ? "MODE: PURE 6DOF PTERODACTYL FLIGHT" : "MODE: ON-FOOT FPS VILLAGE & MAZES";
+    ui.text_centered(0.50f, 0.116f, 0.019f, mode_tag, is_6dof ? 0.28f : 0.40f, 0.96f, is_6dof ? 1.0f : 0.54f);
+
+    // 3. LEFT STAGE: Illustrated Old-School Gingerbread Man Portrait Box!
+    ui.box_framed(0.06f, 0.19f, 0.32f, 0.62f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.04f, 0.11f, 0.24f, 0.96f);
+    // Snowy winter meadow + mini pine trees inside portrait frame!
+    ui.quad(0.06f, 0.65f, 0.32f, 0.16f, 0.88f, 0.94f, 1.00f, 0.95f);
+    draw_cartoon_tree(ui, 0.115f, 0.67f, 0.20f, frame);
+    draw_cartoon_tree(ui, 0.325f, 0.67f, 0.18f, frame + 1);
+    if (is_6dof) {
+        draw_cartoon_pterodactyl(ui, 0.295f, 0.32f, 0.22f, frame);
+    }
+    // Typewriter still actively talking for first ~4.2 seconds!
+    const int total_chars = static_cast<int>(std::strlen(sc.line1) + std::strlen(sc.line2) + std::strlen(sc.line3) + std::strlen(sc.line4));
+    const int shown_chars = static_cast<int>(t * 42.0f);
+    const bool talking = (shown_chars < total_chars);
+    draw_cartoon_ginger(ui, 0.22f, 0.56f, 0.42f, frame, talking, is_6dof, !talking, false, false);
+    // Falling snow dots inside the portrait!
+    for (int k = 0; k < 10; ++k) {
+        f32 fx = 0.07f + std::fmod(static_cast<f32>(k) * 0.033f + std::sin(t + k) * 0.01f + 1.0f, 0.30f);
+        f32 fy = 0.20f + std::fmod(static_cast<f32>(k) * 0.061f + t * 0.12f, 0.56f);
+        ui.dot(fx, fy, 0.006f, 1.0f, 1.0f, 1.0f, 0.80f);
+    }
+    // Animated 8-bit Chiptune Equalizer Bar inside portrait footer!
+    ui.quad(0.06f, 0.745f, 0.32f, 0.065f, 0.03f, 0.05f, 0.12f, 0.92f);
+    for (int b = 0; b < 8; ++b) {
+        f32 bh = 0.008f + 0.026f * (0.5f + 0.5f * std::sin(t * 14.0f + static_cast<f32>(b) * 1.1f));
+        ui.quad(0.075f + static_cast<f32>(b) * 0.012f, 0.795f - bh, 0.008f, bh,
+                (b % 2 == 0) ? 0.22f : 1.0f, (b % 2 == 0) ? 0.94f : 0.82f, (b % 2 == 0) ? 1.0f : 0.24f, 0.95f);
+    }
+    ui.text(0.180f, 0.768f, 0.016f, "8-BIT CHIPTUNE ON!", 0.78f, 0.96f, 1.0f);
+
+    // 4. RIGHT STORY DIALOGUE BOX (Typewriter Reveal!)
+    ui.box_framed(0.41f, 0.19f, 0.53f, 0.62f, 0.005f, 0.96f, 0.78f, 0.22f, 1.0f, 0.05f, 0.08f, 0.17f, 0.96f);
+    ui.quad(0.41f, 0.19f, 0.53f, 0.058f, 0.10f, 0.18f, 0.34f, 0.96f);
+    ui.text(0.43f, 0.208f, 0.022f, "GINGER THE GINGERBREAD MAN:", 1.0f, 0.86f, 0.26f);
+
+    const char* lines[4] = {sc.line1, sc.line2, sc.line3, sc.line4};
+    int rem = shown_chars;
+    for (int i = 0; i < 4; ++i) {
+        char part[96] = {};
+        int len = static_cast<int>(std::strlen(lines[i]));
+        int take = clamp_val(rem, 0, len);
+        if (take > 0) {
+            std::memcpy(part, lines[i], static_cast<std::size_t>(take));
+            part[take] = '\0';
+            ui.text(0.43f, 0.285f + static_cast<f32>(i) * 0.072f, 0.022f, part, 0.96f, 0.98f, 1.00f);
+        }
+        rem -= len;
+    }
+
+    // Highlighted Mission Objective Banner + Controls Quick-Card!
+    ui.box_framed(0.43f, 0.595f, 0.49f, 0.095f, 0.003f, 0.24f, 0.94f, 1.0f, 0.92f, 0.04f, 0.14f, 0.22f, 0.92f);
+    ui.text(0.445f, 0.608f, 0.017f, "MISSION OBJECTIVE:", 0.28f, 0.96f, 1.0f);
+    ui.text(0.445f, 0.644f, 0.018f, sc.objective, 1.0f, 0.94f, 0.72f);
+
+    ui.text(0.43f, 0.725f, 0.016f, "TIPS: [CTRL/C] CROUCH BEHIND COVER  |  [V] 1P/3P CAM  |  [M] AUTOMAP", 0.76f, 0.88f, 1.0f);
+    ui.text(0.43f, 0.760f, 0.016f, "      [J / AIR SPACE] BUBBLE JETPACK (FIND IN HOUSES!)  |  [F9] ENDING", 0.96f, 0.74f, 0.96f);
+
+    // 5. Pulsing Retro Press-Start Footer!
+    f32 pulse = 0.65f + 0.35f * std::sin(t * 6.5f);
+    ui.box_framed(0.24f, 0.855f, 0.52f, 0.078f, 0.004f, 1.0f * pulse, 0.84f * pulse, 0.22f, 0.98f, 0.46f, 0.06f, 0.14f, 0.95f);
+    ui.text_centered(0.50f, 0.882f, 0.024f, "PRESS SPACE / ENTER / CLICK TO PLAY!", 1.0f, 0.98f, 0.86f);
+}
+
+void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
+    const f32 t = ui_state.cutscene_time;
+    const int frame = static_cast<int>(t * 6.0f);  // Classic limited-motion cartoon cadence!
+
+    // Determine active scene [0..4] across the 5-Scene Old-School Limited-Motion Cartoon!
+    int scene = 0;
+    f32 st = t;
+    if      (t < 5.8f)  { scene = 0; st = t; }
+    else if (t < 11.8f) { scene = 1; st = t - 5.8f; }
+    else if (t < 18.0f) { scene = 2; st = t - 11.8f; }
+    else if (t < 23.8f) { scene = 3; st = t - 18.0f; }
+    else                { scene = 4; st = t - 23.8f; }
+
+    // 1. Full 16:9 Cinema Letterbox Frame!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.01f, 0.01f, 0.03f, 1.0f);
+    const f32 vx = 0.04f, vy = 0.09f, vw = 0.92f, vh = 0.74f;
+    ui.box_framed(vx, vy, vw, vh, 0.005f, 0.98f, 0.82f, 0.24f, 1.0f, 0.04f, 0.07f, 0.18f, 1.0f);
+
+    const char* caption = "";
+
+    if (scene == 0) {
+        // SCENE 1: THE GREAT NORTH POLE LAUGH-OFF IN SANTA'S GRAND WORKSHOP!
+        caption = "SANTA DROPS HIS COOKIE FORK & BURSTS OUT LAUGHING - CHRISTMAS IS SAVED!";
+        ui.quad(vx, vy, vw, vh * 0.70f, 0.42f, 0.06f, 0.10f, 1.0f);          // Warm crimson workshop walls
+        ui.quad(vx, vy + vh * 0.70f, vw, vh * 0.30f, 0.46f, 0.24f, 0.12f, 1.0f); // Polished gingerbread floor
+        draw_cartoon_tree(ui, 0.50f, vy + vh * 0.76f, 0.46f, frame);
+        // Falling Rainbow Confetti & Whipped Cream Celebration Bursts!
+        const f32 cc[4][3] = {{1.0f, 0.16f, 0.28f}, {1.0f, 0.84f, 0.20f}, {0.20f, 0.96f, 1.0f}, {1.0f, 0.34f, 0.90f}};
+        for (int k = 0; k < 22; ++k) {
+            f32 cx = vx + 0.03f + std::fmod(static_cast<f32>(k) * 0.043f + std::sin(t * 2.5f + k) * 0.02f + 1.0f, vw - 0.06f);
+            f32 cy = vy + 0.02f + std::fmod(static_cast<f32>(k) * 0.071f + st * 0.18f, vh - 0.06f);
+            ui.quad(cx, cy, 0.011f, 0.016f, cc[k % 4][0], cc[k % 4][1], cc[k % 4][2], 0.95f);
+        }
+        draw_cartoon_santa(ui, 0.31f, 0.54f, 0.44f, frame, true);
+        draw_cartoon_ginger(ui, 0.69f, 0.58f, 0.36f, frame, false, false, true, false, false);
+        ui.speech_bubble(0.14f, 0.16f, 0.30f, 0.095f, 0.28f, 0.32f, "HO! HO! HO! WHAT A NICE COOKIE!", 0.019f);
+        if (st > 1.6f) {
+            ui.speech_bubble(0.57f, 0.20f, 0.30f, 0.090f, 0.68f, 0.36f, "YAY! FRIENDS FOREVER, SANTA!", 0.019f);
+        }
+    } else if (scene == 1) {
+        // SCENE 2: EVERYBODY IN CHRISTMASLAND BECOMES FRIENDS (PANORAMIC LIMITED-MOTION LINEUP!)
+        caption = "CANDY CANES, ELVES, PENGUINS, REINDEER, POLAR BEARS & PTERODACTYL CHEER!";
+        // Aurora sky + snowy hill pan!
+        for (int a = 0; a < 4; ++a) {
+            f32 ay = vy + 0.04f + static_cast<f32>(a) * 0.055f + std::sin(t * 2.0f + a) * 0.015f;
+            ui.quad(vx, ay, vw, 0.038f, 0.12f, 0.68f + 0.10f * a, 0.88f, 0.28f);
+        }
+        ui.quad(vx, vy + vh * 0.64f, vw, vh * 0.36f, 0.90f, 0.96f, 1.00f, 1.0f);
+        f32 pan = std::sin(st * 0.55f) * 0.035f;
+        // Giant Friendly Pterodactyl soaring overhead!
+        draw_cartoon_pterodactyl(ui, 0.50f - pan * 2.0f, 0.23f, 0.24f, frame);
+        // Cute hopping Cast Lineup: Elf, Penguin, Ginger, Reindeer (glowing red nose!), Polar Bear!
+        f32 hop_a = ((frame % 2) == 0) ? 0.0f : -0.025f;
+        f32 hop_b = ((frame % 2) == 1) ? 0.0f : -0.025f;
+        // Giggly Elf (left)
+        ui.dot(0.16f + pan, 0.59f + hop_a, 0.09f, 0.10f, 0.66f, 0.28f, 1.0f);
+        ui.dot(0.16f + pan, 0.47f + hop_a, 0.055f, 1.0f, 0.82f, 0.70f, 1.0f);
+        ui.tri(0.12f + pan, 0.43f + hop_a, 0.20f + pan, 0.43f + hop_a, 0.16f + pan, 0.32f + hop_a, 0.10f, 0.72f, 0.30f, 1.0f);
+        // Penguin
+        ui.dot(0.31f + pan, 0.60f + hop_b, 0.095f, 0.10f, 0.14f, 0.24f, 1.0f);
+        ui.dot(0.31f + pan, 0.61f + hop_b, 0.062f, 0.98f, 0.98f, 1.0f, 1.0f);
+        ui.tri(0.30f + pan, 0.52f + hop_b, 0.34f + pan, 0.53f + hop_b, 0.30f + pan, 0.55f + hop_b, 1.0f, 0.64f, 0.10f, 1.0f);
+        // Hero Gingerbread Man right in the center!
+        draw_cartoon_ginger(ui, 0.50f + pan, 0.57f, 0.34f, frame, false, false, true, false, false);
+        // Reindeer with pulsing glowing red nose!
+        ui.dot(0.68f + pan, 0.58f + hop_b, 0.10f, 0.54f, 0.30f, 0.14f, 1.0f);
+        ui.dot(0.68f + pan, 0.45f + hop_b, 0.065f, 0.58f, 0.34f, 0.16f, 1.0f);
+        ui.dot(0.68f + pan, 0.47f + hop_b, 0.025f, 1.0f, 0.08f, 0.14f, (frame % 2 == 0) ? 1.0f : 0.6f);
+        // Polar Bear with cozy red scarf!
+        ui.dot(0.84f + pan, 0.57f + hop_a, 0.125f, 0.96f, 0.98f, 1.00f, 1.0f);
+        ui.dot(0.84f + pan, 0.42f + hop_a, 0.078f, 0.98f, 0.99f, 1.00f, 1.0f);
+        ui.quad(0.79f + pan, 0.48f + hop_a, 0.10f, 0.025f, 0.94f, 0.08f, 0.16f, 1.0f);
+        ui.speech_bubble(0.32f, 0.31f, 0.36f, 0.082f, 0.50f, 0.41f, "NO MORE NIBBLING - PARTY TIME!", 0.019f);
+    } else if (scene == 2) {
+        // SCENE 3: THE GRAND GOLDEN SLEIGH PARADE ACROSS THE MOONLIT AURORA SKY!
+        caption = "GINGER RIDES SHOTGUN ON SANTA'S GOLDEN SLEIGH BLOWING RAINBOW BUBBLES!";
+        // Giant glowing silver harvest-moon + scrolling parallax arctic mountain silhouettes!
+        ui.dot(0.80f, 0.24f, 0.11f, 0.98f, 0.96f, 0.84f, 0.96f);
+        for (int m = 0; m < 7; ++m) {
+            f32 mx = vx + std::fmod(static_cast<f32>(m) * 0.20f - st * 0.07f + 4.0f, 1.10f) - 0.08f;
+            f32 mh = 0.20f + static_cast<f32>(m % 3) * 0.06f;
+            ui.tri(mx - 0.12f, vy + vh, mx + 0.12f, vy + vh, mx, vy + vh - mh, 0.10f, 0.20f, 0.40f, 1.0f);
+            ui.tri(mx - 0.045f, vy + vh - mh * 0.62f, mx + 0.045f, vy + vh - mh * 0.62f, mx, vy + vh - mh, 0.90f, 0.96f, 1.0f, 0.90f);
+        }
+        // Flying Golden Sleigh gliding left-to-right across the moon!
+        f32 sx = 0.24f + clamp_val(st / 6.2f, 0.0f, 1.0f) * 0.42f;
+        f32 sy = 0.46f + std::sin(t * 3.8f) * 0.035f;
+        // Rainbow Soap Bubbles trailing joyfully behind the flying sleigh!
+        for (int b = 0; b < 9; ++b) {
+            f32 bx = sx - 0.08f - static_cast<f32>(b) * 0.032f;
+            f32 by = sy - 0.02f + std::sin(t * 6.0f + b) * 0.035f;
+            f32 h = static_cast<f32>(b) * 0.7f + t;
+            ui.dot(bx, by, 0.018f + (b % 3) * 0.005f, 0.55f + 0.45f * std::cos(h), 0.55f + 0.45f * std::cos(h + 2.1f), 0.55f + 0.45f * std::cos(h + 4.2f), 0.88f);
+        }
+        // Bounding Reindeer pulling the sleigh!
+        for (int r = 0; r < 2; ++r) {
+            f32 rx = sx + 0.16f + static_cast<f32>(r) * 0.085f;
+            f32 ry = sy - 0.01f + (((frame + r) % 2 == 0) ? -0.02f : 0.02f);
+            ui.quad(sx + 0.06f, sy + 0.01f, rx - sx - 0.06f, 0.008f, 1.0f, 0.84f, 0.22f, 0.90f);
+            ui.quad(rx - 0.03f, ry, 0.06f, 0.042f, 0.56f, 0.32f, 0.15f, 1.0f);
+            ui.dot(rx + 0.035f, ry - 0.018f, 0.022f, 0.56f, 0.32f, 0.15f, 1.0f);
+            if (r == 1) ui.dot(rx + 0.052f, ry - 0.016f, 0.012f, 1.0f, 0.10f, 0.16f, 1.0f);
+        }
+        // Sleigh hull, runners, Santa & Shotgun Gingerbread Man!
+        draw_cartoon_santa(ui, sx - 0.02f, sy - 0.04f, 0.19f, frame, true);
+        draw_cartoon_ginger(ui, sx + 0.045f, sy - 0.03f, 0.16f, frame, false, true, true, false, false);
+        ui.quad(sx - 0.08f, sy + 0.02f, 0.16f, 0.065f, 0.90f, 0.08f, 0.14f, 1.0f);
+        ui.quad(sx - 0.09f, sy + 0.095f, 0.19f, 0.018f, 1.0f, 0.84f, 0.20f, 1.0f);
+        ui.speech_bubble(sx - 0.04f, sy - 0.24f, 0.26f, 0.075f, sx + 0.04f, sy - 0.12f, "WOOHOO! BUBBLES FOR ALL!", 0.017f);
+    } else if (scene == 3) {
+        // SCENE 4: COZY FIREPLACE FEAST & GOLDEN "CHIEF FRIEND OF CHRISTMAS" MEDAL!
+        caption = "BY THE CRACKLING FIREPLACE, SANTA AWARDS THE GOLDEN STAR FRIENDSHIP MEDAL!";
+        ui.quad(vx, vy, vw, vh * 0.72f, 0.22f, 0.10f, 0.08f, 1.0f);
+        ui.quad(vx, vy + vh * 0.72f, vw, vh * 0.28f, 0.42f, 0.22f, 0.10f, 1.0f);
+        // Cozy Brick Fireplace with crackling 6 FPS limited-motion animated flames!
+        ui.box_framed(0.41f, 0.28f, 0.18f, 0.36f, 0.008f, 0.62f, 0.22f, 0.14f, 1.0f, 0.08f, 0.04f, 0.04f, 1.0f);
+        f32 fh = (frame % 2 == 0) ? 0.17f : 0.21f;
+        ui.tri(0.44f, 0.62f, 0.56f, 0.62f, 0.50f, 0.62f - fh, 1.0f, 0.42f, 0.08f, 1.0f);
+        ui.tri(0.46f, 0.62f, 0.54f, 0.62f, 0.50f, 0.62f - fh * 0.68f, 1.0f, 0.88f, 0.20f, 1.0f);
+        draw_cartoon_tree(ui, 0.15f, 0.72f, 0.44f, frame);
+        draw_cartoon_santa(ui, 0.33f, 0.55f, 0.40f, frame, false);
+        draw_cartoon_ginger(ui, 0.67f, 0.58f, 0.36f, frame, false, false, true, false, true);
+        // Warm steaming Cocoa Mugs on cozy table!
+        ui.quad(0.45f, 0.69f, 0.10f, 0.08f, 0.52f, 0.28f, 0.12f, 1.0f);
+        ui.quad(0.465f, 0.65f, 0.026f, 0.040f, 0.94f, 0.10f, 0.18f, 1.0f);
+        ui.quad(0.510f, 0.65f, 0.026f, 0.040f, 0.18f, 0.80f, 1.00f, 1.0f);
+        ui.speech_bubble(0.51f, 0.15f, 0.38f, 0.095f, 0.66f, 0.36f, "HONORARY CHIEF FRIEND OF CHRISTMAS!", 0.018f);
+    } else {
+        // SCENE 5: "THE END - MERRY CHRISTMAS!" + CLASSIC SCROLLING CAST CREDITS!
+        caption = "THANK YOU FOR PLAYING CHRISTMAS DREAMS! MERRY CHRISTMAS TO ALL!";
+        // Shimmering polar aurora backdrop!
+        for (int a = 0; a < 5; ++a) {
+            f32 ay = vy + 0.05f + static_cast<f32>(a) * 0.08f + std::sin(t * 2.0f + a) * 0.02f;
+            ui.quad(vx, ay, vw, 0.045f, 0.14f, 0.60f, 0.90f, 0.22f);
+        }
+        draw_cartoon_tree(ui, 0.14f, 0.78f, 0.44f, frame);
+        draw_cartoon_ginger(ui, 0.28f, 0.55f, 0.46f, frame, false, false, true, true, true);
+        ui.text_script_centered(0.28f, 0.14f, 0.042f, "The End!", 1.0f, 0.88f, 0.24f, 1.0f, true);
+
+        // Classic Old-School Scrolling Cast Credits on the right half!
+        static const char* kCredits[] = {
+            "CHRISTMAS DREAMS",
+            "--- STARRING ---",
+            "GINGER THE GINGERBREAD MAN",
+            "SANTA CLAUS (CHIEF FRIEND)",
+            "THE GIANT PTERODACTYL",
+            "PEPPERMINT CANDY CANES",
+            "GIGGLY SNOWBALL ELVES",
+            "SLIDING EMPEROR PENGUINS",
+            "RED-NOSED REINDEER SQUAD",
+            "GLACIER POLAR BEARS",
+            "AND YOU - THE HERO!",
+            "100% PROCEDURAL UNDER 1 MB!",
+            "MERRY CHRISTMAS!"
+        };
+        const int ncred = static_cast<int>(sizeof(kCredits) / sizeof(kCredits[0]));
+        f32 scroll = std::fmod(st * 0.055f, 1.15f);
+        for (int c = 0; c < ncred; ++c) {
+            f32 cy = 0.78f + static_cast<f32>(c) * 0.068f - scroll * 0.95f;
+            if (cy > vy + 0.04f && cy < vy + vh - 0.05f) {
+                bool hi = (c == 0 || c == 1 || c == ncred - 1);
+                ui.text_centered(0.69f, cy, hi ? 0.024f : 0.019f, kCredits[c],
+                                 hi ? 1.0f : 0.90f, hi ? 0.86f : 0.96f, hi ? 0.24f : 1.0f);
+            }
+        }
+    }
+
+    // Top Cinema Title Bar & Scene Progress Pills (1..5)!
+    ui.text_script_centered(0.50f, 0.018f, 0.034f, "Christmas Dreams - Cartoon Finale", 1.0f, 0.92f, 0.60f, 1.0f, false);
+    for (int p = 0; p < 5; ++p) {
+        f32 px = 0.81f + static_cast<f32>(p) * 0.032f;
+        bool cur = (p == scene);
+        ui.box_framed(px, 0.028f, 0.022f, 0.028f, 0.002f, 1.0f, 0.84f, 0.22f, cur ? 1.0f : 0.45f,
+                      cur ? 0.92f : 0.10f, cur ? 0.14f : 0.14f, cur ? 0.22f : 0.24f, 0.95f);
+    }
+
+    // Bottom Subtitle Caption Bar & Controls!
+    ui.box_framed(0.06f, 0.848f, 0.88f, 0.056f, 0.003f, 0.98f, 0.82f, 0.24f, 0.95f, 0.06f, 0.08f, 0.16f, 0.95f);
+    ui.text_centered(0.50f, 0.866f, 0.020f, caption, 1.0f, 0.97f, 0.86f);
+    ui.text_centered(0.50f, 0.935f, 0.017f,
+                     "[ SPACE / CLICK ] NEXT SCENE   |   [ ESC / ENTER ] RETURN TO GAME   |   8-BIT FINALE CHIPTUNE",
+                     0.76f, 0.88f, 1.0f);
+}
+
 }  // namespace
+
+void UiState::start_level_briefing(u32 level_1_to_10) {
+    cutscene       = CutsceneMode::LevelBriefing;
+    cutscene_level = clamp_val(level_1_to_10, 1u, 10u);
+    cutscene_time  = 0.0f;
+    menu_open      = false;
+}
+
+void UiState::start_cartoon_ending() {
+    cutscene      = CutsceneMode::CartoonEnding;
+    cutscene_time = 0.0f;
+    menu_open     = false;
+}
+
+bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
+    if (cutscene == CutsceneMode::None) return false;
+    cutscene_time += dt;
+    if (cutscene_time < 0.28f) return true;  // Brief debounce so level-load key doesn't insta-skip!
+
+    const bool next_pressed = ev.mouse_click || (ev.any_key == KeyCode::Space) || ev.nav_right;
+    const bool exit_pressed = ev.toggle_menu || ev.nav_back || ev.nav_enter;
+
+    if (cutscene == CutsceneMode::LevelBriefing) {
+        if (next_pressed || exit_pressed) {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+        return true;
+    }
+
+    // CartoonEnding: Space/Click skips cleanly to next cartoon scene; Esc/Enter exits to game!
+    if (exit_pressed) {
+        cutscene = CutsceneMode::None;
+        return false;
+    }
+    if (next_pressed) {
+        if      (cutscene_time < 5.8f)  cutscene_time = 5.8f;
+        else if (cutscene_time < 11.8f) cutscene_time = 11.8f;
+        else if (cutscene_time < 18.0f) cutscene_time = 18.0f;
+        else if (cutscene_time < 23.8f) cutscene_time = 23.8f;
+        else {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+    }
+    return true;
+}
 
 MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
     MenuActions act{};
@@ -395,10 +975,13 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             page   = MenuPage::PartyMatch;
             cursor = 0;
         } else if (cursor == 6 && activate) {
+            act.play_ending_now = true;
+            menu_open           = false;
+        } else if (cursor == 7 && activate) {
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CONFIG.INI SAVED!");
             saved_flash = 2.0f;
-        } else if (cursor == 7 && activate) {
+        } else if (cursor == 8 && activate) {
             act.quit_game = true;
         }
     } else if (page == MenuPage::PartyMatch) {
@@ -547,6 +1130,16 @@ void build_hud_and_menu_ui(
 
     const bool is_6dof = (world.level.mode == LevelMode::Flight6DoF);
     char buf[128];
+
+    // ==================== 0. OLD-SCHOOL LEVEL BRIEFING OR CARTOON ENDING OVERLAY ====================
+    if (ui_state.cutscene == CutsceneMode::LevelBriefing) {
+        draw_level_briefing(ui, ui_state);
+        return;
+    }
+    if (ui_state.cutscene == CutsceneMode::CartoonEnding) {
+        draw_cartoon_ending(ui, ui_state);
+        return;
+    }
 
     // ==================== 1. TOP TELEMETRY RIBBON ====================
     ui.quad(0.0f, 0.0f, 1.0f, 0.052f, 0.03f, 0.06f, 0.13f, 0.72f);
@@ -894,8 +1487,9 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[3], sizeof(rows[3]), "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
         std::snprintf(rows[4], sizeof(rows[4]), "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
         std::snprintf(rows[5], sizeof(rows[5]), "4. PARTYMATCH SETUP (16P ARENA / RULES / NET) ->");
-        std::snprintf(rows[6], sizeof(rows[6]), "SAVE SETTINGS TO CONFIG.INI");
-        std::snprintf(rows[7], sizeof(rows[7]), "QUIT TO DESKTOP");
+        std::snprintf(rows[6], sizeof(rows[6]), "5. WATCH CARTOON ENDING VIDEO [F9] ->");
+        std::snprintf(rows[7], sizeof(rows[7]), "SAVE SETTINGS TO CONFIG.INI");
+        std::snprintf(rows[8], sizeof(rows[8]), "QUIT TO DESKTOP");
     } else if (ui_state.page == MenuPage::PartyMatch) {
         std::snprintf(rows[0], sizeof(rows[0]), "PARTYMATCH MODE     : < %s >",
                       cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG (DEFAULT)" : "LAST SERIOUS COOKIE");

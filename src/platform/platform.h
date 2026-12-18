@@ -37,6 +37,7 @@ struct PlatformInputState {
     bool req_toggle_map        = false;  // Key 'M' -> toggle Doom-style Automap!
     bool req_toggle_camera     = false;  // Key 'V' -> toggle 1st-Person <-> 3rd-Person camera (FPS & 6DoF)!
     bool req_toggle_fullscreen = false;  // Key 'F11' or Alt+Enter -> toggle Fullscreen / Windowed!
+    bool req_ending_video      = false;  // Key 'F9' -> Play Old-School Limited-Motion Cartoon Ending!
     bool req_new_seed          = false;  // Key 'N'
     bool req_quit        = false;
     bool mouse_locked    = false;

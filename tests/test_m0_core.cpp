@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "audio/chiptune.h"
 #include "core/config.h"
 #include "core/lz_unpack.h"
 #include "core/math.h"
@@ -614,6 +615,89 @@ void test_dashboard_config_menu_and_treat_jar() {
         sculpt_gingerbread_hero(v_nojet, i_nojet, {0, 0, 0}, 0, 0, 0, 0, 0, WeaponSlot::CandyThrower, 0, 1.0f, false, false, false);
         sculpt_gingerbread_hero(v_jet,   i_jet,   {0, 0, 0}, 0, 0, 0, 0, 0, WeaponSlot::CandyThrower, 0, 1.0f, false, true,  true);
         CHECK(v_jet.size() > v_nojet.size() + 100u);
+    }
+
+    // 12. Verify M1.17 Anti-Horde Squad Cap, Rich 6DoF Canyon Floor/Walls, Briefing, Cartoon Ending & 8-Bit Chiptune Audio!
+    {
+        // 12A: Anti-Horde Squad Aggro Cap keeps open courtyards fair (at most 3 simultaneous attackers on FestiveBaker!)
+        GameWorld sqw{};
+        Config sqcfg{};
+        sqcfg.difficulty = DifficultyLevel::FestiveBaker;
+        sqw.load_level_index(1u, 20261225ULL);
+        sqw.targets.clear();
+        sqw.fps.reset({0.0f, 1.0f, 22.0f}, 0.0f);
+        for (int k = 0; k < 8; ++k) {
+            TargetEntity c{};
+            c.kind = CastKind::CandyCane;
+            c.base_pos = {-7.0f + static_cast<f32>(k) * 2.0f, 1.0f, 10.0f};
+            c.pos = c.base_pos;
+            c.patrol_axis = {1.0f, 0.0f, 0.0f};
+            c.patrol_amp  = 2.0f;
+            c.max_joy     = 55.0f;
+            sqw.targets.push_back(c);
+        }
+        for (int i = 0; i < 80; ++i) sqw.step(idle, sqcfg);  // >1.1s so squad aggro engages!
+        u32 chasing = 0;
+        for (const auto& t : sqw.targets) if (t.ai_state == EnemyAiState::Chase) ++chasing;
+        CHECK(chasing >= 1u && chasing <= 3u);  // Capped cleanly at 3 attackers (never an 8-enemy dogpile)!
+
+        // 12B: Befriending Santa Claus in L10 triggers campaign_victory -> auto-plays Cartoon Ending!
+        CHECK(l10w.campaign_victory);
+
+        // 12C: Rich 6DoF Canyon Wall Pilasters, Cathedral Star Windows, Polar River & Valley Village Floor!
+        LevelData l3_rich{};
+        generate_level_by_index(3u, 20261225ULL, l3_rich);
+        CHECK(l3_rich.vertices.size() > 50000u);
+
+        // 12D: Old-School Pre-Level Gingerbread Briefing & 5-Scene Limited-Motion Cartoon Ending UI!
+        UiState cut_ui{};
+        cut_ui.start_level_briefing(1u);
+        CHECK(cut_ui.cutscene == CutsceneMode::LevelBriefing);
+        MenuEvents noop{};
+        CHECK(cut_ui.step_cutscene(noop, 1.5f));
+        std::vector<UiVertex> bv, ev_s[5];
+        build_hud_and_menu_ui(sqw, sqcfg, cut_ui, 16.0f / 9.0f, 120.0f, "HDR-EDR", bv);
+        CHECK(bv.size() > 3000u && (bv.size() % 3 == 0));
+        MenuEvents click{}; click.mouse_click = true;
+        CHECK(!cut_ui.step_cutscene(click, 0.016f));
+        CHECK(cut_ui.cutscene == CutsceneMode::None);
+
+        // Step through ALL 5 scenes of the Limited-Motion Cartoon Ending!
+        cut_ui.start_cartoon_ending();
+        const f32 scene_ts[5] = {1.0f, 7.0f, 14.0f, 20.0f, 26.0f};
+        for (int s = 0; s < 5; ++s) {
+            cut_ui.cutscene_time = scene_ts[s];
+            build_hud_and_menu_ui(sqw, sqcfg, cut_ui, 16.0f / 9.0f, 120.0f, "HDR-EDR", ev_s[s]);
+            CHECK(ev_s[s].size() > 1500u && (ev_s[s].size() % 3 == 0));
+        }
+        MenuEvents esc{}; esc.toggle_menu = true;
+        CHECK(!cut_ui.step_cutscene(esc, 0.016f));
+
+        // 12E: 48 kHz 8-Bit Chiptune Synth (Briefing, Ending, 8-Bit Disco) + Crisp Bubble *bloop-POP!* SFX!
+        ChiptuneAudio synth{};
+        synth.set_volumes(0.9f, 0.8f, 0.9f);
+        std::vector<i16> pcm(2048 * 2);
+        auto peak_abs = [&]() -> i32 {
+            i32 pk = 0;
+            for (i16 s : pcm) {
+                i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s);
+                if (a > pk) pk = a;
+            }
+            return pk;
+        };
+        synth.set_track(ChiptuneTrack::Briefing);
+        synth.render_stereo_i16(pcm.data(), 2048);
+        CHECK(peak_abs() > 1200);
+        synth.set_track(ChiptuneTrack::Ending);
+        synth.render_stereo_i16(pcm.data(), 2048);
+        CHECK(peak_abs() > 1200);
+        synth.set_track(ChiptuneTrack::Disco8Bit);
+        synth.render_stereo_i16(pcm.data(), 2048);
+        CHECK(peak_abs() > 1200);
+        synth.set_track(ChiptuneTrack::Silent);
+        synth.trigger_bubble_pop();
+        synth.render_stereo_i16(pcm.data(), 2048);
+        CHECK(peak_abs() > 800);  // Crisp audible Bubble *bloop-POP!* chirp!
     }
 }
 

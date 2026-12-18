@@ -136,6 +136,7 @@ struct GameWorld {
 
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
+    bool campaign_victory    = false;  // Set when Santa Claus (L10) is befriended -> triggers Cartoon Ending!
 
     // Classic Doom Holiday Keys, Sliding Locked Doors & Toggleable 'M' Automap!
     u8                keys_owned_mask      = 0;  // bit0=Red, bit1=Blue, bit2=Gold

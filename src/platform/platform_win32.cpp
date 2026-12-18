@@ -144,6 +144,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F6)     g_w32.input->req_fx_toggle         =  2;  // F6 -> Old CRT TV Mode!
                 if (wp == VK_F7)     g_w32.input->req_fx_toggle         =  3;  // F7 -> Hallucination Mode!
                 if (wp == VK_F8)     g_w32.input->req_fx_toggle         =  4;  // F8 -> Lower 3D Disco Ball!
+                if (wp == VK_F9)     g_w32.input->req_ending_video      = true; // F9 -> Watch Old-School Cartoon Ending!
                 if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
                 if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
                 if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
@@ -306,6 +307,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_toggle_map        = false;
     input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
+    input.req_ending_video      = false;
     input.req_new_seed          = false;
     input.req_quit        = false;
 

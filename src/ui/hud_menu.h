@@ -14,6 +14,12 @@ enum class MenuPage : u8 {
     PartyMatch = 3,
 };
 
+enum class CutsceneMode : u8 {
+    None          = 0,  // Live gameplay / Config Menu
+    LevelBriefing = 1,  // Old-school Gingerbread Man pre-level briefing + 8-bit chiptune!
+    CartoonEnding = 2,  // 5-scene limited-motion old-school cartoon ending + finale chiptune!
+};
+
 struct MenuActions {
     bool resume_game     = false;
     bool quit_game       = false;
@@ -22,6 +28,7 @@ struct MenuActions {
     u32  target_level    = 0;      // 1..10 when load_level_now == true
     bool save_config_now = false;
     bool apply_video_res = false;
+    bool play_ending_now = false;  // Launch Old-School Limited-Motion Cartoon Ending!
 };
 
 struct MenuEvents {
@@ -41,14 +48,22 @@ struct MenuEvents {
 };
 
 struct UiState {
-    bool     menu_open      = false;
-    MenuPage page           = MenuPage::Main;
-    i32      cursor         = 0;
-    i32      rebinding_slot = -1;  // 0..9 while waiting for user to press a key to bind
-    i32      typing_field   = 0;   // 0=none, 1=custom_width, 2=custom_height
-    char     edit_buf[8]    = {};
-    f32      saved_flash    = 0.0f;
-    char     status_msg[64] = {};
+    bool         menu_open      = false;
+    CutsceneMode cutscene       = CutsceneMode::None;
+    u32          cutscene_level = 1;
+    f32          cutscene_time  = 0.0f;
+    MenuPage     page           = MenuPage::Main;
+    i32          cursor         = 0;
+    i32          rebinding_slot = -1;  // 0..9 while waiting for user to press a key to bind
+    i32          typing_field   = 0;   // 0=none, 1=custom_width, 2=custom_height
+    char         edit_buf[8]    = {};
+    f32          saved_flash    = 0.0f;
+    char         status_msg[64] = {};
+
+    void start_level_briefing(u32 level_1_to_10);
+    void start_cartoon_ending();
+    // Advances active Briefing / Cartoon Ending; returns true while cutscene owns the screen.
+    bool step_cutscene(const MenuEvents& ev, f32 dt);
 
     // Updates menu state from keyboard/mouse events; returns actions for the host shell.
     MenuActions handle_menu(const MenuEvents& ev, Config& cfg, f32 dt);

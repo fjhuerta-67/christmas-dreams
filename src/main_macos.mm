@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <vector>
 
+#include "audio/chiptune.h"
 #include "core/config.h"
 #include "core/rng.h"
 #include "game/world.h"
@@ -68,23 +69,38 @@ int main() {
         u64 current_seed = cfg.dm_seed ? cfg.dm_seed : 20261225ULL;
         Rng seed_rng(current_seed);
 
+        PlatformInputState pin{};
+        UiState ui_state{};
+        ChiptuneAudio audio{};
+        audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
+        audio.start();
+
+        f32 victory_timer    = 0.0f;
+        bool victory_shown   = false;
+        u32 prev_bubble_pops = 0;
+
         GameWorld world{};
         world.third_person = cfg.third_person;
-        auto load_current_level = [&](u32 lvl_idx) {
+        auto load_current_level = [&](u32 lvl_idx, bool show_briefing = true) {
             cfg.active_level = clamp_val(lvl_idx, 1u, 10u);
             world.load_level_index(cfg.active_level, current_seed, cfg.pm_pickup_rules);
             renderer.upload_static_level(world.level.vertices, world.level.indices);
+            victory_timer    = 0.0f;
+            victory_shown    = false;
+            prev_bubble_pops = 0;
+            if (show_briefing) {
+                ui_state.start_level_briefing(cfg.active_level);
+                platform_set_mouse_lock(win, pin, false);
+            }
         };
-        load_current_level(cfg.active_level);
+        load_current_level(cfg.active_level, true);
 
-        PlatformInputState pin{};
-        UiState ui_state{};
         std::vector<PbrVertex> dyn_verts;
         std::vector<u32> dyn_indices;
         std::vector<UiVertex> ui_verts;
         dyn_verts.reserve(16384);
         dyn_indices.reserve(32768);
-        ui_verts.reserve(12000);
+        ui_verts.reserve(24000);
 
         const u64 exe_kb = platform_exe_size_bytes() / 1024ULL;
         f64 prev_t       = platform_time_sec();
@@ -106,106 +122,155 @@ int main() {
             f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
             prev_t  = now;
 
-            // Handle Interactive Config Menu (Esc / F10)!
-            bool was_open = ui_state.menu_open;
-            MenuActions mact = ui_state.handle_menu(pin.menu_ev, cfg, static_cast<f32>(dt));
-            if (ui_state.menu_open && !was_open) {
-                platform_set_mouse_lock(win, pin, false);
-            }
-            if (mact.quit_game) break;
-            if (world.third_person != cfg.third_person) {
-                world.set_third_person(cfg.third_person, false);
-            }
-            if (mact.save_config_now) save_config(cfg_path, cfg);
-            if (mact.apply_video_res) {
-                platform_set_fullscreen(win, cfg.fullscreen);
-                if (!cfg.fullscreen) {
-                    platform_resize_window(win, cfg.window_width, cfg.window_height);
-                }
-            }
-            if (mact.resume_game) {
-                platform_set_mouse_lock(win, pin, true);
-                accum = 0.0;
-            }
-            if (mact.load_level_now) {
-                load_current_level(mact.target_level);
-                accum = 0.0;
-            }
-            if (mact.toggle_mode) {
-                u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
-                load_current_level(next_lv);
-                accum = 0.0;
-            }
-
-            // Clicking the game viewport when menu is closed locks the mouse cleanly!
-            if (!ui_state.menu_open && !pin.mouse_locked && pin.menu_ev.mouse_click) {
-                platform_set_mouse_lock(win, pin, true);
-            }
-
-            if (!ui_state.menu_open) {
-                if (pin.req_toggle_map) {
-                    world.automap_open = !world.automap_open;
-                }
-                if (pin.req_toggle_camera) {
-                    cfg.third_person = !cfg.third_person;
-                    world.set_third_person(cfg.third_person, true);
-                    save_config(cfg_path, cfg);
-                }
-                if (pin.req_fx_toggle != 0u) {
-                    world.toggle_special_fx(pin.req_fx_toggle);
-                }
-                if (pin.req_level_step != 0) {
-                    int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
-                    load_current_level(static_cast<u32>(lv));
+            // Handle Old-School Pre-Level Gingerbread Briefing & 5-Scene Cartoon Ending first!
+            bool in_cutscene = (ui_state.cutscene != CutsceneMode::None);
+            if (in_cutscene) {
+                CutsceneMode prev_cm = ui_state.cutscene;
+                bool still_active = ui_state.step_cutscene(pin.menu_ev, static_cast<f32>(dt));
+                if (!still_active) {
                     accum = 0.0;
-                } else if (pin.req_toggle_mode) {
-                    u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
-                    load_current_level(next_lv);
-                    accum = 0.0;
-                } else if (pin.req_mode_fps) {
-                    load_current_level(1u);
-                    accum = 0.0;
-                } else if (pin.req_mode_6dof) {
-                    load_current_level(3u);
-                    accum = 0.0;
-                } else if (pin.req_new_seed) {
-                    current_seed = seed_rng.next_u64();
-                    load_current_level(cfg.active_level);
-                    accum = 0.0;
-                }
-
-                accum += dt;
-                f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
-                UnifiedInput uin{};
-                uin.move_right    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
-                uin.move_fwd      = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
-                uin.move_up       = (pin.is_bound_down(cfg.binds.jump_up)      ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.crouch_down) ? 1.0f : 0.0f);
-                uin.roll_input    = (pin.is_bound_down(cfg.binds.roll_right)   ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.roll_left)   ? 1.0f : 0.0f);
-                uin.look_dx       = pin.raw_mouse_dx * sens;
-                uin.look_dy       = pin.raw_mouse_dy * sens;
-                uin.jump          = pin.is_bound_down(cfg.binds.jump_up);
-                uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C);
-                uin.jetpack       = pin.is_bound_down(KeyCode::J);
-                uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost);
-                uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
-                uin.fire_pulse    = pin.mouse_locked && pin.is_bound_down(cfg.binds.fire);
-                uin.select_weapon = pin.req_weapon;
-
-                bool applied_mouse = false;
-                while (accum >= static_cast<f64>(kSimDt)) {
-                    UnifiedInput step_in = uin;
-                    if (applied_mouse) {
-                        step_in.look_dx       = 0.0f;
-                        step_in.look_dy       = 0.0f;
-                        step_in.select_weapon = -1;
+                    if (prev_cm == CutsceneMode::LevelBriefing) {
+                        platform_set_mouse_lock(win, pin, true);
                     }
-                    world.step(step_in, cfg);
-                    applied_mouse = true;
-                    accum -= static_cast<f64>(kSimDt);
+                }
+            } else {
+                // Handle Interactive Config Menu (Esc / F10)!
+                bool was_open = ui_state.menu_open;
+                MenuActions mact = ui_state.handle_menu(pin.menu_ev, cfg, static_cast<f32>(dt));
+                if (ui_state.menu_open && !was_open) {
+                    platform_set_mouse_lock(win, pin, false);
+                }
+                if (mact.quit_game) break;
+                if (world.third_person != cfg.third_person) {
+                    world.set_third_person(cfg.third_person, false);
+                }
+                if (mact.save_config_now) save_config(cfg_path, cfg);
+                if (mact.apply_video_res) {
+                    platform_set_fullscreen(win, cfg.fullscreen);
+                    if (!cfg.fullscreen) {
+                        platform_resize_window(win, cfg.window_width, cfg.window_height);
+                    }
+                }
+                if (mact.play_ending_now) {
+                    ui_state.start_cartoon_ending();
+                    platform_set_mouse_lock(win, pin, false);
+                    accum = 0.0;
+                } else if (mact.load_level_now) {
+                    load_current_level(mact.target_level, true);
+                    accum = 0.0;
+                } else if (mact.toggle_mode) {
+                    u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
+                    load_current_level(next_lv, true);
+                    accum = 0.0;
+                } else if (mact.resume_game) {
+                    platform_set_mouse_lock(win, pin, true);
+                    accum = 0.0;
+                }
+
+                // Clicking the game viewport when menu & cutscene are closed locks the mouse cleanly!
+                if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None &&
+                    !pin.mouse_locked && pin.menu_ev.mouse_click) {
+                    platform_set_mouse_lock(win, pin, true);
+                }
+
+                if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None) {
+                    if (pin.req_ending_video) {
+                        ui_state.start_cartoon_ending();
+                        platform_set_mouse_lock(win, pin, false);
+                        accum = 0.0;
+                    }
+                    if (pin.req_toggle_map) {
+                        world.automap_open = !world.automap_open;
+                    }
+                    if (pin.req_toggle_camera) {
+                        cfg.third_person = !cfg.third_person;
+                        world.set_third_person(cfg.third_person, true);
+                        save_config(cfg_path, cfg);
+                    }
+                    if (pin.req_fx_toggle != 0u) {
+                        world.toggle_special_fx(pin.req_fx_toggle);
+                    }
+                    if (pin.req_level_step != 0) {
+                        int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
+                        load_current_level(static_cast<u32>(lv), true);
+                        accum = 0.0;
+                    } else if (pin.req_toggle_mode) {
+                        u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
+                        load_current_level(next_lv, true);
+                        accum = 0.0;
+                    } else if (pin.req_mode_fps) {
+                        load_current_level(1u, true);
+                        accum = 0.0;
+                    } else if (pin.req_mode_6dof) {
+                        load_current_level(3u, true);
+                        accum = 0.0;
+                    } else if (pin.req_new_seed) {
+                        current_seed = seed_rng.next_u64();
+                        load_current_level(cfg.active_level, false);
+                        accum = 0.0;
+                    }
+
+                    if (ui_state.cutscene == CutsceneMode::None) {
+                        accum += dt;
+                        f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
+                        UnifiedInput uin{};
+                        uin.move_right    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
+                        uin.move_fwd      = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
+                        uin.move_up       = (pin.is_bound_down(cfg.binds.jump_up)      ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.crouch_down) ? 1.0f : 0.0f);
+                        uin.roll_input    = (pin.is_bound_down(cfg.binds.roll_right)   ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.roll_left)   ? 1.0f : 0.0f);
+                        uin.look_dx       = pin.raw_mouse_dx * sens;
+                        uin.look_dy       = pin.raw_mouse_dy * sens;
+                        uin.jump          = pin.is_bound_down(cfg.binds.jump_up);
+                        uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C);
+                        uin.jetpack       = pin.is_bound_down(KeyCode::J);
+                        uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost);
+                        uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
+                        uin.fire_pulse    = pin.mouse_locked && pin.is_bound_down(cfg.binds.fire);
+                        uin.select_weapon = pin.req_weapon;
+
+                        bool applied_mouse = false;
+                        while (accum >= static_cast<f64>(kSimDt)) {
+                            UnifiedInput step_in = uin;
+                            if (applied_mouse) {
+                                step_in.look_dx       = 0.0f;
+                                step_in.look_dy       = 0.0f;
+                                step_in.select_weapon = -1;
+                            }
+                            world.step(step_in, cfg);
+                            applied_mouse = true;
+                            accum -= static_cast<f64>(kSimDt);
+                        }
+
+                        // Auto-launch the 5-Scene Old-School Cartoon Ending 2.2s after befriending Santa Claus in L10!
+                        if (world.campaign_victory && !victory_shown) {
+                            victory_timer += static_cast<f32>(dt);
+                            if (victory_timer >= 2.2f) {
+                                victory_shown = true;
+                                ui_state.start_cartoon_ending();
+                                platform_set_mouse_lock(win, pin, false);
+                            }
+                        }
+                    }
                 }
             }
 
-            f32 alpha    = ui_state.menu_open ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
+            // Live 48 kHz 8-Bit Chiptune Music (Briefing, Cartoon Ending & Elf DJ Disco!) + Bubble *POP!* SFX!
+            audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
+            if (ui_state.cutscene == CutsceneMode::LevelBriefing) {
+                audio.set_track(ChiptuneTrack::Briefing);
+            } else if (ui_state.cutscene == CutsceneMode::CartoonEnding) {
+                audio.set_track(ChiptuneTrack::Ending);
+            } else if (world.fx_disco_timer > 0.0f) {
+                audio.set_track(ChiptuneTrack::Disco8Bit);
+            } else {
+                audio.set_track(ChiptuneTrack::Silent);
+            }
+            while (prev_bubble_pops < world.bubble_pop_events) {
+                audio.trigger_bubble_pop();
+                ++prev_bubble_pops;
+            }
+
+            f32 alpha    = (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
             Vec3 cam_pos = world.interpolated_view_pos(alpha);
             Quat cam_rot = world.interpolated_cam_rot(alpha);
             f32 aspect   = (win.height > 0) ? (static_cast<f32>(win.width) / static_cast<f32>(win.height)) : 1.777f;
@@ -236,6 +301,7 @@ int main() {
             }
         }
 
+        audio.stop();
         renderer.shutdown();
         platform_destroy_window(win);
         return 0;
