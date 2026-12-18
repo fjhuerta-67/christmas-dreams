@@ -2194,13 +2194,25 @@ void test_m8_demoscene_and_atmos_masterpiece() {
     sculpt_splat_decal(bv, bi, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.28f, 6u, 2u, 1.0f);
     CHECK(bv.size() > 60u);
 
-    // 5. Verify Rotozoomer + Per-Character Bouncing Sine-Wave Scroller in Secret Credits renders cleanly!
+    // 5. Verify Rotozoomer + Per-Character Bouncing Sine-Wave Scroller in Secret Credits & Bold 2D Hi-DPI Crosshair!
     UiState cui{};
     cui.start_secret_credits();
     cui.cutscene_time = 2.5f;
     std::vector<UiVertex> cv;
     build_hud_and_menu_ui(w, cfg, cui, 16.0f / 9.0f, 120.0f, "HDR-EDR", cv);
     CHECK(cv.size() > 4000u && (cv.size() % 3 == 0));
+
+    // Live gameplay HUD on 5120x1440 ultrawide includes bold centered 2D crosshair vertices around (0.50, 0.50)!
+    UiState play_ui{};
+    play_ui.cutscene  = CutsceneMode::None;
+    play_ui.menu_open = false;
+    std::vector<UiVertex> hv;
+    build_hud_and_menu_ui(w, cfg, play_ui, 5120.0f / 1440.0f, 120.0f, "HDR10", hv);
+    u32 center_verts = 0u;
+    for (const auto& v : hv) {
+        if (std::fabs(v.x - 0.50f) < 0.025f && std::fabs(v.y - 0.50f) < 0.045f) ++center_verts;
+    }
+    CHECK(center_verts >= 48u);
 }
 
 }  // namespace

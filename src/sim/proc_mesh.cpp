@@ -783,7 +783,6 @@ void sculpt_weapon_viewmodel(
     Vec3 cam_r = cam_rot.right();
     Vec3 cam_u = cam_rot.up();
     Vec3 cam_f = cam_rot.forward();
-    Vec3 cam_b = -cam_f;
 
     f32 kick_back = recoil * 0.11f;
     f32 kick_up   = recoil * 0.030f;
@@ -860,13 +859,9 @@ void sculpt_weapon_viewmodel(
         }
     }
 
-    // Crisp high-contrast peppermint-crimson crosshair with dark outline (hidden when 2D Sniper Scope is active!).
-    if (!draw_crosshair) return;
-    Vec3 ret = cam_pos + cam_f * 1.35f;
-    mesh_add_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.030f, 0.0065f, 0.002f}, {0.06f, 0.01f, 0.03f}, MAT_TOY_ENAMEL, 0.0f);
-    mesh_add_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.0065f, 0.030f, 0.002f}, {0.06f, 0.01f, 0.03f}, MAT_TOY_ENAMEL, 0.0f);
-    mesh_add_oriented_box(verts, indices, ret, cam_r, cam_u, cam_b, {0.026f, 0.0038f, 0.002f}, {1.0f, 0.04f, 0.22f}, MAT_TOY_ENAMEL, 1.4f);
-    mesh_add_oriented_box(verts, indices, ret, cam_r, cam_u, cam_b, {0.0038f, 0.026f, 0.002f}, {1.0f, 0.04f, 0.22f}, MAT_TOY_ENAMEL, 1.4f);
+    // Crosshair is now rendered as a bold, resolution-independent 2D HUD reticle in hud_menu.cpp
+    // (zero wall depth-clipping, crisp high-DPI readability on 1080p, 1440p, 4K, 5120x1440 & Retina!).
+    (void)draw_crosshair;
 }
 
 // ==================== ICONIC TOY-STORY CHRISTMASLAND PROPS ====================

@@ -2208,13 +2208,13 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // Live Sniper Scope Rangefinder & Enemy Lock-On Telemetry (when zoomed > 1.35x!)
+    // Live Crosshair & Sniper Scope Rangefinder / Enemy Lock-On Telemetry (1 lightweight ray per tick!)
     scope_has_target = false;
     scope_dist       = 0.0f;
-    if (zoom_mag > 1.35f) {
+    if (!level.is_pacman_secret) {
         Vec3 sdir = curr_cam_rot.forward();
         Vec3 sorg = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
-        f32  bt   = 240.0f;
+        f32  bt   = (zoom_mag > 1.35f) ? 240.0f : 140.0f;
         for (const auto& box : active_colliders) {
             f32 t = 0.0f;
             if (ray_vs_aabb(sorg, sdir, bt, box, t)) bt = t;

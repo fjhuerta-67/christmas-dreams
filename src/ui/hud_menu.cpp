@@ -1032,13 +1032,90 @@ const char* cast_eater_name(CastKind k) {
     return "HUNGRY ELF";
 }
 
+// Bold High-DPI Resolution-Independent 2D HUD Crosshair (crisp at 1080p, 1440p, 4K, 5120x1440 & Retina!)
+// Zero depth-buffer wall clipping, thick dark contrast outline, weapon-tailored shape & live target lock-on color!
+void draw_hud_crosshair(UiBuilder& ui, const GameWorld& w) {
+    const f32 asp = max_val(ui.aspect, 0.5f);
+    const f32 cx  = 0.50f;
+    const f32 cy  = 0.50f;
+    const bool is_6dof = (w.level.mode == LevelMode::Flight6DoF);
+
+    // Pick crisp high-visibility weapon accent, overriding to Emerald (effective) or Crimson (immune) on target lock!
+    f32 cr = 1.00f, cg = 0.24f, cb = 0.34f;
+    if (is_6dof) {
+        cr = 0.26f; cg = 0.96f; cb = 1.00f;  // Polar Cyan fighter reticle in 6DoF flight!
+    } else {
+        switch (w.active_weapon) {
+            case WeaponSlot::ChristmasFlute:          cr = 1.00f; cg = 0.88f; cb = 0.28f; break;
+            case WeaponSlot::CandyThrower:            cr = 1.00f; cg = 0.22f; cb = 0.34f; break;
+            case WeaponSlot::PartyPopper:             cr = 1.00f; cg = 0.42f; cb = 0.94f; break;
+            case WeaponSlot::ConfettiGrenadeLauncher: cr = 1.00f; cg = 0.62f; cb = 0.16f; break;
+            case WeaponSlot::WhippedCreamLauncher:    cr = 0.74f; cg = 0.98f; cb = 1.00f; break;
+        }
+    }
+    bool locked_ok = false;
+    if (w.scope_has_target) {
+        locked_ok = weapon_can_affect_cast(w.active_weapon, w.scope_target_kind, 1u, w.scope_dist, w.scope_target_armor);
+        if (locked_ok) { cr = 0.22f; cg = 1.00f; cb = 0.48f; }
+        else           { cr = 1.00f; cg = 0.18f; cb = 0.22f; }
+    }
+
+    // Generous screen-height-scaled dimensions (looks bold and effortless to track even on 4K & 5120x1440!):
+    f32 spread = 0.0f;
+    if (w.active_weapon == WeaponSlot::PartyPopper)             spread = 0.0055f;
+    else if (w.active_weapon == WeaponSlot::ConfettiGrenadeLauncher) spread = 0.0040f;
+    else if (w.active_weapon == WeaponSlot::WhippedCreamLauncher)    spread = 0.0075f;
+    const f32 bloom = clamp_val(w.weapon_recoil, 0.0f, 1.0f) * 0.011f;
+    const f32 gap   = 0.0115f + spread + bloom;
+    const f32 arm   = is_6dof ? 0.0220f : 0.0205f;
+    const f32 th_in = 0.0040f;
+    const f32 pad   = 0.0018f;  // Thick obsidian outline so reticle pops on bright snow AND dark sky!
+    const f32 th_o  = th_in + pad * 2.0f;
+
+    auto draw_bar = [&](f32 x0, f32 y0, f32 bw, f32 bh) {
+        ui.quad(x0 - pad / asp, y0 - pad, bw + (pad * 2.0f) / asp, bh + pad * 2.0f, 0.02f, 0.02f, 0.04f, 0.92f);
+        ui.quad(x0, y0, bw, bh, cr, cg, cb, 0.98f);
+    };
+
+    // 4 Cardinal Tactical Crosshair Arms (Left, Right, Top, Bottom)
+    draw_bar(cx - (gap + arm) / asp, cy - th_in * 0.5f, arm / asp, th_in);
+    draw_bar(cx + gap / asp,         cy - th_in * 0.5f, arm / asp, th_in);
+    draw_bar(cx - (th_in * 0.5f) / asp, cy - gap - arm, th_in / asp, arm);
+    draw_bar(cx - (th_in * 0.5f) / asp, cy + gap,       th_in / asp, arm);
+
+    // Extra Weapon / 6DoF Outer Brackets so wider-spread weapons & Pterodactyl Flight feel distinct & iconic!
+    if (is_6dof || w.active_weapon == WeaponSlot::PartyPopper || w.active_weapon == WeaponSlot::WhippedCreamLauncher) {
+        const f32 bx = (gap + arm + 0.0085f) / asp;
+        const f32 bh = 0.024f;
+        const f32 bt = 0.0032f;
+        const f32 bk = 0.0075f / asp;
+        // Left '[' and Right ']' flight/blast brackets
+        draw_bar(cx - bx, cy - bh * 0.5f, bt / asp, bh);
+        draw_bar(cx - bx, cy - bh * 0.5f, bk, bt);
+        draw_bar(cx - bx, cy + bh * 0.5f - bt, bk, bt);
+        draw_bar(cx + bx - bt / asp, cy - bh * 0.5f, bt / asp, bh);
+        draw_bar(cx + bx - bk,       cy - bh * 0.5f, bk, bt);
+        draw_bar(cx + bx - bk,       cy + bh * 0.5f - bt, bk, bt);
+    } else if (w.active_weapon == WeaponSlot::ConfettiGrenadeLauncher) {
+        // Ballistic drop-arc tick below the bottom arm for easy lobbing!
+        const f32 dy = cy + gap + arm + 0.010f;
+        draw_bar(cx - 0.010f / asp, dy - 0.0018f, 0.020f / asp, 0.0036f);
+    }
+
+    // Crisp Center Precision Pip (dark-ringed bright dot; pulses larger on active enemy lock-on!)
+    const f32 pip_r = w.scope_has_target ? 0.0044f : 0.0034f;
+    ui.dot(cx, cy, pip_r + 0.0022f, 0.02f, 0.02f, 0.04f, 0.94f);
+    ui.dot(cx, cy, pip_r, locked_ok ? 0.96f : 1.00f, locked_ok ? 1.00f : 0.96f, locked_ok ? 0.45f : 0.92f, 1.00f);
+    (void)th_o;
+}
+
 // Crisp Peppermint & Brass 2-Step Rooftop Sniper Scope Overlay (Right-Click hold or 'Z' 2.5x/5x!)
 void draw_sniper_scope(UiBuilder& ui, const GameWorld& w) {
     const f32 asp = max_val(ui.aspect, 0.5f);
-    const f32 ry  = 0.37f;
+    const f32 ry  = 0.38f;
     const f32 rx  = ry / asp;
     const f32 cx  = 0.50f;
-    const f32 cy  = 0.48f;
+    const f32 cy  = 0.50f;
 
     // Clean dark binocular matte borders + octagonal corner masks framing the crisp scope lens!
     ui.quad(0.0f, 0.0f, 1.0f, max_val(0.0f, cy - ry), 0.01f, 0.02f, 0.04f, 0.84f);
@@ -1053,22 +1130,26 @@ void draw_sniper_scope(UiBuilder& ui, const GameWorld& w) {
     ui.tri(cx - rx, cy + ry, cx - rx * c_in, cy + ry, cx - rx, cy + ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
     ui.tri(cx + rx, cy + ry, cx + rx * c_in, cy + ry, cx + rx, cy + ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
 
-    // Subtle gleaming golden-peppermint scope bezel lines + razor-fine crosshairs & mil-dots!
-    ui.quad(cx - rx, cy - 0.0014f, rx * 2.0f, 0.0028f, 0.98f, 0.82f, 0.24f, 0.68f);
-    ui.quad(cx - 0.0014f / asp, cy - ry, 0.0028f / asp, ry * 2.0f, 0.98f, 0.82f, 0.24f, 0.68f);
+    // Bold high-DPI golden-peppermint scope crosshairs (with dark backing) & mil-dots!
+    ui.quad(cx - rx, cy - 0.0028f, rx * 2.0f, 0.0056f, 0.02f, 0.02f, 0.04f, 0.82f);
+    ui.quad(cx - 0.0028f / asp, cy - ry, 0.0056f / asp, ry * 2.0f, 0.02f, 0.02f, 0.04f, 0.82f);
+    ui.quad(cx - rx, cy - 0.0016f, rx * 2.0f, 0.0032f, 0.98f, 0.84f, 0.28f, 0.90f);
+    ui.quad(cx - 0.0016f / asp, cy - ry, 0.0032f / asp, ry * 2.0f, 0.98f, 0.84f, 0.28f, 0.90f);
     for (int m = -4; m <= 4; ++m) {
         if (m == 0) continue;
         f32 fm = static_cast<f32>(m);
-        ui.quad(cx + fm * rx * 0.18f - 0.0015f / asp, cy - 0.008f, 0.003f / asp, 0.016f, 1.0f, 0.20f, 0.30f, 0.85f);
-        ui.quad(cx - 0.008f / asp, cy + fm * ry * 0.18f - 0.0015f, 0.016f / asp, 0.003f, 1.0f, 0.20f, 0.30f, 0.85f);
+        ui.quad(cx + fm * rx * 0.18f - 0.0024f / asp, cy - 0.011f, 0.0048f / asp, 0.022f, 1.0f, 0.22f, 0.32f, 0.94f);
+        ui.quad(cx - 0.011f / asp, cy + fm * ry * 0.18f - 0.0024f, 0.022f / asp, 0.0048f, 1.0f, 0.22f, 0.32f, 0.94f);
     }
 
     // Center aiming bead: glows vivid emerald-gold on enemy lock-on!
     if (w.scope_has_target) {
-        ui.dot(cx, cy, 0.0085f, 0.24f, 1.00f, 0.48f, 0.96f);
-        ui.dot(cx, cy, 0.0040f, 1.00f, 0.96f, 0.40f, 1.00f);
+        ui.dot(cx, cy, 0.0125f, 0.02f, 0.02f, 0.04f, 0.92f);
+        ui.dot(cx, cy, 0.0102f, 0.24f, 1.00f, 0.48f, 0.98f);
+        ui.dot(cx, cy, 0.0048f, 1.00f, 0.96f, 0.42f, 1.00f);
     } else {
-        ui.dot(cx, cy, 0.0055f, 1.00f, 0.12f, 0.26f, 0.95f);
+        ui.dot(cx, cy, 0.0092f, 0.02f, 0.02f, 0.04f, 0.92f);
+        ui.dot(cx, cy, 0.0068f, 1.00f, 0.14f, 0.26f, 0.98f);
     }
 
     // Compact live digital Sniper Rangefinder & Target Lock-On Pills!
@@ -2367,9 +2448,13 @@ void build_hud_and_menu_ui(
         if (world.eaten_phase != EatenPhase::ChompCam3D) return;
     }
 
-    // ==================== 0C. 2-STEP PEPPERMINT & BRASS SNIPER SCOPE OVERLAY ====================
-    if (world.zoom_mag > 1.35f && !world.is_eaten() && !ui_state.menu_open) {
-        draw_sniper_scope(ui, world);
+    // ==================== 0C. BOLD HIGH-DPI 2D CROSSHAIR OR 2-STEP SNIPER SCOPE OVERLAY ====================
+    if (!world.is_eaten() && !ui_state.menu_open) {
+        if (world.zoom_mag > 1.35f) {
+            draw_sniper_scope(ui, world);
+        } else if (!world.level.is_pacman_secret) {
+            draw_hud_crosshair(ui, world);
+        }
     }
 
     // ==================== 0D. ULTRA-SECRET PAC-MAN TICKLE STRUGGLE OVERLAY ====================
@@ -2505,21 +2590,24 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.50f, by + 0.006f, 0.017f, buf, 1.0f, 0.94f, 0.72f);
     }
 
-    // M5 Crisp Center-Screen Hit-Marker ('X') & Live Joy Streak Badge!
+    // M5 Crisp High-DPI Center-Screen Hit-Marker ('X') & Live Joy Streak Badge!
     if (!ui_state.menu_open && !world.is_eaten()) {
         if (world.hitmarker_timer > 0.0f) {
             f32 ha = clamp_val(world.hitmarker_timer * 5.0f, 0.0f, 1.0f);
             f32 hr = world.hitmarker_immune ? 0.62f : (world.hitmarker_crit ? 1.00f : 1.00f);
             f32 hg = world.hitmarker_immune ? 0.72f : (world.hitmarker_crit ? 0.86f : 1.00f);
             f32 hb = world.hitmarker_immune ? 0.88f : (world.hitmarker_crit ? 0.20f : 1.00f);
-            f32 sp = world.hitmarker_crit ? 0.020f : 0.014f;
+            f32 sp = world.hitmarker_crit ? 0.028f : 0.020f;
             f32 asp = max_val(aspect, 0.5f);
             for (int seg = 0; seg < 4; ++seg) {
                 f32 sx = (seg & 1) ? 1.0f : -1.0f;
                 f32 sy = (seg & 2) ? 1.0f : -1.0f;
-                for (int k = 1; k <= 3; ++k) {
-                    f32 d = sp * (0.45f + static_cast<f32>(k) * 0.25f);
-                    ui.quad(0.50f + sx * (d / asp) - 0.0018f, 0.50f + sy * d - 0.0018f, 0.0036f, 0.0036f, hr, hg, hb, ha);
+                for (int k = 1; k <= 4; ++k) {
+                    f32 d = sp * (0.48f + static_cast<f32>(k) * 0.24f);
+                    f32 px = 0.50f + sx * (d / asp);
+                    f32 py = 0.50f + sy * d;
+                    ui.quad(px - 0.0038f / asp, py - 0.0038f, 0.0076f / asp, 0.0076f, 0.02f, 0.02f, 0.04f, ha * 0.88f);
+                    ui.quad(px - 0.0024f / asp, py - 0.0024f, 0.0048f / asp, 0.0048f, hr, hg, hb, ha);
                 }
             }
         }
