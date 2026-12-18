@@ -257,6 +257,10 @@ void apply_kv(const char* key, const char* val, Config& c) {
         else if (eq(val, "full_psychedelic")) c.demoscene_fx = DemosceneFxLevel::FullPsychedelic;
     } else if (eq(key, "active_level")) {
         c.active_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
+    } else if (eq(key, "max_unlocked_level")) {
+        c.max_unlocked_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
+    } else if (eq(key, "campaign_completed")) {
+        c.campaign_completed = parse_bool(val, c.campaign_completed);
     } else if (eq(key, "high_score")) {
         c.high_score = static_cast<u32>(std::strtoul(val, nullptr, 10));
     } else if (eq(key, "pm_arena_level")) {
@@ -333,6 +337,10 @@ void apply_kv(const char* key, const char* val, Config& c) {
         c.net_max_kbps = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 5u, 256u);
     } else if (eq(key, "udp_port")) {
         c.udp_port = static_cast<u16>(clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1024u, 65535u));
+    } else if (eq(key, "pm_bot_count")) {
+        c.pm_bot_count = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 0u, 15u);
+    } else if (eq(key, "pm_join_addr")) {
+        std::snprintf(c.pm_join_addr, sizeof(c.pm_join_addr), "%.47s", val);
     }
 }
 
@@ -533,6 +541,10 @@ bool save_config(const char* path, const Config& c) {
         "net_profile = %s\n"
         "net_max_kbps = %u\n"
         "udp_port = %u\n"
+        "pm_bot_count = %u\n"
+        "pm_join_addr = %s\n"
+        "max_unlocked_level = %u\n"
+        "campaign_completed = %s\n"
         "high_score = %u\n",
         diff_str(c.difficulty),
         c.active_level,
@@ -588,6 +600,10 @@ bool save_config(const char* path, const Config& c) {
         net_profile_str(c.net_profile),
         c.net_max_kbps,
         static_cast<unsigned>(c.udp_port),
+        c.pm_bot_count,
+        c.pm_join_addr,
+        c.max_unlocked_level,
+        c.campaign_completed ? "on" : "off",
         c.high_score);
     std::fclose(f);
     return true;

@@ -126,10 +126,13 @@ struct KeyBindings {
 };
 
 struct Config {
-    // 1. Difficulty Level, Active Campaign Level (1..10) & Camera View (1st/3rd Person!)
-    DifficultyLevel difficulty   = DifficultyLevel::FestiveBaker;
-    u32             active_level = 1;      // 1..10 (strictly separated On-Foot FPS & Pure 6DoF!)
-    bool            third_person = false;  // 'V' key toggles 1st-Person <-> 3rd-Person in BOTH FPS & 6DoF!
+    // 1. Difficulty Level, Active Campaign Level (1..10), Progression Lock & Dev Mode Gate!
+    DifficultyLevel difficulty         = DifficultyLevel::FestiveBaker;
+    u32             active_level       = 1;      // 1..10 (strictly separated On-Foot FPS & Pure 6DoF!)
+    u32             max_unlocked_level = 1;      // Campaign progression lock (1..10); beat a level to unlock the next!
+    bool            campaign_completed = false;  // Set true after befriending Santa Claus on L10!
+    bool            dev_mode_unlocked  = false;  // Session Dev Mode gate (password: feb0375j$) -> unlocks all levels & dev keys!
+    bool            third_person       = false;  // 'V' key toggles 1st-Person <-> 3rd-Person in BOTH FPS & 6DoF!
 
     // PartyMatch (Multiplayer — formerly Deathmatch!)
     DeathmatchMode dm_mode           = DeathmatchMode::TimedJoyTag;
@@ -177,10 +180,12 @@ struct Config {
     u32              fps_cap           = 0;  // 0 = uncapped
 
     // Slow-Network UDP & Arcade High Score
-    NetProfile net_profile  = NetProfile::Auto;
-    u32        net_max_kbps = 20;
-    u16        udp_port     = 27125;  // Dec 25!
-    u32        high_score   = 0;
+    NetProfile net_profile     = NetProfile::Auto;
+    u32        net_max_kbps    = 20;
+    u16        udp_port        = 27125;  // Dec 25!
+    u32        pm_bot_count    = 7;      // 0..15 smart AI Gingerbread Bots for instant 16P PartyMatch!
+    char       pm_join_addr[48]= "127.0.0.1:27125";
+    u32        high_score      = 0;
 };
 
 f32         treat_jar_invincibility_sec(DifficultyLevel d);

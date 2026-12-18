@@ -11,15 +11,33 @@
 #include "core/rng.h"
 #include "game/world.h"
 #include "gfx/renderer_vk.h"
+#include "net/dedicated_server.h"
 #include "platform/platform.h"
 #include "ui/hud_menu.h"
 
-int main() {
+int main(int argc, char** argv) {
     using namespace cd;
 
     Config cfg{};
     if (!load_config("config.ini", cfg)) {
         save_config("config.ini", cfg);
+    }
+    if (!cfg.dev_mode_unlocked && cfg.active_level > cfg.max_unlocked_level) {
+        cfg.active_level = clamp_val(cfg.max_unlocked_level, 1u, 10u);
+    }
+    if (!cfg.dev_mode_unlocked && cfg.pm_arena_level > cfg.max_unlocked_level) {
+        cfg.pm_arena_level = clamp_val(cfg.max_unlocked_level, 1u, 10u);
+    }
+
+    // Built-in Headless Dedicated Server mode (`ChristmasDreams.exe --dedicated --level 1 --port 27125 --bots 7`)!
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--dedicated") == 0 || std::strcmp(argv[i], "-dedicated") == 0) {
+            if (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole()) {
+                std::freopen("CONOUT$", "w", stdout);
+            }
+            maybe_run_dedicated_server(argc, argv, cfg, &platform_time_sec, [](u32 ms) { Sleep(ms); });
+            return 0;
+        }
     }
 
     PlatformWindow win{};
@@ -49,9 +67,10 @@ int main() {
     audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
     audio.start(active_audio_mode);
 
-    f32 victory_timer    = 0.0f;
-    bool victory_shown   = false;
-    bool hi_score_dirty  = false;
+    f32 victory_timer      = 0.0f;
+    f32 level_clear_timer  = 0.0f;
+    bool victory_shown     = false;
+    bool hi_score_dirty    = false;
     bool intro_briefing_pending = true;
 
     GameWorld world{};
@@ -60,8 +79,9 @@ int main() {
         cfg.active_level = clamp_val(lvl_idx, 1u, 10u);
         world.load_level_index(cfg.active_level, current_seed, cfg.pm_pickup_rules);
         renderer.upload_static_level(world.level.vertices, world.level.indices);
-        victory_timer    = 0.0f;
-        victory_shown    = false;
+        victory_timer     = 0.0f;
+        level_clear_timer = 0.0f;
+        victory_shown     = false;
         if (show_briefing) {
             ui_state.start_level_briefing(cfg.active_level);
             platform_set_mouse_lock(win, pin, false);
@@ -158,10 +178,40 @@ int main() {
                 ui_state.start_cartoon_ending();
                 platform_set_mouse_lock(win, pin, false);
                 accum = 0.0;
+            } else if (mact.enter_partymatch_page || mact.refresh_partymatch) {
+                if (mact.join_lan_server_now && !world.party.lan_servers.empty()) {
+                    char lan_ip[48];
+                    format_net_addr(world.party.lan_servers[0].addr, lan_ip, sizeof(lan_ip));
+                    std::snprintf(cfg.pm_join_addr, sizeof(cfg.pm_join_addr), "%s", lan_ip);
+                    world.join_partymatch_client(cfg.pm_join_addr, cfg);
+                    ui_state.menu_open = false;
+                    platform_set_mouse_lock(win, pin, true);
+                    accum = 0.0;
+                } else {
+                    world.party.start_lobby_probe(cfg.udp_port);
+                }
+            } else if (mact.host_partymatch_now) {
+                if (world.start_partymatch_host(cfg, current_seed, false)) {
+                    renderer.upload_static_level(world.level.vertices, world.level.indices);
+                    world.party_level_dirty = false;
+                }
+                platform_set_mouse_lock(win, pin, true);
+                accum = 0.0;
+            } else if (mact.join_partymatch_now) {
+                world.join_partymatch_client(cfg.pm_join_addr, cfg);
+                platform_set_mouse_lock(win, pin, true);
+                accum = 0.0;
+            } else if (mact.leave_partymatch_now) {
+                world.leave_partymatch();
+                load_current_level(cfg.active_level, false);
+                platform_set_mouse_lock(win, pin, true);
+                accum = 0.0;
             } else if (mact.load_level_now) {
+                world.leave_partymatch();
                 load_current_level(mact.target_level, true);
                 accum = 0.0;
             } else if (mact.toggle_mode) {
+                world.leave_partymatch();
                 u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
                 load_current_level(next_lv, true);
                 accum = 0.0;
@@ -176,10 +226,17 @@ int main() {
             }
 
             if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None) {
-                if (pin.req_ending_video) {
-                    ui_state.start_cartoon_ending();
-                    platform_set_mouse_lock(win, pin, false);
-                    accum = 0.0;
+                const bool in_pm = (world.party.role != PartyRole::Off);
+                world.scoreboard_open = in_pm && pin.is_bound_down(KeyCode::Tab);
+                if (pin.req_ending_video && !in_pm) {
+                    if (cfg.dev_mode_unlocked || cfg.campaign_completed) {
+                        ui_state.start_cartoon_ending();
+                        platform_set_mouse_lock(win, pin, false);
+                        accum = 0.0;
+                    } else {
+                        std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "BEAT LEVEL 10 SANTA (OR UNLOCK DEV MODE)!");
+                        world.pickup_banner_timer = 2.4f;
+                    }
                 }
                 if (pin.req_toggle_map) {
                     world.automap_open = !world.automap_open;
@@ -190,26 +247,36 @@ int main() {
                     save_config("config.ini", cfg);
                 }
                 if (pin.req_fx_toggle != 0u) {
-                    world.toggle_special_fx(pin.req_fx_toggle);
+                    if (cfg.dev_mode_unlocked) {
+                        world.toggle_special_fx(pin.req_fx_toggle);
+                    } else {
+                        std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "FIND FX PROPS IN-WORLD (DEV KEYS LOCKED)!");
+                        world.pickup_banner_timer = 2.2f;
+                    }
                 }
-                if (pin.req_level_step != 0) {
-                    int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
-                    load_current_level(static_cast<u32>(lv), true);
-                    accum = 0.0;
-                } else if (pin.req_toggle_mode) {
-                    u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
-                    load_current_level(next_lv, true);
-                    accum = 0.0;
-                } else if (pin.req_mode_fps) {
-                    load_current_level(1u, true);
-                    accum = 0.0;
-                } else if (pin.req_mode_6dof) {
-                    load_current_level(3u, true);
-                    accum = 0.0;
-                } else if (pin.req_new_seed) {
-                    current_seed = seed_rng.next_u64();
-                    load_current_level(cfg.active_level, false);
-                    accum = 0.0;
+                if (!in_pm && (pin.req_level_step != 0 || pin.req_toggle_mode || pin.req_mode_fps || pin.req_mode_6dof || pin.req_new_seed)) {
+                    if (!cfg.dev_mode_unlocked) {
+                        std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "LEVEL SKIP LOCKED! BEAT LEVEL OR UNLOCK DEV MODE!");
+                        world.pickup_banner_timer = 2.4f;
+                    } else if (pin.req_level_step != 0) {
+                        int lv = (static_cast<int>(cfg.active_level) - 1 + pin.req_level_step + 10) % 10 + 1;
+                        load_current_level(static_cast<u32>(lv), true);
+                        accum = 0.0;
+                    } else if (pin.req_toggle_mode) {
+                        u32 next_lv = (world.level.mode == LevelMode::OnFootFPS) ? 3u : 1u;
+                        load_current_level(next_lv, true);
+                        accum = 0.0;
+                    } else if (pin.req_mode_fps) {
+                        load_current_level(1u, true);
+                        accum = 0.0;
+                    } else if (pin.req_mode_6dof) {
+                        load_current_level(3u, true);
+                        accum = 0.0;
+                    } else if (pin.req_new_seed) {
+                        current_seed = seed_rng.next_u64();
+                        load_current_level(cfg.active_level, false);
+                        accum = 0.0;
+                    }
                 }
 
                 if (ui_state.cutscene == CutsceneMode::None) {
@@ -252,6 +319,7 @@ int main() {
                             step_in.respawn_press = false;
                         }
                         world.step(step_in, cfg);
+                        world.step_partymatch_net(now, step_in, cfg);
                         applied_mouse = true;
                         accum -= static_cast<f64>(kSimDt);
                     }
@@ -296,17 +364,47 @@ int main() {
                         accum = 0.0;
                     }
 
-                    // Auto-launch the 5-Scene Old-School Cartoon Ending 2.2s after befriending Santa Claus in L10!
+                    // Campaign Progression Auto-Advance: clearing Exit Gate (FPS) or Map Piece (6DoF) unlocks next level & saves!
+                    if (world.party.role == PartyRole::Off && !world.level.is_pacman_secret &&
+                        (world.exit_gate_reached || world.map_piece_collected) && cfg.active_level < 10u) {
+                        level_clear_timer += static_cast<f32>(dt);
+                        if (level_clear_timer >= 2.2f) {
+                            u32 next_lv = clamp_val(cfg.active_level + 1u, 1u, 10u);
+                            if (next_lv > cfg.max_unlocked_level) cfg.max_unlocked_level = next_lv;
+                            save_config("config.ini", cfg);
+                            u32 keep_score = world.score;
+                            i32 keep_lives = world.lives;
+                            load_current_level(next_lv, true);
+                            world.score = keep_score;
+                            world.lives = keep_lives;
+                            accum = 0.0;
+                        }
+                    }
+
+                    // Auto-launch the 6-Scene Old-School Cartoon Ending 2.2s after befriending Santa Claus in L10!
                     if (world.campaign_victory && !victory_shown) {
                         victory_timer += static_cast<f32>(dt);
                         if (victory_timer >= 2.2f) {
-                            victory_shown = true;
+                            victory_shown          = true;
+                            cfg.campaign_completed = true;
+                            cfg.max_unlocked_level = 10u;
+                            save_config("config.ini", cfg);
                             ui_state.start_cartoon_ending();
                             platform_set_mouse_lock(win, pin, false);
                         }
                     }
                 }
             }
+        }
+
+        // Keep PartyMatch UDP / LAN Browser / STUN alive even while Esc menu is open, and upload newly synced Client arenas!
+        if (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) {
+            UnifiedInput idle_in{};
+            world.step_partymatch_net(now, idle_in, cfg);
+        }
+        if (world.party_level_dirty) {
+            renderer.upload_static_level(world.level.vertices, world.level.indices);
+            world.party_level_dirty = false;
         }
 
         // Live M3 48 kHz 32-bit Float Spherical Audio (Dolby Atmos 7.1.4+Objects / WASAPI 7.1 / Open-HRTF!)
@@ -386,6 +484,7 @@ int main() {
     }
 
     if (hi_score_dirty) save_config("config.ini", cfg);
+    world.leave_partymatch();
     audio.stop();
     renderer.shutdown();
     platform_destroy_window(win);

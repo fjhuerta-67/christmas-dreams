@@ -395,6 +395,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SYSCHAR:
             if (wp == VK_RETURN && ((lp & (1 << 29)) != 0)) return 0;  // Silence Windows Alt+Enter beep
             return DefWindowProcA(hwnd, msg, wp, lp);
+        case WM_CHAR:
+            if (g_w32.input) {
+                char c = static_cast<char>(wp);
+                if (c >= 0x21 && c <= 0x7E) {
+                    g_w32.input->menu_ev.typed_net_char = c;
+                }
+            }
+            return 0;
         case WM_KEYDOWN:
             if (g_w32.input && ((lp & (1 << 30)) == 0)) {
                 KeyCode kc = win_vk_to_keycode(wp);
@@ -676,6 +684,10 @@ void platform_set_title(PlatformWindow& win, const char* title) {
 }
 
 f64 platform_time_sec() {
+    if (g_w32.qpc_freq.QuadPart == 0) {
+        QueryPerformanceFrequency(&g_w32.qpc_freq);
+        QueryPerformanceCounter(&g_w32.qpc_start);
+    }
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
     return static_cast<f64>(now.QuadPart - g_w32.qpc_start.QuadPart) /

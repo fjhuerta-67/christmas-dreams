@@ -914,14 +914,51 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // Detect reaching Exit Candy Gate in FPS mega-maps!
-    if (level.has_exit && !exit_gate_reached && length(player_pos - level.exit_pos) <= 4.5f) {
-        exit_gate_reached   = true;
-        face_happy_timer    = 2.5f;
-        pickup_banner_timer = 3.5f;
-        award_level_clear_bonus();
-        emit_sfx(SfxKind::KeyFanfare, level.exit_pos, {}, 1.15f, 1.1f, true);
-        std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
+    // Detect reaching Exit Candy Gate in FPS mega-maps (REQUIRES all level keys + Boss + Exit Sanctum Guardians befriended!)
+    if (level.has_exit && !exit_gate_reached && party.role == PartyRole::Off && length(player_pos - level.exit_pos) <= 4.5f) {
+        u8 req_keys = 0u;
+        for (const auto& ks : level.keys) req_keys |= static_cast<u8>(1u << static_cast<u8>(ks.color));
+        bool missing_keys = ((keys_owned_mask & req_keys) != req_keys);
+        bool boss_active  = (active_boss() != nullptr);
+        u32  guards_left  = 0u;
+        for (auto& g : targets) {
+            if (g.is_ally) continue;
+            if (length(g.pos - level.exit_pos) <= 12.0f) {
+                ++guards_left;
+                g.alerted  = true;
+                g.ai_state = EnemyAiState::Chase;
+            }
+        }
+        if (missing_keys) {
+            if (locked_hint_cooldown <= 0.0f) {
+                locked_hint_cooldown = 1.6f;
+                pickup_banner_timer  = 2.6f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT SEALED! COLLECT ALL HOLIDAY KEYS FIRST!");
+                emit_sfx(SfxKind::ArmorRicochet, level.exit_pos, {}, 0.9f, 0.85f, true);
+            }
+        } else if (boss_active) {
+            if (locked_hint_cooldown <= 0.0f) {
+                locked_hint_cooldown = 1.6f;
+                pickup_banner_timer  = 2.6f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT SEALED! BEFRIEND THE LEVEL BOSS FIRST!");
+                emit_sfx(SfxKind::ArmorRicochet, level.exit_pos, {}, 0.9f, 0.85f, true);
+            }
+        } else if (guards_left > 0u) {
+            if (locked_hint_cooldown <= 0.0f) {
+                locked_hint_cooldown = 1.6f;
+                pickup_banner_timer  = 2.6f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "BEFRIEND %u EXIT SANCTUM GUARDIAN%s FIRST!",
+                              guards_left, guards_left > 1u ? "S" : "");
+                emit_sfx(SfxKind::ArmorRicochet, level.exit_pos, {}, 0.9f, 0.85f, true);
+            }
+        } else {
+            exit_gate_reached   = true;
+            face_happy_timer    = 2.5f;
+            pickup_banner_timer = 3.5f;
+            award_level_clear_bonus();
+            emit_sfx(SfxKind::KeyFanfare, level.exit_pos, {}, 1.15f, 1.1f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "LEVEL CLEARED! ADVANCING TO NEXT LEVEL...");
+        }
     }
 
     // Classic Doom Holiday Key Collection + Doom Key-Pickup Ambush Closet Wake-Up!
@@ -1334,18 +1371,20 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     f32 squad_d[6] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
     i32 squad_i[6] = {-1, -1, -1, -1, -1, -1};
     if (sim_time > 0.55f) {
+        const bool player_sprinting = !is_6dof_lvl && (length(Vec3{fps.vel.x, 0.0f, fps.vel.z}) > 8.5f);
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
             auto& cand = targets[idx];
             if (cand.is_ally || cand.patrol_amp <= 0.01f ||
                 cand.kind == CastKind::Pterodactyl || cand.kind == CastKind::SantaBoss) continue;
             Vec3 dp = player_pos - cand.pos;
             f32 dist_c = length(dp);
-            f32 sight_r = is_6dof_lvl ? 28.0f : (cand.alerted ? 24.0f : 18.5f);
-            f32 dy_lim  = is_6dof_lvl ? 24.0f : 4.2f;
+            f32 sight_r = is_6dof_lvl ? 28.0f : (cand.alerted ? 28.0f : 22.0f);
+            f32 dy_lim  = is_6dof_lvl ? 24.0f : 9.0f;  // Lets 2nd-story & rooftop snipers spot street sprinters!
             bool has_los = (dist_c < sight_r) && (std::fabs(dp.y) < dy_lim) &&
                            enemy_has_los(cand.pos + Vec3{0, 0.75f, 0}, player_aim_pos, active_colliders);
+            bool heard_sprint = player_sprinting && (dist_c < 12.5f) && (std::fabs(dp.y) < 5.5f);
             if (!cand.alerted) {
-                if (has_los) {
+                if (has_los || heard_sprint) {
                     cand.alerted        = true;
                     cand.ai_state       = EnemyAiState::Chase;
                     cand.los_lost_timer = 0.0f;
@@ -1359,10 +1398,15 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 if (cand.los_lost_timer > 8.5f && dist_c > 24.0f) {
                     cand.alerted  = false;
                     cand.ai_state = EnemyAiState::RoomGuard;
+                    continue;
                 }
-                continue;
+                if (cand.los_lost_timer > 4.5f || dist_c > 26.0f) {
+                    continue;
+                }
+                // Alerted guard actively pursues around blind bends for 4.5s so sprinting gets chased!
+            } else {
+                cand.los_lost_timer = 0.0f;
             }
-            cand.los_lost_timer = 0.0f;
             u32 worst = 0;
             for (u32 s = 1; s < max_squad_attackers; ++s) if (squad_d[s] > squad_d[worst]) worst = s;
             if (dist_c < squad_d[worst]) {
@@ -1684,6 +1728,16 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 apply_weapon_joy(targets[ti], WeaponSlot::ConfettiGrenadeLauncher, (power * 0.78f) * fall, pos, dist);
             }
         }
+        if (party.role == PartyRole::Host) {
+            for (u8 pi = 0; pi < kMaxPartyPlayers; ++pi) {
+                if (pi == party.local_id || !party.players[pi].active || party.players[pi].state != PartyPlayerState::Competing) continue;
+                f32 dist = length(party.players[pi].pos - pos);
+                if (dist <= kBlastR) {
+                    f32 fall = 1.0f - (dist / (kBlastR * 1.25f));
+                    party.register_hit_on_player(party.local_id, pi, 85.0f * fall, pos);
+                }
+            }
+        }
         if (confetti_bursts.size() < 10u) {
             confetti_bursts.push_back({pos, 0.0f, 0.72f, static_cast<u32>(tick_count * 73u + 17u)});
         }
@@ -1843,6 +1897,34 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                             any_hit = true;
                         }
                     }
+                }
+            }
+
+            // M2 Live 16-Player PartyMatch Rival Hit Detection (Host-Authoritative Joy-Tag / Last Serious Cookie!)
+            if (party.role != PartyRole::Off) {
+                i32 hit_p = -1;
+                f32 pt    = best_t;
+                for (u8 pi = 0; pi < kMaxPartyPlayers; ++pi) {
+                    if (pi == party.local_id || !party.players[pi].active) continue;
+                    if (party.players[pi].state != PartyPlayerState::Competing) continue;
+                    f32 t = 0.0f;
+                    Vec3 p_ctr = party.players[pi].pos + Vec3{0.0f, 0.72f, 0.0f};
+                    if (ray_vs_sphere(origin, dir, pt, p_ctr, 1.15f, t)) {
+                        pt    = t;
+                        hit_p = static_cast<i32>(pi);
+                    }
+                }
+                if (hit_p >= 0) {
+                    best_t  = pt;
+                    impact  = origin + dir * best_t;
+                    any_hit = true;
+                    f32 pjoy = (active_weapon == WeaponSlot::ChristmasFlute) ? 24.0f
+                             : (active_weapon == WeaponSlot::CandyThrower)   ? 34.0f
+                             : (active_weapon == WeaponSlot::PartyPopper)    ? 54.0f : 95.0f;
+                    if (party.role == PartyRole::Host) {
+                        party.register_hit_on_player(party.local_id, static_cast<u8>(hit_p), pjoy, impact);
+                    }
+                    emit_sfx(SfxKind::VoiceElfGiggle, impact, {}, 0.92f, 1.05f);
                 }
             }
 
@@ -2440,6 +2522,51 @@ void GameWorld::build_dynamic_mesh(
         mesh_add_sphere(verts, indices, cp.pos, {r, r * 0.85f, r}, 6, 4, col, MAT_GINGERBREAD, 0.35f * fade, -1.0f);
     }
 
+    // 2D. Live M2 16-Player PartyMatch Remote Gingerbreads & 6DoF Pterodactyl Riders!
+    if (party.role != PartyRole::Off) {
+        static constexpr u32 kSlotRgb[8] = {
+            0xFFD433u, 0x2CEEFFu, 0xFF3478u, 0x30FF78u,
+            0xB84CFFu, 0xFF8C24u, 0x4C9BFFu, 0xFF4CE8u
+        };
+        for (u8 i = 0; i < kMaxPartyPlayers; ++i) {
+            const auto& pp = party.players[i];
+            if (!pp.active || (!party.dedicated_srv && i == party.local_id)) continue;
+            Vec3 rpos = lerp(pp.prev_pos, pp.pos, interp_alpha);
+            bool inv_glow = (pp.state != PartyPlayerState::Competing) || (pp.invinc_timer > 0.0f);
+            WeaponSlot ws = static_cast<WeaponSlot>(min_val(static_cast<u32>(pp.weapon_slot), 4u));
+            f32 spd = length(pp.vel);
+            if (party.arena_mode == LevelMode::Flight6DoF) {
+                sculpt_pterodactyl_rider(verts, indices, rpos, pp.rot, sim_time + static_cast<f32>(i) * 0.4f, spd, ws, 0.0f, inv_glow);
+            } else {
+                f32 dance_y = (pp.state == PartyPlayerState::LaughingTag) ? std::fabs(std::sin(sim_time * 12.0f + i)) * 0.45f : 0.0f;
+                f32 dance_yaw = (pp.state == PartyPlayerState::LaughingTag) ? (pp.yaw + sim_time * 8.0f) : pp.yaw;
+                sculpt_gingerbread_hero(verts, indices, rpos - Vec3{0.0f, 0.55f - dance_y, 0.0f},
+                                        dance_yaw, pp.pitch, pp.anim_phase, spd, 0.0f, ws, 0.0f,
+                                        sim_time + static_cast<f32>(i), inv_glow, false, false);
+            }
+            // Bright color-coded player slot ring + overhead Joy-Tag meter!
+            u32 rgb = kSlotRgb[i & 7u];
+            Vec3 sc{static_cast<f32>((rgb >> 16) & 0xFFu) / 255.0f, static_cast<f32>((rgb >> 8) & 0xFFu) / 255.0f, static_cast<f32>(rgb & 0xFFu) / 255.0f};
+            f32 halo_y = (party.arena_mode == LevelMode::Flight6DoF) ? 1.55f : 1.75f;
+            mesh_add_torus_ring(verts, indices, rpos + Vec3{0.0f, halo_y, 0.0f}, {1, 0, 0}, {0, 0, 1},
+                                pp.state == PartyPlayerState::Competing ? 0.42f : 0.65f, 0.06f, 10, 4,
+                                sc, MAT_ORNAMENT_BRASS, pp.state == PartyPlayerState::Competing ? 3.2f : 6.0f);
+            // Overhead remaining seriousness bar (shrinks as you fill their Joy Meter!)
+            f32 rem = clamp_val(1.0f - (pp.joy_meter / 100.0f), 0.0f, 1.0f);
+            f32 bw  = 0.72f;
+            Vec3 mr = cam_rot.right();
+            Vec3 mu = cam_rot.up();
+            Vec3 mf = -cam_rot.forward();
+            Vec3 bar_p = rpos + Vec3{0.0f, halo_y + 0.35f, 0.0f};
+            mesh_add_oriented_box(verts, indices, bar_p, mr, mu, mf, {bw * 0.52f, 0.09f, 0.03f}, {0.06f, 0.06f, 0.10f}, MAT_TOY_ENAMEL, 0.2f);
+            if (rem > 0.02f) {
+                f32 fw = bw * rem;
+                mesh_add_oriented_box(verts, indices, bar_p - mr * ((bw - fw) * 0.5f) + mf * 0.02f, mr, mu, mf,
+                                      {fw * 0.5f, 0.065f, 0.03f}, sc, MAT_ORNAMENT_BRASS, 3.8f);
+            }
+        }
+    }
+
     // 3. 1st-Person Weapon/Cockpit OR 3rd-Person Playable Gingerbread Man / Full Pterodactyl Rider!
     if (eaten_phase != EatenPhase::Alive) {
         // Show Gingerbread Man shrinking into crumbs during first 0.55s of 3D Chomp-Cam!
@@ -2695,6 +2822,119 @@ AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay) const 
     out.fx_snow    = (fx_snow_timer   > 0.0f) ? clamp_val(fx_snow_timer   * 0.55f, 0.0f, 1.0f) : 0.0f;
     out.fx_2d      = (fx_2d_timer     > 0.0f) ? clamp_val(fx_2d_timer     * 0.55f, 0.0f, 1.0f) : 0.0f;
     return out;
+}
+
+bool GameWorld::start_partymatch_host(const Config& cfg, u64 seed, bool dedicated) {
+    u32 lvl_idx = clamp_val(cfg.pm_arena_level, 1u, 10u);
+    load_level_index(lvl_idx, seed ? seed : 20261225ULL, cfg.pm_pickup_rules);
+    targets.clear();  // Pure 16-Player Gingerbread PartyMatch arena!
+    weapons_owned_mask = 0x1Fu;
+    active_weapon      = WeaponSlot::CandyThrower;
+    ammo_candy         = 160;
+    ammo_confetti      = 60;
+    ammo_grenade       = 30;
+    ammo_cream         = 20;
+    party_level_dirty  = true;
+    return party.start_host(cfg, seed ? seed : 20261225ULL, level, dedicated, cfg.pm_bot_count);
+}
+
+bool GameWorld::join_partymatch_client(const char* ip_port, const Config& cfg) {
+    return party.start_client(ip_port, cfg.udp_port, cfg);
+}
+
+void GameWorld::leave_partymatch() {
+    party.stop();
+    scoreboard_open = false;
+}
+
+void GameWorld::step_partymatch_net(f64 now_sec, const UnifiedInput& in, const Config& cfg) {
+    if (party.role == PartyRole::Off) {
+        // Pump LAN server auto-discovery & STUN public Internet IP probe while in PartyMatch lobby!
+        if (party.sock.is_open()) {
+            Vec3 dp{}, dv{};
+            NetInputCmd empty{};
+            party.step(now_sec, kSimDt, empty, level, cfg, dp, dv, 0.0f, 0.0f, Quat::identity());
+        }
+        return;
+    }
+
+    NetInputCmd cmd{};
+    cmd.move_x = static_cast<i8>(in.move_right > 0.25f ? 1 : (in.move_right < -0.25f ? -1 : 0));
+    cmd.move_y = static_cast<i8>((in.jump || in.move_up > 0.25f) ? 1 : ((in.crouch || in.move_up < -0.25f) ? -1 : 0));
+    cmd.move_z = static_cast<i8>(in.move_fwd > 0.25f ? 1 : (in.move_fwd < -0.25f ? -1 : 0));
+    cmd.roll   = static_cast<i8>(in.roll_input > 0.25f ? 1 : (in.roll_input < -0.25f ? -1 : 0));
+    cmd.fire   = in.fire_pulse;
+    cmd.sprint = in.sprint_boost;
+    cmd.jump   = in.jump;
+    cmd.weapon = static_cast<u8>(active_weapon);
+
+    Vec3 p_pos = (level.mode == LevelMode::Flight6DoF) ? dof6.pos : fps.pos;
+    Vec3 p_vel = (level.mode == LevelMode::Flight6DoF) ? dof6.vel : fps.vel;
+    f32  p_yaw = (level.mode == LevelMode::Flight6DoF) ? 0.0f     : fps.yaw;
+    f32  p_pit = (level.mode == LevelMode::Flight6DoF) ? 0.0f     : fps.pitch;
+    Quat p_rot = (level.mode == LevelMode::Flight6DoF) ? dof6.rot : Quat::from_yaw_pitch(fps.yaw, fps.pitch);
+
+    party.step(now_sec, kSimDt, cmd, level, cfg, p_pos, p_vel, p_yaw, p_pit, p_rot);
+
+    // Client received WELCOME with authoritative 8-byte level_seed + arena_level -> synthesize exact identical map!
+    if (party.welcome_ready) {
+        party.welcome_ready = false;
+        load_level_index(party.arena_level, party.level_seed, cfg.pm_pickup_rules);
+        targets.clear();
+        weapons_owned_mask = 0x1Fu;
+        active_weapon      = WeaponSlot::CandyThrower;
+        ammo_candy         = 160;
+        ammo_confetti      = 60;
+        ammo_grenade       = 30;
+        ammo_cream         = 20;
+        party_level_dirty  = true;
+    }
+
+    // Apply smooth server reconciliation back to local controller on Client!
+    if (party.role == PartyRole::Client && party.connected) {
+        if (level.mode == LevelMode::Flight6DoF) dof6.pos = p_pos;
+        else                                     fps.pos  = p_pos;
+    }
+
+    // Drain remote & bot weapon shots into live 3D visual projectiles + Dolby Atmos SFX!
+    for (const auto& se : party.pending_shots) {
+        ProjectileKind pk = (se.weapon == 0u) ? ProjectileKind::AllySparkle
+                          : (se.weapon == 1u) ? ProjectileKind::PeppermintWave
+                          : (se.weapon == 2u) ? ProjectileKind::GiftBomb
+                          : (se.weapon == 3u) ? ProjectileKind::ConfettiGrenade
+                                              : ProjectileKind::Snowball;
+        ProjectileEntity pr{};
+        pr.kind       = pk;
+        pr.pos        = se.origin + se.dir * 0.9f;
+        pr.vel        = se.dir * 38.0f;
+        pr.radius     = 0.28f;
+        pr.power      = 0.0f;  // Visual + audio proxy (Host handles PartyMatch tagging!)
+        pr.ttl        = 1.15f;
+        pr.from_ally  = true;
+        if (projectiles.size() < 96u) projectiles.push_back(pr);
+        SfxKind sk = (se.weapon == 0u) ? SfxKind::WeaponFlute
+                   : (se.weapon == 1u) ? SfxKind::WeaponCandy
+                   : (se.weapon == 2u) ? SfxKind::WeaponPartyPopper
+                   : (se.weapon == 3u) ? SfxKind::WeaponConfettiGrenadeLaunch
+                                       : SfxKind::WeaponWhippedCreamBfg;
+        emit_sfx(sk, se.origin, {}, 0.65f, 1.0f);
+    }
+    party.pending_shots.clear();
+
+    // Drain joyful PartyMatch tags into festive rainbow confetti bursts + 3D laugh SFX!
+    for (const auto& te : party.pending_tags) {
+        if (confetti_bursts.size() < 16u) {
+            confetti_bursts.push_back({te.pos + Vec3{0.0f, 1.0f, 0.0f}, 0.0f, 1.0f, static_cast<u32>(tick_count + te.tagged_id)});
+        }
+        emit_sfx(SfxKind::VoiceAllyCheer, te.pos, {}, 1.05f, 1.05f);
+        if (te.tagger_id == party.local_id) add_score(250u, "PARTYMATCH JOY-TAG!");
+    }
+    party.pending_tags.clear();
+
+    if (party.banner_timer > 0.0f && party.status_banner[0]) {
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "%.71s", party.status_banner);
+        pickup_banner_timer = max_val(pickup_banner_timer, 0.25f);
+    }
 }
 
 }  // namespace cd

@@ -682,6 +682,35 @@ void add_exit_candy_gate(LevelData& out, const Vec3& base, const Vec3& glow_col)
     add_light(out, base + Vec3{0.0f, 4.5f, 0.0f}, 36.0f, glow_col, 34.0f);
 }
 
+// Sealed Roofed Exit Sanctum Chamber: NO exit gate ever sits in the open!
+// Solid walls on all 4 sides + solid ceiling (prevents jetpack cheese!) + front doorway locked by key_color!
+void add_sealed_exit_sanctum(
+    LevelData& out,
+    const Vec3& base,
+    const Vec3& glow_col,
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m,
+    KeyColor lock_color) {
+    add_exit_candy_gate(out, base, glow_col);
+    const f32 y0 = base.y;
+    const f32 y1 = base.y + 8.8f;
+    const f32 hw = 9.5f;
+    const f32 z_back  = base.z - 5.2f;
+    const f32 z_front = base.z + 8.2f;
+    // West, East & Back solid fortress walls + Front wall with centered 6.4m doorway!
+    add_solid_box(out, {base.x - hw - 0.8f, y0, z_back},  {base.x - hw + 0.8f, y1, z_front}, wall_c, wall_m, 0.0f, true);
+    add_solid_box(out, {base.x + hw - 0.8f, y0, z_back},  {base.x + hw + 0.8f, y1, z_front}, wall_c, wall_m, 0.0f, true);
+    add_solid_box(out, {base.x - hw - 0.8f, y0, z_back - 0.8f}, {base.x + hw + 0.8f, y1, z_back + 0.8f}, wall_c, wall_m, 0.0f, true);
+    add_wall_with_door(out, base.x - hw, z_front, base.x + hw, z_front, y0, y1, 1.4f, true, true, 3.2f, 5.4f, wall_c, wall_m, trim_c, trim_m);
+    // Solid ceiling roof so Bubble-Jetpack or Spring Boots CANNOT vault into the Exit Sanctum!
+    add_solid_box(out, {base.x - hw - 1.0f, y1, z_back - 1.0f}, {base.x + hw + 1.0f, y1 + 0.8f, z_front + 1.0f}, trim_c, trim_m, 0.0f, false);
+    // Locked Sanctum Door sealing the entrance!
+    add_locked_door(out, lock_color, {base.x - 3.3f, y0, z_front - 0.6f}, {base.x + 3.3f, y0 + 5.5f, z_front + 0.6f}, 5.6f);
+    // Twin Festive Roof Lanterns flanking the Sanctum Archway!
+    mesh_add_sphere(out.vertices, out.indices, {base.x - 4.2f, y0 + 6.4f, z_front + 0.9f}, {0.42f, 0.42f, 0.42f}, 7, 5, key_color_rgb(lock_color), MAT_ORNAMENT_BRASS, 8.0f);
+    mesh_add_sphere(out.vertices, out.indices, {base.x + 4.2f, y0 + 6.4f, z_front + 0.9f}, {0.42f, 0.42f, 0.42f}, 7, 5, key_color_rgb(lock_color), MAT_ORNAMENT_BRASS, 8.0f);
+}
+
 u8 armor_tier_for_level(u32 lvl, int idx) {
     if (lvl <= 2u) return 0u;
     if (lvl <= 5u) return ((idx % 2) == 0) ? 1u : 0u;  // L3-L5: Tin/Candy Plate elites!
@@ -1134,10 +1163,26 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_gazebos_batch(out, kL1Gazebos, sizeof(kL1Gazebos) / sizeof(kL1Gazebos[0]), col_gingerbread, MAT_GINGERBREAD);
     add_courtyard_gazebo(out, -100.0f, -152.0f, 0.0f, 3.2f, col_ice, MAT_GLACIAL_ICE);
 
-    // District 2 (3x3) & District 5 (4x4 16-House!) Enterable Village House Mazes + Exit Gate + Lights!
+    // District 2 (3x3) & District 5 (4x4 16-House!) Enterable Village House Mazes + 3-Key Progression Chain + Sealed Exit Sanctum!
     add_village_house_maze(out, -31.0f, -108.0f,  31.0f,  -36.0f, 0.0f, 3, 3, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_village_house_maze(out,  50.0f, -192.0f, 150.0f, -112.0f, 0.0f, 4, 4, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
-    add_exit_candy_gate(out, {0.0f, 2.2f, -333.0f}, {0.25f, 0.96f, 1.0f});
+
+    // L1 Classic Doom 3-Key Succession Chain (NO open-air speedrun to exit!):
+    //   1) West Frozen Igloo Highlands (D4) -> RED KEY -> unlocks East Arch into 16-House Maze (D5)
+    //   2) Deep NE Maze House (D5)          -> BLUE KEY -> unlocks North Arch into North Keep (D6)
+    //   3) North Keep NE Barracks (D6)      -> GOLD KEY -> unlocks Belltower Arch (D7) & Sealed Exit Sanctum!
+    add_tease_grate_window(out,  44.0f, 0.0f, -132.0f, 5.8f, 4.2f, false, key_color_rgb(KeyColor::PeppermintRed), col_icing);
+    add_tease_grate_window(out, -20.0f, 0.0f, -192.0f, 5.8f, 4.2f, true,  key_color_rgb(KeyColor::GlacierBlue),   col_icing);
+    add_key_spawn(out, KeyColor::PeppermintRed, {-140.0f, 1.35f, -142.0f});
+    add_locked_door(out, KeyColor::PeppermintRed, {43.1f, 0.0f, -164.0f}, {44.9f, 7.8f, -140.0f}, 8.0f);
+    add_key_spawn(out, KeyColor::GlacierBlue,   { 137.5f, 1.35f, -182.0f});
+    add_locked_door(out, KeyColor::GlacierBlue,   {-12.0f, 0.0f, -192.9f}, {12.0f, 7.8f, -191.1f}, 8.0f);
+    add_key_spawn(out, KeyColor::GoldenStar,    {  34.0f, 1.35f, -246.0f});
+    add_locked_door(out, KeyColor::GoldenStar,    {-12.0f, 0.0f, -272.9f}, {12.0f, 7.8f, -271.1f}, 8.0f);
+
+    // Sealed Roofed Belltower Exit Sanctum (Gold-Locked + Guarded by Captain Elf Warden & CandyCane Escorts!)
+    add_sealed_exit_sanctum(out, {0.0f, 2.2f, -333.0f}, {0.25f, 0.96f, 1.0f},
+                            col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, KeyColor::GoldenStar);
     static constexpr f32 kL1Lights[][5] = {
         {0,11.5f,0,42,40}, {0,6.2f,16,24,24}, {0,6.5f,-32,28,28}, {0,7.5f,-54,34,28}, {0,7.5f,-92,34,28},
         {0,10.5f,-152,48,36}, {78,9,-152,48,34}, {128,9,-152,48,34}, {0,10,-232,48,34}, {0,10,-308,48,34},
@@ -1299,6 +1344,21 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         CastKind ck = (i % 2 == 0) ? CastKind::GigglyElf : CastKind::CandyCane;
         add_target(out, ck, {kL1RoofSnipers[i][0], kL1RoofSnipers[i][1], kL1RoofSnipers[i][2]}, {0, 0, 1}, 1.2f, 1.3f);
     }
+    // L1 Main-Route Corridor Patrols (prevents unobstructed speedruns down the main street!)
+    static constexpr f32 kL1Patrols[4][3] = {
+        {-6.0f, 1.05f,  -28.0f}, { 6.0f, 1.05f,  -62.0f},
+        { 0.0f, 1.05f, -118.0f}, { 0.0f, 1.05f, -284.0f},
+    };
+    for (int i = 0; i < 4; ++i) {
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf,
+                   {kL1Patrols[i][0], kL1Patrols[i][1], kL1Patrols[i][2]}, {1, 0, 0}, 3.6f, 1.45f);
+    }
+    // L1 Sealed Exit Sanctum Mini-Boss Warden + Twin CandyCane Escorts (MUST befriend to unlock Exit Gate!)
+    add_target(out, CastKind::GigglyElf, { 0.0f, 3.25f, -330.0f}, {1, 0, 0}, 2.4f, 1.55f);
+    out.targets.back().max_joy = 185.0f;  // Tough L1 Captain Elf Warden (beatable with Flute + CandyThrower!)
+    out.targets.back().radius  = 1.20f;
+    add_target(out, CastKind::CandyCane, {-4.5f, 3.25f, -328.5f}, {0, 0, 1}, 1.8f, 1.50f);
+    add_target(out, CastKind::CandyCane, { 4.5f, 3.25f, -328.5f}, {0, 0, 1}, 1.8f, 1.50f);
 
     // Strict Level-Gated L1 Pickups + Rich Upper-Level Sniper Rooftop Bonus Power-Ups!
     // ZERO weapons 3-5 spawn on L1!
@@ -1656,7 +1716,11 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_snowball_fort_solid(out.vertices, out.indices, out.colliders, { 12.0f, 0.0f, -142.0f}, 3.6f, -0.35f);
     add_sleigh_solid(out.vertices, out.indices, out.colliders,        {  0.0f, 0.0f, -170.0f}, 0.0f);
 
-    add_exit_candy_gate(out, {0.0f, 0.0f, -189.0f}, accent_c);
+    // Sealed Roofed Exit Sanctum Chamber on L2, L4, L6, L7, L9, L10 + Dedicated Sanctum Guardians!
+    add_sealed_exit_sanctum(out, {0.0f, 0.0f, -189.0f}, accent_c, wall_c, wall_m, trim_c, trim_m,
+                            three_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue);
+    add_target(out, (lvl <= 2u) ? CastKind::Penguin : CastKind::PolarBear, {-4.4f, 1.05f, -184.5f}, {1, 0, 0}, 1.8f, 1.45f, armor_tier_for_level(lvl, 0));
+    add_target(out, (lvl <= 2u) ? CastKind::GigglyElf : CastKind::Reindeer, { 4.4f, 1.05f, -184.5f}, {1, 0, 0}, 1.8f, 1.45f, armor_tier_for_level(lvl, 1));
 
     // M4 ROOM-GUARD MULTI-STORY ENEMY ROSTER (Tucked inside rooms, basements, 2nd & 3rd stories — ZERO spawn LOS!)
     // Strictly level-appropriate enemy tiers so EVERY creature is 100% beatable with that level's unlocked weapons:

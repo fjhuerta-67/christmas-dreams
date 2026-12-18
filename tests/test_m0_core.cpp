@@ -10,6 +10,9 @@
 #include "core/rng.h"
 #include "game/world.h"
 #include "gfx/proc_tex.h"
+#include "net/bitstream.h"
+#include "net/net_socket.h"
+#include "net/partymatch.h"
 #include "ui/hud_menu.h"
 
 namespace {
@@ -381,10 +384,10 @@ void test_dashboard_config_menu_and_treat_jar() {
     for (const auto& vert : cv) if (vert.rough_hint < -0.5f) has_gouraud_v = true;
     CHECK(has_gouraud_v);
 
-    // Verify 2-3 Locked Holiday Key Doors starting from L2 + physical unlock & Automap rendering!
+    // Verify 2-3 Locked Holiday Key Doors + Sealed Exit Sanctum Door & physical unlock + Automap rendering!
     GameWorld kw{};
     kw.load_level_index(6u, 20261225ULL);
-    CHECK(kw.level.keys.size() == 3u && kw.level.locked_doors.size() == 3u);
+    CHECK(kw.level.keys.size() == 3u && kw.level.locked_doors.size() >= 3u);
     std::size_t col_before = kw.active_colliders.size();
     // Approach Red Door WITHOUT Red Key -> stays locked!
     kw.fps.reset({42.0f, 1.2f, 0.0f}, 0.0f);
@@ -1220,8 +1223,16 @@ void test_dashboard_config_menu_and_treat_jar() {
         scw.fps.reset(scw.level.secrets[1].center, 0.0f);
         scw.step(idle, cfg);
         CHECK(scw.score >= 1000u);
-        // Reach Exit Gate with 0 lives lost -> Speed Clear + Perfect Cookie Bonus (+3000 + speed + 1000)!
+        // Reach Exit Gate WITHOUT keys/befriending sanctum guardians -> MUST stay sealed!
         u32 pre_exit = scw.score;
+        scw.fps.reset(scw.level.exit_pos, 0.0f);
+        scw.step(idle, cfg);
+        CHECK(!scw.exit_gate_reached);  // No open-air speedrun allowed!
+
+        // Collect all 3 L1 keys (Red -> Blue -> Gold) & befriend the Exit Sanctum Guardians -> Clear succeeds (+4000+)!
+        CHECK(scw.level.keys.size() == 3u && scw.level.locked_doors.size() >= 4u);
+        for (const auto& ks : scw.level.keys) scw.keys_owned_mask |= static_cast<u8>(1u << static_cast<u8>(ks.color));
+        for (auto& g : scw.targets) if (length(g.pos - scw.level.exit_pos) <= 13.0f) g.is_ally = true;
         scw.fps.reset(scw.level.exit_pos, 0.0f);
         scw.step(idle, cfg);
         CHECK(scw.exit_gate_reached && scw.level_clear_scored && scw.score >= pre_exit + 4000u);
@@ -1782,6 +1793,183 @@ void test_dashboard_config_menu_and_treat_jar() {
         std::vector<UiVertex> av;
         build_hud_and_menu_ui(sw, m42, aui, 1.777f, 120.0f, "HDR10", av);
         CHECK(av.size() > 1000u);
+    }
+
+    // ==================== 21. M2 REAL 16P INTERNET/LAN UDP + STUN + SEALED EXITS + DEV MODE + REINDEER ENDING ====================
+    {
+        // 21A: BitStream Codec — 29-bit Smallest-Three Quaternion, 16-bit Octahedral Vec, Signed Delta & Seq Wrap!
+        u8 pkt[64]{};
+        BitWriter bw(pkt, sizeof(pkt));
+        Quat q_orig = Quat::normalize(Quat::from_axis_angle(normalize_or(Vec3{0.3f, 0.8f, -0.5f}), 1.73f));
+        Vec3 v_orig = normalize_or(Vec3{-0.42f, 0.77f, -0.48f});
+        bw.write_quat_smallest3(q_orig);
+        bw.write_unit_vec_oct16(v_orig);
+        bw.write_signed(-137, 9u);
+        bw.write_signed(245, 9u);
+        CHECK(bw.ok() && bw.bytes_written() <= 9u);
+
+        BitReader br(pkt, bw.bytes_written());
+        Quat q_dec = br.read_quat_smallest3();
+        Vec3 v_dec = br.read_unit_vec_oct16();
+        i32  d1    = br.read_signed(9u);
+        i32  d2    = br.read_signed(9u);
+        f32  q_dot = std::fabs(q_orig.w * q_dec.w + q_orig.x * q_dec.x + q_orig.y * q_dec.y + q_orig.z * q_dec.z);
+        CHECK(q_dot > 0.9998f);
+        CHECK(dot(v_orig, v_dec) > 0.999f);
+        CHECK(d1 == -137 && d2 == 245);
+        CHECK(seq_more_recent(10, 5) && !seq_more_recent(5, 10));
+        CHECK(seq_more_recent(2, 65534) && !seq_more_recent(65534, 2));
+
+        // 21B: RFC-5389 Google STUN XOR-MAPPED-ADDRESS Public Internet IP:Port Decoding!
+        u8 stun_resp[32]{};
+        stun_resp[0] = 0x01; stun_resp[1] = 0x01;
+        stun_resp[2] = 0x00; stun_resp[3] = 0x0C;
+        stun_resp[4] = 0x21; stun_resp[5] = 0x12; stun_resp[6] = 0xA4; stun_resp[7] = 0x42;
+        stun_resp[20] = 0x00; stun_resp[21] = 0x20;
+        stun_resp[22] = 0x00; stun_resp[23] = 0x08;
+        stun_resp[24] = 0x00; stun_resp[25] = 0x01;
+        u16 xport = static_cast<u16>(27125u ^ 0x2112u);
+        u32 xip   = ((203u << 24) | (0u << 16) | (113u << 8) | 42u) ^ 0x2112A442u;
+        stun_resp[26] = static_cast<u8>((xport >> 8) & 0xFFu);
+        stun_resp[27] = static_cast<u8>(xport & 0xFFu);
+        stun_resp[28] = static_cast<u8>((xip >> 24) & 0xFFu);
+        stun_resp[29] = static_cast<u8>((xip >> 16) & 0xFFu);
+        stun_resp[30] = static_cast<u8>((xip >> 8) & 0xFFu);
+        stun_resp[31] = static_cast<u8>(xip & 0xFFu);
+        NetAddr pub{};
+        CHECK(UdpSocket::try_parse_stun_response(stun_resp, sizeof(stun_resp), pub));
+        CHECK(pub.ipv4 == ((203u << 24) | (0u << 16) | (113u << 8) | 42u) && pub.port == 27125u);
+
+        // 21C: Full 16-Player PartyMatch Simulation over VirtualNetBus at 200ms Ping + 20ms Jitter + 5% Packet Loss!
+        VirtualNetBus bus{};
+        bus.impair.latency_sec = 0.100;
+        bus.impair.jitter_sec  = 0.020;
+        bus.impair.loss_rate   = 0.05f;
+
+        Config pm_cfg{};
+        pm_cfg.pm_arena_level = 1u;
+        pm_cfg.dm_max_players = 16u;
+        pm_cfg.pm_bot_count   = 14u;
+        pm_cfg.net_profile    = NetProfile::Auto;
+
+        GameWorld host_w{}, cli_w{};
+        host_w.party.vbus  = &bus;
+        host_w.party.vaddr = {(10u << 24) | 1u, 27125u};
+        cli_w.party.vbus   = &bus;
+        cli_w.party.vaddr  = {(10u << 24) | 2u, 45123u};
+
+        CHECK(host_w.start_partymatch_host(pm_cfg, 0x20261225ULL, false));
+        CHECK(host_w.party.active_player_count() == 15u);
+        CHECK(cli_w.join_partymatch_client("10.0.0.1:27125", pm_cfg));
+
+        UnifiedInput h_in{}, c_in{};
+        h_in.move_fwd = 0.8f;
+        c_in.move_fwd = 0.9f;
+        c_in.move_right = 0.3f;
+        c_in.fire_pulse = true;
+
+        f64 t_sec = 1.0;
+        for (int tick = 0; tick < 360; ++tick) {
+            t_sec += static_cast<f64>(kSimDt);
+            host_w.step(h_in, pm_cfg);
+            host_w.step_partymatch_net(t_sec, h_in, pm_cfg);
+            cli_w.step(c_in, pm_cfg);
+            cli_w.step_partymatch_net(t_sec, c_in, pm_cfg);
+        }
+        CHECK(cli_w.party.connected);
+        CHECK(cli_w.party.level_seed == 0x20261225ULL && cli_w.party.arena_level == 1u);
+        CHECK(host_w.party.active_player_count() == 16u);
+        CHECK(cli_w.party.active_player_count() == 16u);
+        CHECK(cli_w.party.stats.rtt_ms >= 120.0f);
+        CHECK(cli_w.party.stats.kbps_in > 0.2f);
+        CHECK(cli_w.party.stats.kbps_in <= 20.0f);
+        CHECK(host_w.party.stats.kbps_out <= 20.0f);
+
+        std::vector<PbrVertex> pm_v;
+        std::vector<u32> pm_i;
+        cli_w.build_dynamic_mesh(cli_w.curr_cam_pos, cli_w.curr_cam_rot, pm_v, pm_i);
+        CHECK(pm_v.size() > 2500u && !pm_i.empty());
+        cli_w.scoreboard_open = true;
+        UiState pm_ui{};
+        std::vector<UiVertex> sb_v;
+        build_hud_and_menu_ui(cli_w, pm_cfg, pm_ui, 1.777f, 120.0f, "HDR", sb_v);
+        CHECK(sb_v.size() > 1500u);
+
+        // 21D: Real OS Loopback UDP Socket (`127.0.0.1`) Host + Client Handshake in 6DoF Arena!
+        Config lo_cfg{};
+        lo_cfg.pm_arena_level = 3u;
+        lo_cfg.dm_max_players = 8u;
+        lo_cfg.pm_bot_count   = 3u;
+        lo_cfg.udp_port       = 0u;
+
+        GameWorld lo_host{}, lo_cli{};
+        CHECK(lo_host.start_partymatch_host(lo_cfg, 0x99887766ULL, false));
+        CHECK(lo_host.party.sock.is_open() && lo_host.party.sock.bound_port != 0u);
+        char lo_addr[32];
+        std::snprintf(lo_addr, sizeof(lo_addr), "127.0.0.1:%u", static_cast<unsigned>(lo_host.party.sock.bound_port));
+        CHECK(lo_cli.join_partymatch_client(lo_addr, lo_cfg));
+        f64 l_t = 10.0;
+        for (int tick = 0; tick < 90 && !lo_cli.party.connected; ++tick) {
+            l_t += static_cast<f64>(kSimDt);
+            lo_host.step_partymatch_net(l_t, idle, lo_cfg);
+            lo_cli.step_partymatch_net(l_t, idle, lo_cfg);
+        }
+        CHECK(lo_cli.party.connected);
+        CHECK(lo_cli.party.arena_level == 3u && lo_cli.party.arena_mode == LevelMode::Flight6DoF);
+        CHECK(lo_cli.party.level_seed == 0x99887766ULL);
+        lo_cli.leave_partymatch();
+        lo_host.leave_partymatch();
+
+        // 21E: Dev Mode Password Gate (`feb0375j$`) + Locked Campaign Level Progression + 6-Scene Reindeer Ending!
+        Config dev_cfg{};
+        CHECK(!dev_cfg.dev_mode_unlocked && dev_cfg.max_unlocked_level == 1u);
+        UiState dui{};
+        dui.menu_open = true;
+        dui.page      = MenuPage::Main;
+        // Trying to skip past L1 while locked stays strictly at L1!
+        dui.cursor = 2;
+        MenuEvents mr{}; mr.nav_right = true;
+        dui.handle_menu(mr, dev_cfg, 0.016f);
+        CHECK(dev_cfg.active_level == 1u);
+        // Trying to watch Cartoon Ending before beating L10 is blocked!
+        dui.cursor = 7;
+        MenuEvents me{}; me.nav_enter = true;
+        CHECK(!dui.handle_menu(me, dev_cfg, 0.016f).play_ending_now);
+
+        // Wrong password rejected!
+        dui.cursor = 8;
+        dui.handle_menu(me, dev_cfg, 0.016f);
+        CHECK(dui.typing_field == 4);
+        for (const char* cp = "wrongpass"; *cp; ++cp) {
+            MenuEvents ch{}; ch.typed_net_char = *cp;
+            dui.handle_menu(ch, dev_cfg, 0.016f);
+        }
+        dui.handle_menu(me, dev_cfg, 0.016f);
+        CHECK(!dev_cfg.dev_mode_unlocked);
+
+        // Exact password `feb0375j$` unlocks Dev Mode & ALL 10 levels!
+        dui.cursor = 8;
+        dui.handle_menu(me, dev_cfg, 0.016f);
+        CHECK(dui.typing_field == 4);
+        for (const char* cp = "feb0375j$"; *cp; ++cp) {
+            MenuEvents ch{}; ch.typed_net_char = *cp;
+            dui.handle_menu(ch, dev_cfg, 0.016f);
+        }
+        dui.handle_menu(me, dev_cfg, 0.016f);
+        CHECK(dev_cfg.dev_mode_unlocked);
+        dui.cursor = 2;
+        dui.handle_menu(mr, dev_cfg, 0.016f);
+        CHECK(dev_cfg.active_level == 2u);
+
+        // Render Scene 4 (Gingerbread Man Flying on Santa's Reindeer!) & Scene 6 (Credits w/ Arturo Garza!)
+        dui.start_cartoon_ending();
+        dui.cutscene_time = 20.5f;  // Scene 4: Flying on Santa's Reindeer!
+        std::vector<UiVertex> rv;
+        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rv);
+        CHECK(rv.size() > 1500u);
+        dui.cutscene_time = 32.0f;  // Scene 6: Scrolling Credits w/ Special Thanks to Arturo Garza!
+        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rv);
+        CHECK(rv.size() > 1200u);
     }
 }
 

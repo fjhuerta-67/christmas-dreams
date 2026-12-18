@@ -21,6 +21,8 @@ add_library(cd_core STATIC
     src/sim/level_gen.cpp
     src/sim/fps_controller.cpp
     src/sim/dof6_controller.cpp
+    src/net/net_socket.cpp
+    src/net/partymatch.cpp
     src/game/world.cpp
     src/ui/hud_menu.cpp
 )
@@ -29,7 +31,7 @@ target_link_libraries(cd_core PUBLIC Threads::Threads)
 if(APPLE)
     target_link_libraries(cd_core PUBLIC "-framework AudioToolbox")
 elseif(WIN32)
-    target_link_libraries(cd_core PUBLIC ole32 winmm)
+    target_link_libraries(cd_core PUBLIC ole32 winmm ws2_32)
 endif()
 
 if(MSVC)

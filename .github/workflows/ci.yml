@@ -24,10 +24,10 @@ jobs:
         run: ./build/test_m0_core
 
       - name: Check headless test binary size
-        run: python3 tools/check_size.py ./build/test_m0_core 634880
+        run: python3 tools/check_size.py ./build/test_m0_core 737280
 
   windows-m1-build:
-    name: Windows x64 M4 Build (Vulkan HDR10 + Adaptive Dolby Atmos 7.1.4 + <=620 KB Gate)
+    name: Windows x64 M2 Build (16P Internet/LAN UDP + Vulkan HDR10 + Atmos + <=720 KB Gate)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -70,9 +70,9 @@ jobs:
         shell: pwsh
         run: .\build\Release\test_m0_core.exe
 
-      - name: Enforce M3 Binary Size Gate (<= 620 KB)
+      - name: Enforce M2 Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
         shell: pwsh
-        run: python tools/check_size.py build/Release/ChristmasDreams.exe 634880
+        run: python tools/check_size.py build/Release/ChristmasDreams.exe 737280
 
       - name: Stage flat distribution (ChristmasDreams.exe at root)
         shell: pwsh
@@ -89,7 +89,7 @@ jobs:
           path: dist_win/
 
   macos-m1-build:
-    name: macOS Apple Silicon M4 Build (Metal EDR/HDR + CoreAudio 32f Spatial + <=620 KB Gate)
+    name: macOS Apple Silicon M2 Build (16P Internet/LAN UDP + Metal EDR/HDR + <=720 KB Gate)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -120,8 +120,8 @@ jobs:
       - name: Run macOS deterministic core tests
         run: ./build/test_m0_core
 
-      - name: Enforce M3 Binary Size Gate (<= 620 KB)
-        run: python3 tools/check_size.py build/ChristmasDreams 634880
+      - name: Enforce M2 Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
+        run: python3 tools/check_size.py build/ChristmasDreams 737280
 
       - name: Package native ChristmasDreams.app bundle
         run: |
@@ -187,26 +187,30 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **CDInteractive — Christmas Dreams Milestone 4.2 ("Crispy Pixar Cinema Upgrade": Hardware Texture2DArray + Toksvig Mipmaps, Bilinear / Trilinear / 16× Anisotropic Filtering, FXAA, AMD RCAS Sharpening & 75%–200% SSAA Supersampling!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **CDInteractive — Christmas Dreams Milestone 2 ("Real 16-Player Internet & LAN UDP PartyMatch": Cross-Play Mac ↔ PC, Google STUN Public IP + Simultaneous UDP NAT Hole-Punching, LAN Auto-Discovery, Built-In \`--dedicated\` Cloud Server & 15 Smart AI Gingerbread Bots!)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (Native Vulkan Linear 16-bit HDR10 PQ + 16× Aniso + SSAA/FXAA/RCAS + Adaptive Dolby Atmos 7.1.4 + Universal Xbox/PS5/PS4/Switch Pads):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (Metal EDR/HDR + 16× Aniso + SSAA/FXAA/RCAS + CoreAudio 32f + Apple GameController — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **Windows x64 (16P Internet/LAN UDP + Vulkan HDR10 PQ + 16× Aniso + SSAA/FXAA/RCAS + Dolby Atmos 7.1.4):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (16P Internet/LAN UDP + Metal EDR/HDR + 16× Aniso + SSAA/FXAA/RCAS + CoreAudio 32f):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in Milestone 4.2 (Crispy Filtering, Anti-Aliasing & Supersampling):**
-          * **Seamless \`Texture2DArray\` + Full 8-Level Toksvig Mipmaps (\`128→1\`):** Upgraded all 8 procedural ChristmasLand PBR materials from flat mip-0 atlases to true hardware \`Texture2DArray\` layers with seamless \`REPEAT\` wrapping and **Toksvig normal-to-roughness mip filtering** — ZERO tile bleed and ZERO distant floor/candy-cane specular shimmer!
-          * **Live Texture Filtering Selector (\`Esc → Advanced → Texture Filter\`):** Switch live between **Bilinear**, **Trilinear (8-Level Mipmaps)**, and **Trilinear + 16× Hardware Anisotropic Filtering** (*Default ON* — razor-sharp angled hallways at ~0% FPS cost!).
-          * **Perceptual HDR FXAA + AMD-Style RCAS Contrast-Adaptive Sharpening (\`Esc → Advanced → AA + Sharpening\`):** Smooths jagged stairs, rooftops, and candy canes with halo-free perceptual HDR FXAA, paired with zero-ringing **RCAS contrast-adaptive sharpening** (toggleable live: \`FXAA + RCAS\` / \`FXAA Only\` / \`RCAS Only\` / \`Off\`).
-          * **Supersampling SSAA & Performance Render Scale (\`75% / 100% / 125% / 150% / 200% SSAA\`):** Render the 3D HDR world at up to **200% SSAA** with a **4-Tap Rotated-Grid Sub-Pixel Resolve** for Pixar-movie smoothness on fast GPUs (RTX 4070 / M3/M4), OR drop to **75% + auto-boosted RCAS** (FSR-style!) for extra FPS on lighter machines — while the 2D HUD & Menu always stay 100% native Retina/4K sharp!
-          * **Includes Everything from M4.1:** Zero-jump 16-step guardrailed stairs, populated upper-level snipers & loot, 3D progressive character armor tiers, 4 bonus items, scroll-wheel weapon switching, universal PC/Mac controllers, **CDInteractive** Opening Backstory, and the hidden **CDInteractive** Secret Credits Hall of Fame!
+          **What's New in Milestone 2 (Real 16-Player Internet & LAN Multiplayer):**
+          * **Play Over the Internet OR Same Wi-Fi (Mac ↔ PC Cross-Play!):** Open \`Esc → 4. PartyMatch Setup\`!
+            * **LAN / Same Wi-Fi:** One player clicks **HOST 16P PARTYMATCH**, friends automatically see the host in **JOIN LAN** via UDP broadcast (\`27125\`) — zero typing!
+            * **Over the Internet (Zero Port-Forwarding via STUN + NAT Hole-Punch):** Built-in **RFC-5389 STUN** (\`stun.l.google.com:19302\`) automatically discovers & displays your Public Internet \`IP:PORT\` right inside the PartyMatch menu and \`Tab\` scoreboard! Both friends exchange STUN IPs or connect to a port-forwarded / \`--dedicated\` cloud host!
+            * **Built-In Headless Dedicated Server (\`--dedicated\`):** Run \`ChristmasDreams --dedicated --level 1 --port 27125 --bots 7\` on any VPS, home PC, or Mac with zero window/GPU needed!
+          * **Ultra-Frugal Slow-Network Protocol (\`< 10–15 KB/s\` Even at 16 Players!):** Custom BitStream codec with **29-bit Smallest-Three Quaternions** for 360° 6DoF Pterodactyl dogfights, 4× redundant client input packets, adaptive \`30 Hz → 20 Hz\` delta-compressed snapshots, and client-side prediction — verified playable at **200 ms ping & 5% packet loss**!
+          * **Two Wholesome PartyMatch Modes + Up to 15 Smart AI Bots:** **Timed Joy-Tag** (3s joyful laugh/dance + \`+1 Friend Pt\`, *"Everyone Wins!"* Podium) and **Last Serious Cookie** (Cheer Squad confetti mode), playable across unlocked FPS & 6DoF mega-maps with \`Tab\` Live 16-Player Scoreboard!
+          * **Sealed Exit Sanctums, L1 3-Key Progression Chain & Active Pursuit AI:** ZERO open-air speedrun exits! Every level (including **L1: Peppermint Outpost**) now features a **Red → Blue → Gold Key Succession Chain**, a **roofed Sealed Exit Sanctum** behind locked doors + Exit Sanctum Guardians (and Boss locks on L2/L10), plus rooftop snipers & sprint-footstep pursuit AI!
+          * **True Campaign Progression + Secret Dev Mode Gate:** Levels unlock progressively as you clear each Exit Gate/Map Piece (saved to \`config.ini\`), with password-protected **Dev Mode** in \`Esc → Main Menu\` for instant access to all 10 worlds & debug shortcuts!
+          * **New 6-Scene Cartoon Ending + Special Thanks:** Added a brand-new animated ending scene where **Gingerbread Man flies across the starry polar sky riding Santa's glowing Red-Nosed Reindeer**, plus **"Special Thanks to: Arturo Garza"** in both the Cartoon Finale & Secret Hall of Fame credits!
 
-          **Controls:** \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Switch Unlocked Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` / \`R3\` Sniper Scope • \`F4\` Cycle All 7 Reality FX Modes • \`Q\` / \`E\` (or \`LB/RB\` in 6DoF) Barrel Roll • \`F11\` / \`Alt+Enter\` Fullscreen • \`J\` / Mid-Air \`Space\` / \`A\` Bubble Jetpack • \`V\` / \`X\` 1st/3rd Person • \`Ctrl\` / \`C\` / \`B\` Crouch • \`M\` / \`Back\` Automap • \`[\` / \`]\` Prev/Next Level • \`Esc\` / \`Start\` Config Menu
+          **Controls:** \`Tab\` (in PartyMatch) Live 16P Scoreboard • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Switch Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`F4\` Cycle 7 FX Modes • \`Q\` / \`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1st/3rd Person • \`M\` Automap • \`Esc\` Config & PartyMatch
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.2 16x Aniso Mipmaps, FXAA, RCAS & 200% SSAA Supersampling (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M2 Real 16P Internet & LAN PartyMatch Multiplayer (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M4.2 16x Aniso Mipmaps, FXAA, RCAS & 200% SSAA Supersampling (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M2 Real 16P Internet & LAN PartyMatch Multiplayer (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

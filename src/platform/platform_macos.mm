@@ -279,6 +279,12 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         if (g_input) g_input->req_toggle_fullscreen = true;
         return;
     }
+    if (g_input && !event.isARepeat && event.characters && event.characters.length > 0) {
+        unichar uc = [event.characters characterAtIndex:0];
+        if (uc >= 0x21 && uc <= 0x7E) {
+            g_input->menu_ev.typed_net_char = static_cast<char>(uc);
+        }
+    }
     mac_set_key(event.keyCode, true, event.isARepeat);
 }
 - (void)keyUp:(NSEvent*)event {
@@ -579,6 +585,10 @@ void platform_set_title(PlatformWindow& win, const char* title) {
 }
 
 f64 platform_time_sec() {
+    if (g_tb.denom == 0) {
+        mach_timebase_info(&g_tb);
+        g_t0 = mach_absolute_time();
+    }
     uint64_t dt = mach_absolute_time() - g_t0;
     f64 ns = static_cast<f64>(dt) * static_cast<f64>(g_tb.numer) / static_cast<f64>(g_tb.denom);
     return ns * 1e-9;

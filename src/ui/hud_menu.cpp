@@ -45,7 +45,7 @@ static const Glyph5 kFont[] = {
     {'*', {0x14, 0x08, 0x3E, 0x08, 0x14}}, {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
     {',', {0x00, 0x50, 0x30, 0x00, 0x00}}, {'&', {0x36, 0x49, 0x55, 0x22, 0x50}},
     {'?', {0x02, 0x01, 0x51, 0x09, 0x06}}, {'\'', {0x00, 0x05, 0x03, 0x00, 0x00}},
-    {'@', {0x3E, 0x41, 0x5D, 0x55, 0x1E}},
+    {'@', {0x3E, 0x41, 0x5D, 0x55, 0x1E}}, {'$',  {0x24, 0x2A, 0x7F, 0x2A, 0x12}},
 };
 
 const u8* find_glyph(char ch) {
@@ -331,9 +331,9 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 }
 
 i32 page_item_count(MenuPage p) {
-    if (p == MenuPage::Main) return 10;
+    if (p == MenuPage::Main) return 11;
     if (p == MenuPage::Controls) return 17;
-    if (p == MenuPage::PartyMatch) return 9;
+    if (p == MenuPage::PartyMatch) return 14;
     return 20;  // Advanced: 4 Sound + 5 Video + 9 Quality/Filter/AA/SSAA/C64/Flare/FOV/Cap/Cam + Apply + Back
 }
 
@@ -582,9 +582,9 @@ const LevelBriefingText& briefing_for_level(u32 lvl) {
         { // L1: Peppermint Outpost (FPS)
             "HI FOLKS! I'M GINGER THE GINGERBREAD MAN!",
             "EVERYONE AT THE NORTH POLE WANTS TO EAT ME,",
-            "SO I'M USING MUSIC & TREATS TO MAKE FRIENDS!",
-            "PSST - CHECK INSIDE HOUSES FOR MY BUBBLE JETPACK!",
-            "EXPLORE THE VILLAGE, MAKE ALLIES & REACH THE EXIT GATE!"
+            "SO FIND THE RED, BLUE & GOLD KEYS TO OPEN",
+            "THE SEALED EXIT SANCTUM & BEFRIEND ITS WARDEN!",
+            "COLLECT RED -> BLUE -> GOLD KEYS & CLEAR THE SEALED EXIT!"
         },
         { // L2: The Frozen Nest (FPS + Pterodactyl Boss)
             "BBRRR! WE MADE IT TO THE FROZEN CRYSTAL NEST!",
@@ -737,18 +737,80 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
     ui.text_centered_fit(0.50f, 0.882f, 0.48f, 0.024f, "PRESS SPACE / ENTER / CLICK TO PLAY!", 1.0f, 0.98f, 0.86f);
 }
 
+void draw_cartoon_reindeer_flight(UiBuilder& ui, f32 cx, f32 cy, f32 h, int frame) {
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    f32 gallop = ((frame % 2) == 0) ? 1.0f : -1.0f;
+    const f32 br = 0.56f, bg = 0.31f, bb = 0.14f;
+    const f32 lb = 0.72f, lg = 0.44f, lbb = 0.22f;
+
+    // Sparkling Golden Magic Hoof-Trail Dust behind Santa's Flying Reindeer!
+    for (int s = 0; s < 10; ++s) {
+        f32 sx = cx - w * (0.48f + static_cast<f32>(s) * 0.14f);
+        f32 sy = cy + h * (0.04f + std::sin(static_cast<f32>(frame) * 0.9f + static_cast<f32>(s) * 0.8f) * 0.08f);
+        f32 sr = h * (0.042f - static_cast<f32>(s) * 0.003f);
+        ui.dot(sx, sy, max_val(sr, h * 0.012f), 1.0f, 0.86f, (s % 2 == 0) ? 0.24f : 0.80f, 0.92f - static_cast<f32>(s) * 0.07f);
+    }
+
+    // Animated Galloping Legs + Dark Hooves!
+    f32 fl_dx = gallop * w * 0.12f;
+    f32 bl_dx = -gallop * w * 0.12f;
+    ui.quad(cx - w * 0.30f + bl_dx, cy + h * 0.14f, w * 0.09f, h * 0.24f, br, bg, bb, 1.0f);
+    ui.quad(cx - w * 0.18f - bl_dx, cy + h * 0.14f, w * 0.09f, h * 0.22f, br * 0.85f, bg * 0.85f, bb * 0.85f, 1.0f);
+    ui.quad(cx + w * 0.14f + fl_dx, cy + h * 0.14f, w * 0.09f, h * 0.24f, br, bg, bb, 1.0f);
+    ui.quad(cx + w * 0.24f - fl_dx, cy + h * 0.14f, w * 0.09f, h * 0.22f, br * 0.85f, bg * 0.85f, bb * 0.85f, 1.0f);
+    // Golden Hooves
+    ui.quad(cx - w * 0.31f + bl_dx, cy + h * 0.36f, w * 0.10f, h * 0.045f, 0.20f, 0.12f, 0.08f, 1.0f);
+    ui.quad(cx + w * 0.14f + fl_dx, cy + h * 0.36f, w * 0.10f, h * 0.045f, 0.20f, 0.12f, 0.08f, 1.0f);
+
+    // Gingerbread Man Hero Riding Triumphantly on Santa's Reindeer Back with Aviator Goggles!
+    draw_cartoon_ginger(ui, cx - w * 0.02f, cy - h * 0.22f, h * 0.68f, frame, false, true, true, false, true);
+
+    // Sleek Chestnut Reindeer Body, Cozy Belly & Festive Red Saddle Blanket + Jingle Bells!
+    ui.quad(cx - w * 0.34f, cy - h * 0.05f, w * 0.68f, h * 0.24f, br, bg, bb, 1.0f);
+    ui.dot(cx - w * 0.34f, cy + h * 0.06f, h * 0.11f, br, bg, bb, 1.0f);
+    ui.dot(cx + w * 0.32f, cy + h * 0.05f, h * 0.12f, br, bg, bb, 1.0f);
+    ui.quad(cx - w * 0.24f, cy + h * 0.11f, w * 0.48f, h * 0.08f, lb, lg, lbb, 1.0f);
+    // Fluffy White Tail
+    ui.dot(cx - w * 0.42f, cy - h * 0.04f, h * 0.055f, 0.98f, 0.97f, 0.95f, 1.0f);
+    // Festive Red Saddle & Gold Jingle-Bell Harness Collar!
+    ui.quad(cx - w * 0.15f, cy - h * 0.06f, w * 0.30f, h * 0.13f, 0.92f, 0.08f, 0.16f, 1.0f);
+    ui.quad(cx + w * 0.20f, cy - h * 0.06f, w * 0.09f, h * 0.24f, 0.92f, 0.08f, 0.16f, 1.0f);
+    ui.dot(cx + w * 0.245f, cy + h * 0.00f, h * 0.032f, 1.0f, 0.86f, 0.20f, 1.0f);
+    ui.dot(cx + w * 0.245f, cy + h * 0.09f, h * 0.032f, 1.0f, 0.86f, 0.20f, 1.0f);
+
+    // Graceful Neck, Smiling Reindeer Head, Branching Golden Antlers & Glowing Red Rudolph Nose!
+    ui.quad(cx + w * 0.24f, cy - h * 0.26f, w * 0.16f, h * 0.24f, br, bg, bb, 1.0f);
+    ui.dot(cx + w * 0.38f, cy - h * 0.26f, h * 0.12f, br, bg, bb, 1.0f);
+    ui.quad(cx + w * 0.38f, cy - h * 0.31f, w * 0.20f, h * 0.11f, br, bg, bb, 1.0f);
+    // Branching Antlers!
+    ui.quad(cx + w * 0.28f, cy - h * 0.56f, w * 0.042f, h * 0.24f, 0.88f, 0.72f, 0.38f, 1.0f);
+    ui.quad(cx + w * 0.36f, cy - h * 0.52f, w * 0.040f, h * 0.20f, 0.88f, 0.72f, 0.38f, 1.0f);
+    ui.quad(cx + w * 0.22f, cy - h * 0.48f, w * 0.12f, h * 0.036f, 0.88f, 0.72f, 0.38f, 1.0f);
+    ui.quad(cx + w * 0.36f, cy - h * 0.44f, w * 0.11f, h * 0.036f, 0.88f, 0.72f, 0.38f, 1.0f);
+    // Bright Eye + Golden Reins to Ginger's Hands!
+    ui.dot(cx + w * 0.40f, cy - h * 0.29f, h * 0.028f, 0.05f, 0.05f, 0.08f, 1.0f);
+    ui.dot(cx + w * 0.39f, cy - h * 0.30f, h * 0.011f, 1.0f, 1.0f, 1.0f, 1.0f);
+    ui.quad(cx + w * 0.08f, cy - h * 0.20f, w * 0.36f, h * 0.014f, 1.0f, 0.84f, 0.22f, 0.92f);
+    // Glowing Pulsing Red Rudolph Nose + Soft Ruby Halo!
+    f32 glow = ((frame % 2) == 0) ? 1.0f : 0.72f;
+    ui.dot(cx + w * 0.58f, cy - h * 0.27f, h * 0.088f * glow, 1.0f, 0.18f, 0.24f, 0.38f);
+    ui.dot(cx + w * 0.58f, cy - h * 0.27f, h * 0.045f, 1.0f, 0.08f, 0.16f, 1.0f);
+    ui.dot(cx + w * 0.565f, cy - h * 0.285f, h * 0.015f, 1.0f, 0.90f, 0.90f, 1.0f);
+}
+
 void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
     const f32 t = ui_state.cutscene_time;
     const int frame = static_cast<int>(t * 6.0f);  // Classic limited-motion cartoon cadence!
 
-    // Determine active scene [0..4] across the 5-Scene Old-School Limited-Motion Cartoon!
+    // Determine active scene [0..5] across the 6-Scene Old-School Limited-Motion Cartoon!
     int scene = 0;
     f32 st = t;
     if      (t < 5.8f)  { scene = 0; st = t; }
     else if (t < 11.8f) { scene = 1; st = t - 5.8f; }
     else if (t < 18.0f) { scene = 2; st = t - 11.8f; }
-    else if (t < 23.8f) { scene = 3; st = t - 18.0f; }
-    else                { scene = 4; st = t - 23.8f; }
+    else if (t < 24.2f) { scene = 3; st = t - 18.0f; }
+    else if (t < 30.0f) { scene = 4; st = t - 24.2f; }
+    else                { scene = 5; st = t - 30.0f; }
 
     // 1. Full 16:9 Cinema Letterbox Frame!
     ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.01f, 0.01f, 0.03f, 1.0f);
@@ -847,7 +909,36 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
         ui.quad(sx - 0.09f, sy + 0.095f, 0.19f, 0.018f, 1.0f, 0.84f, 0.20f, 1.0f);
         ui.speech_bubble(sx - 0.04f, sy - 0.24f, 0.26f, 0.075f, sx + 0.04f, sy - 0.12f, "WOOHOO! BUBBLES FOR ALL!", 0.017f);
     } else if (scene == 3) {
-        // SCENE 4: COZY FIREPLACE FEAST & GOLDEN "CHIEF FRIEND OF CHRISTMAS" MEDAL!
+        // SCENE 4 (SPECIAL SUGGESTION BY ARTURO GARZA!): GINGERBREAD MAN FLIES ON SANTA'S RED-NOSED REINDEER!
+        caption = "GINGER SOARS HIGH ACROSS THE STARRY AURORA SKY RIDING SANTA'S FLYING REINDEER!";
+        // Deep Midnight Starfield + Shimmering Emerald/Violet Aurora Ribbons!
+        for (int a = 0; a < 5; ++a) {
+            f32 ay = vy + 0.03f + static_cast<f32>(a) * 0.052f + std::sin(t * 2.4f + static_cast<f32>(a) * 0.8f) * 0.018f;
+            ui.quad(vx, ay, vw, 0.036f, 0.14f + 0.12f * (a % 2), 0.78f - 0.08f * a, 0.88f, 0.26f);
+        }
+        for (int s = 0; s < 24; ++s) {
+            f32 sx2 = vx + 0.02f + std::fmod(static_cast<f32>(s) * 0.077f - st * 0.04f + 4.0f, vw - 0.04f);
+            f32 sy2 = vy + 0.03f + std::fmod(static_cast<f32>(s) * 0.061f, vh * 0.56f);
+            ui.dot(sx2, sy2, ((frame + s) % 3 == 0) ? 0.0055f : 0.0032f, 0.96f, 0.98f, 1.0f, 0.92f);
+        }
+        // Bright Golden Harvest Moon + Parallax Snowy Pine Village Rooftops Scrolling Far Below!
+        ui.dot(0.18f, 0.23f, 0.095f, 1.0f, 0.96f, 0.78f, 0.96f);
+        ui.quad(vx, vy + vh * 0.76f, vw, vh * 0.24f, 0.84f, 0.93f, 1.00f, 1.0f);
+        for (int h = 0; h < 6; ++h) {
+            f32 hx = vx + 0.04f + std::fmod(static_cast<f32>(h) * 0.18f - st * 0.10f + 4.0f, vw - 0.08f);
+            draw_cartoon_tree(ui, hx, vy + vh * 0.86f, 0.17f + static_cast<f32>(h % 2) * 0.04f, frame + h);
+            ui.quad(hx + 0.045f, vy + vh * 0.74f, 0.065f, 0.075f, 0.58f, 0.28f, 0.14f, 1.0f);
+            ui.tri(hx + 0.038f, vy + vh * 0.74f, hx + 0.117f, vy + vh * 0.74f, hx + 0.078f, vy + vh * 0.67f, 0.94f, 0.98f, 1.0f, 1.0f);
+            ui.quad(hx + 0.064f, vy + vh * 0.765f, 0.024f, 0.026f, 1.0f, 0.86f, 0.26f, 0.96f);  // Warm cozy lit house window!
+        }
+        // Hero Gingerbread Man soaring across the sky ON Santa's glowing Red-Nosed Reindeer!
+        f32 rx = 0.26f + clamp_val(st / 6.2f, 0.0f, 1.0f) * 0.44f;
+        f32 ry = 0.44f + std::sin(t * 3.4f) * 0.048f;
+        draw_cartoon_reindeer_flight(ui, rx, ry, 0.34f, frame);
+        ui.speech_bubble(clamp_val(rx - 0.16f, 0.08f, 0.56f), ry - 0.27f, 0.35f, 0.082f, rx, ry - 0.15f,
+                         "WOOHOO! FLYING ON SANTA'S REINDEER!", 0.017f);
+    } else if (scene == 4) {
+        // SCENE 5: COZY FIREPLACE FEAST & GOLDEN "CHIEF FRIEND OF CHRISTMAS" MEDAL!
         caption = "BY THE CRACKLING FIREPLACE, SANTA AWARDS THE GOLDEN STAR FRIENDSHIP MEDAL!";
         ui.quad(vx, vy, vw, vh * 0.72f, 0.22f, 0.10f, 0.08f, 1.0f);
         ui.quad(vx, vy + vh * 0.72f, vw, vh * 0.28f, 0.42f, 0.22f, 0.10f, 1.0f);
@@ -865,7 +956,7 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
         ui.quad(0.510f, 0.65f, 0.026f, 0.040f, 0.18f, 0.80f, 1.00f, 1.0f);
         ui.speech_bubble(0.51f, 0.15f, 0.38f, 0.095f, 0.66f, 0.36f, "HONORARY CHIEF FRIEND OF CHRISTMAS!", 0.018f);
     } else {
-        // SCENE 5: "THE END - MERRY CHRISTMAS!" + CLASSIC SCROLLING CAST CREDITS!
+        // SCENE 6: "THE END - MERRY CHRISTMAS!" + CLASSIC SCROLLING CAST CREDITS!
         caption = "THANK YOU FOR PLAYING CHRISTMAS DREAMS! MERRY CHRISTMAS TO ALL!";
         // Shimmering polar aurora backdrop!
         for (int a = 0; a < 5; ++a) {
@@ -882,37 +973,38 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
             "CHRISTMAS DREAMS",
             "DESIGNER: JAVIER HUERTA",
             "DEVELOPER: ANTIGRAVITY",
+            "SPECIAL THANKS TO: ARTURO GARZA",
             "--- STARRING ---",
             "GINGER THE GINGERBREAD MAN",
             "SANTA CLAUS (CHIEF FRIEND)",
+            "SANTA'S FLYING REINDEER",
             "THE GIANT PTERODACTYL",
             "PEPPERMINT CANDY CANES",
             "GIGGLY SNOWBALL ELVES",
             "SLIDING EMPEROR PENGUINS",
-            "RED-NOSED REINDEER SQUAD",
             "GLACIER POLAR BEARS",
             "AND YOU - THE HERO!",
             "100% PROCEDURAL UNDER 1 MB!",
             "MERRY CHRISTMAS!"
         };
         const int ncred = static_cast<int>(sizeof(kCredits) / sizeof(kCredits[0]));
-        f32 scroll = std::fmod(st * 0.055f, 1.15f);
+        f32 scroll = std::fmod(st * 0.055f, 1.25f);
         for (int c = 0; c < ncred; ++c) {
             f32 cy = 0.78f + static_cast<f32>(c) * 0.068f - scroll * 0.95f;
             if (cy > vy + 0.04f && cy < vy + vh - 0.05f) {
-                bool hi = (c == 0 || c == 1 || c == ncred - 1);
-                ui.text_centered_fit(0.69f, cy, 0.44f, hi ? 0.024f : 0.019f, kCredits[c],
+                bool hi = (c == 0 || c == 1 || c == 4 || c == ncred - 1);
+                ui.text_centered_fit(0.69f, cy, 0.44f, hi ? 0.023f : 0.019f, kCredits[c],
                                      hi ? 1.0f : 0.90f, hi ? 0.86f : 0.96f, hi ? 0.24f : 1.0f);
             }
         }
     }
 
-    // Top Cinema Title Bar & Scene Progress Pills (1..5)!
-    ui.text_script_centered_fit(0.44f, 0.018f, 0.66f, 0.034f, "Christmas Dreams - Cartoon Finale", 1.0f, 0.92f, 0.60f, 1.0f, false);
-    for (int p = 0; p < 5; ++p) {
-        f32 px = 0.81f + static_cast<f32>(p) * 0.032f;
+    // Top Cinema Title Bar & Scene Progress Pills (1..6)!
+    ui.text_script_centered_fit(0.42f, 0.018f, 0.62f, 0.034f, "Christmas Dreams - Cartoon Finale", 1.0f, 0.92f, 0.60f, 1.0f, false);
+    for (int p = 0; p < 6; ++p) {
+        f32 px = 0.78f + static_cast<f32>(p) * 0.031f;
         bool cur = (p == scene);
-        ui.box_framed(px, 0.028f, 0.022f, 0.028f, 0.002f, 1.0f, 0.84f, 0.22f, cur ? 1.0f : 0.45f,
+        ui.box_framed(px, 0.028f, 0.021f, 0.028f, 0.002f, 1.0f, 0.84f, 0.22f, cur ? 1.0f : 0.45f,
                       cur ? 0.92f : 0.10f, cur ? 0.14f : 0.14f, cur ? 0.22f : 0.24f, 0.95f);
     }
 
@@ -1547,12 +1639,12 @@ void draw_secret_credits(UiBuilder& ui, const UiState& ui_state) {
     ui.text_script_centered(0.50f, 0.452f, 0.036f, "Antigravity", 1.00f, 0.94f, 0.42f, 1.0f, true);
     ui.text_centered_fit(0.50f, 0.508f, 0.48f, 0.015f, "C++20 | VULKAN HDR10 | APPLE METAL EDR | 48KHZ DOLBY ATMOS", 0.82f, 0.92f, 1.00f);
 
-    // Company & Dedication Footer inside Plaque
+    // Company & Special Thanks Dedication Footer inside Plaque
     ui.box_framed(0.24f, 0.568f, 0.52f, 0.168f, 0.003f, 1.0f, 0.82f, 0.24f, 0.88f, 0.08f, 0.07f, 0.16f, 0.88f);
-    ui.text_centered_fit(0.50f, 0.584f, 0.48f, 0.017f, "STUDIO : CDINTERACTIVE (CHRISTMAS DREAMS INTERACTIVE)", 1.00f, 0.88f, 0.34f);
-    ui.text_centered_fit(0.50f, 0.622f, 0.48f, 0.015f, "100% PROCEDURAL ART, 3D SCULPTS, MAPS & ORCHESTRAL SYNTHESIS", 0.92f, 0.96f, 1.00f);
-    ui.text_centered_fit(0.50f, 0.658f, 0.48f, 0.015f, "GREETINGS TO DOOM, WOLFENSTEIN, DUKE 3D, DESCENT & THE C64 DEMOSCENE!", 1.00f, 0.48f, 0.92f);
-    ui.text_centered_fit(0.50f, 0.696f, 0.48f, 0.014f, "SECRET ACCESS: [F12]  |  TYPE 'CDI'  |  CLICK 'CDi'  |  PAD LB+RB+BACK", 0.56f, 1.00f, 0.68f);
+    ui.text_centered_fit(0.50f, 0.582f, 0.48f, 0.018f, "SPECIAL THANKS TO: ARTURO GARZA", 1.00f, 0.92f, 0.34f);
+    ui.text_centered_fit(0.50f, 0.618f, 0.48f, 0.015f, "STUDIO : CDINTERACTIVE (CHRISTMAS DREAMS INTERACTIVE)", 0.92f, 0.96f, 1.00f);
+    ui.text_centered_fit(0.50f, 0.654f, 0.48f, 0.015f, "100% PROCEDURAL ART, 3D SCULPTS, MAPS & ORCHESTRAL SYNTHESIS", 1.00f, 0.54f, 0.92f);
+    ui.text_centered_fit(0.50f, 0.692f, 0.48f, 0.014f, "SECRET ACCESS: [F12]  |  TYPE 'CDI'  |  CLICK 'CDi'  |  PAD LB+RB+BACK", 0.56f, 1.00f, 0.68f);
 
     // 6. Classic Sinusoidal Demoscene Greeting Ticker + Return Prompt!
     f32 pulse = 0.72f + 0.28f * std::sin(t * 6.0f);
@@ -1678,7 +1770,8 @@ bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
         if      (cutscene_time < 5.8f)  cutscene_time = 5.8f;
         else if (cutscene_time < 11.8f) cutscene_time = 11.8f;
         else if (cutscene_time < 18.0f) cutscene_time = 18.0f;
-        else if (cutscene_time < 23.8f) cutscene_time = 23.8f;
+        else if (cutscene_time < 24.2f) cutscene_time = 24.2f;
+        else if (cutscene_time < 30.0f) cutscene_time = 30.0f;
         else {
             cutscene = CutsceneMode::None;
             return false;
@@ -1727,8 +1820,58 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         return act;
     }
 
-    // 2. Active Custom Resolution Digit Typing Mode!
+    // 2. Active Custom Resolution Digit, PartyMatch IP:Port, OR Dev Mode Password Typing Mode!
     if (typing_field != 0) {
+        if (typing_field == 4) {
+            char ch = ev.typed_net_char ? ev.typed_net_char : ev.typed_digit;
+            if (ch >= 0x21 && ch <= 0x7E) {
+                std::size_t n = std::strlen(edit_buf);
+                if (n + 1 < sizeof(edit_buf) - 2) {
+                    edit_buf[n]     = ch;
+                    edit_buf[n + 1] = '\0';
+                }
+            } else if (ev.backspace) {
+                std::size_t n = std::strlen(edit_buf);
+                if (n > 0) edit_buf[n - 1] = '\0';
+            } else if (ev.nav_enter || ev.nav_back) {
+                if (ev.nav_enter) {
+                    if (std::strcmp(edit_buf, "feb0375j$") == 0) {
+                        cfg.dev_mode_unlocked = true;
+                        std::snprintf(status_msg, sizeof(status_msg), "DEV MODE UNLOCKED! ALL 10 LEVELS & SHORTCUTS OPEN!");
+                        saved_flash = 3.2f;
+                    } else {
+                        std::snprintf(status_msg, sizeof(status_msg), "INVALID DEV PASSWORD!");
+                        saved_flash = 2.4f;
+                    }
+                }
+                std::memset(edit_buf, 0, sizeof(edit_buf));
+                typing_field = 0;
+            }
+            return act;
+        }
+        if (typing_field == 3) {
+            char ch = ev.typed_net_char ? ev.typed_net_char : ev.typed_digit;
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                ch == '.' || ch == ':' || ch == '-') {
+                std::size_t n = std::strlen(edit_buf);
+                if (n + 1 < sizeof(edit_buf) - 2) {
+                    edit_buf[n]     = ch;
+                    edit_buf[n + 1] = '\0';
+                }
+            } else if (ev.backspace) {
+                std::size_t n = std::strlen(edit_buf);
+                if (n > 0) edit_buf[n - 1] = '\0';
+            } else if (ev.nav_enter || ev.nav_back) {
+                if (ev.nav_enter && edit_buf[0]) {
+                    std::snprintf(cfg.pm_join_addr, sizeof(cfg.pm_join_addr), "%s", edit_buf);
+                    act.save_config_now = true;
+                    std::snprintf(status_msg, sizeof(status_msg), "TARGET SET: %s", cfg.pm_join_addr);
+                    saved_flash = 2.6f;
+                }
+                typing_field = 0;
+            }
+            return act;
+        }
         if (ev.typed_digit >= '0' && ev.typed_digit <= '9') {
             std::size_t n = std::strlen(edit_buf);
             if (n < 4) {
@@ -1790,6 +1933,8 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
     }
 
     if (page == MenuPage::Main) {
+        const u32 allowed_max = cfg.dev_mode_unlocked ? 10u : clamp_val(cfg.max_unlocked_level, 1u, 10u);
+        if (cfg.active_level > allowed_max) cfg.active_level = allowed_max;
         if (cursor == 0 && activate) {
             menu_open       = false;
             act.resume_game = true;
@@ -1798,8 +1943,14 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             cfg.difficulty = static_cast<DifficultyLevel>(d);
         } else if (cursor == 2 && (dir != 0 || activate)) {
             if (dir != 0) {
-                int lv = (static_cast<int>(cfg.active_level) - 1 + dir + 10) % 10 + 1;
-                cfg.active_level = static_cast<u32>(lv);
+                if (allowed_max <= 1u) {
+                    std::snprintf(status_msg, sizeof(status_msg), "BEAT L1 TO UNLOCK L2! (OR ENTER DEV PASSWORD BELOW)");
+                    saved_flash = 2.6f;
+                } else {
+                    int n = static_cast<int>(allowed_max);
+                    int lv = (static_cast<int>(cfg.active_level) - 1 + dir + n) % n + 1;
+                    cfg.active_level = static_cast<u32>(lv);
+                }
             } else {
                 act.load_level_now = true;
                 act.target_level   = cfg.active_level;
@@ -1815,55 +1966,102 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         } else if (cursor == 5 && activate) {
             page   = MenuPage::PartyMatch;
             cursor = 0;
+            act.enter_partymatch_page = true;
         } else if (cursor == 6 && activate) {
             act.play_backstory_now = true;
             menu_open              = false;
         } else if (cursor == 7 && activate) {
-            act.play_ending_now = true;
-            menu_open           = false;
+            if (cfg.dev_mode_unlocked || cfg.campaign_completed) {
+                act.play_ending_now = true;
+                menu_open           = false;
+            } else {
+                std::snprintf(status_msg, sizeof(status_msg), "BEAT LEVEL 10 SANTA TO UNLOCK ENDING (OR DEV MODE)!");
+                saved_flash = 2.6f;
+            }
         } else if (cursor == 8 && activate) {
+            if (cfg.dev_mode_unlocked) {
+                cfg.dev_mode_unlocked = false;
+                if (cfg.active_level > cfg.max_unlocked_level) cfg.active_level = cfg.max_unlocked_level;
+                std::snprintf(status_msg, sizeof(status_msg), "DEV MODE LOCKED AGAIN!");
+                saved_flash = 2.0f;
+            } else {
+                typing_field = 4;
+                edit_buf[0]  = '\0';
+            }
+        } else if (cursor == 9 && activate) {
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CONFIG.INI SAVED!");
             saved_flash = 2.0f;
-        } else if (cursor == 9 && activate) {
+        } else if (cursor == 10 && activate) {
             act.quit_game = true;
         }
     } else if (page == MenuPage::PartyMatch) {
+        const u32 pm_allowed_max = cfg.dev_mode_unlocked ? 10u : clamp_val(cfg.max_unlocked_level, 1u, 10u);
+        if (cfg.pm_arena_level > pm_allowed_max) cfg.pm_arena_level = pm_allowed_max;
         if (cursor == 0 && (dir != 0 || activate)) {
             cfg.dm_mode = (cfg.dm_mode == DeathmatchMode::TimedJoyTag)
                               ? DeathmatchMode::LastSeriousCookie
                               : DeathmatchMode::TimedJoyTag;
         } else if (cursor == 1 && (dir != 0 || activate)) {
-            int lv = (static_cast<int>(cfg.pm_arena_level) - 1 + (dir != 0 ? dir : 1) + 10) % 10 + 1;
-            cfg.pm_arena_level = static_cast<u32>(lv);
-            cfg.dm_arena_mode  = level_mode_for_index(cfg.pm_arena_level);
+            if (pm_allowed_max <= 1u) {
+                std::snprintf(status_msg, sizeof(status_msg), "UNLOCK MORE LEVELS IN CAMPAIGN (OR DEV MODE)!");
+                saved_flash = 2.4f;
+            } else {
+                int n = static_cast<int>(pm_allowed_max);
+                int lv = (static_cast<int>(cfg.pm_arena_level) - 1 + (dir != 0 ? dir : 1) + n) % n + 1;
+                cfg.pm_arena_level = static_cast<u32>(lv);
+                cfg.dm_arena_mode  = level_mode_for_index(cfg.pm_arena_level);
+            }
         } else if (cursor == 2 && (dir != 0 || activate)) {
             int np = static_cast<int>(cfg.dm_max_players) + (dir != 0 ? dir * 2 : 2);
             if (np > 16) np = 2;
             if (np < 2) np = 16;
             cfg.dm_max_players = static_cast<u32>(np);
+            if (cfg.pm_bot_count >= cfg.dm_max_players) cfg.pm_bot_count = cfg.dm_max_players - 1u;
         } else if (cursor == 3 && (dir != 0 || activate)) {
+            int max_b = static_cast<int>(clamp_val(cfg.dm_max_players, 2u, 16u)) - 1;
+            int nb = static_cast<int>(cfg.pm_bot_count) + (dir != 0 ? dir : 1);
+            if (nb > max_b) nb = 0;
+            if (nb < 0) nb = max_b;
+            cfg.pm_bot_count = static_cast<u32>(nb);
+        } else if (cursor == 4 && (dir != 0 || activate)) {
             const u32 times[5] = {120, 180, 300, 600, 900};
             int idx = 2;
             for (int k = 0; k < 5; ++k) if (cfg.dm_time_limit_sec == times[k]) idx = k;
             cfg.dm_time_limit_sec = times[(idx + (dir != 0 ? dir : 1) + 5) % 5];
-        } else if (cursor == 4 && (dir != 0 || activate)) {
+        } else if (cursor == 5 && (dir != 0 || activate)) {
             int r = (static_cast<int>(cfg.pm_pickup_rules) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.pm_pickup_rules = static_cast<PickupRuleMode>(r);
-        } else if (cursor == 5 && (dir != 0 || activate)) {
+        } else if (cursor == 6 && (dir != 0 || activate)) {
             int np = (static_cast<int>(cfg.net_profile) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.net_profile = static_cast<NetProfile>(np);
-        } else if (cursor == 6 && dir != 0) {
+        } else if (cursor == 7 && dir != 0) {
             int p = static_cast<int>(cfg.udp_port) + dir;
             cfg.udp_port = static_cast<u16>(clamp_val(p, 1024, 65535));
-        } else if (cursor == 7 && activate) {
-            cfg.active_level    = cfg.pm_arena_level;
-            act.load_level_now  = true;
-            act.target_level    = cfg.pm_arena_level;
-            act.save_config_now = true;
-            menu_open           = false;
-            act.resume_game     = true;
         } else if (cursor == 8 && activate) {
+            typing_field = 3;
+            std::snprintf(edit_buf, sizeof(edit_buf), "%s", cfg.pm_join_addr);
+        } else if (cursor == 9 && activate) {
+            cfg.active_level        = cfg.pm_arena_level;
+            act.host_partymatch_now = true;
+            act.save_config_now     = true;
+            menu_open               = false;
+            act.resume_game         = true;
+        } else if (cursor == 10 && activate) {
+            act.join_partymatch_now = true;
+            act.save_config_now     = true;
+            menu_open               = false;
+            act.resume_game         = true;
+        } else if (cursor == 11 && activate) {
+            act.join_lan_server_now = true;
+            act.refresh_partymatch  = true;
+            std::snprintf(status_msg, sizeof(status_msg), "SCANNING LAN & STUN PUBLIC IP...");
+            saved_flash = 2.0f;
+        } else if (cursor == 12 && activate) {
+            act.leave_partymatch_now = true;
+            menu_open                = false;
+            act.resume_game          = true;
+        } else if (cursor == 13 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
             cursor = 5;
@@ -2003,7 +2201,7 @@ void build_hud_and_menu_ui(
     UiBuilder ui{out_verts, max_val(aspect, 0.5f)};
 
     const bool is_6dof = (world.level.mode == LevelMode::Flight6DoF);
-    char buf[128];
+    char buf[192];
 
     // ==================== 0. OPENING BACKSTORY, SECRET CREDITS, BRIEFING, ULTRA-SECRET & ENDING ====================
     if (ui_state.cutscene == CutsceneMode::OpeningBackstory) {
@@ -2053,8 +2251,21 @@ void build_hud_and_menu_ui(
                    world.level.is_pacman_secret ? 0.34f : (is_6dof ? 0.96f : 0.86f),
                    world.level.is_pacman_secret ? 0.96f : (is_6dof ? 1.00f : 0.32f), 1.0f, false);
 
-    // Center Objective: Pac-Man Candy Counter OR Allies + Secrets + Exit/Map Piece Compass!
-    if (world.level.is_pacman_secret) {
+    // Center Objective: Live 16P PartyMatch Telemetry OR Pac-Man Candy Counter OR Campaign Allies/Exit!
+    if (world.party.role != PartyRole::Off) {
+        u32 secs = static_cast<u32>(max_val(0.0f, world.party.time_left_sec));
+        u32 mm = secs / 60u, ss = secs % 60u;
+        const char* mtag = (world.party.rule_mode == DeathmatchMode::TimedJoyTag) ? "JOY-TAG" : "LAST COOKIE";
+        f32 kbps = (world.party.role == PartyRole::Client) ? world.party.stats.kbps_in : world.party.stats.kbps_out;
+        if (world.party.role == PartyRole::Client && !world.party.connected) {
+            std::snprintf(buf, sizeof(buf), "CONNECTING TO %s... [NAT-PUNCH]", cfg.pm_join_addr);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s %02u:%02u | %u/%uP | %.0fMS | %.1fKB/S [TAB]",
+                          mtag, mm, ss, world.party.active_player_count(), world.party.max_players,
+                          world.party.stats.rtt_ms, kbps);
+        }
+        ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.019f, buf, 0.32f, 1.00f, 0.92f);
+    } else if (world.level.is_pacman_secret) {
         std::snprintf(buf, sizeof(buf), "PAC-MAN CANDIES LEFT: %u / %zu | TICKLE CHASERS!",
                       world.pac_candies_remaining(), world.pac_candies.size());
         ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.020f, buf, 1.00f, 0.88f, 0.24f);
@@ -2123,7 +2334,13 @@ void build_hud_and_menu_ui(
     }
 
     // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
-    if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
+    if (world.party.role != PartyRole::Off && world.party.banner_timer > 0.0f && world.party.status_banner[0]) {
+        f32 alpha = clamp_val(world.party.banner_timer, 0.0f, 1.0f);
+        f32 bw = clamp_val(ui.text_width(world.party.status_banner, 0.022f) + 0.06f, 0.36f, 0.84f);
+        ui.box_framed(0.5f - bw * 0.5f, 0.072f, bw, 0.048f, 0.003f,
+                      0.26f, 0.96f, 1.00f, alpha, 0.05f, 0.14f, 0.28f, alpha * 0.92f);
+        ui.text_centered_fit(0.5f, 0.085f, bw - 0.03f, 0.021f, world.party.status_banner, 0.96f, 1.00f, 0.86f, alpha);
+    } else if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
         f32 alpha = clamp_val(world.pickup_banner_timer, 0.0f, 1.0f);
         f32 bw = max_val(0.36f, ui.text_width(world.pickup_banner, 0.027f) + 0.06f);
         ui.box_framed(0.5f - bw * 0.5f, 0.082f, bw, 0.058f, 0.003f,
@@ -2507,6 +2724,70 @@ void build_hud_and_menu_ui(
                              0.78f, 0.90f, 1.0f);
     }
 
+    // ==================== 4C. LIVE 16-PLAYER PARTYMATCH SCOREBOARD & "EVERYONE WINS!" PODIUM ====================
+    if (world.party.role != PartyRole::Off && (world.scoreboard_open || world.party.round_over) && !ui_state.menu_open) {
+        ui.box_framed(0.14f, 0.085f, 0.72f, 0.720f, 0.005f, 1.00f, 0.84f, 0.24f, 0.98f, 0.04f, 0.07f, 0.16f, 0.92f);
+        ui.quad(0.14f, 0.085f, 0.72f, 0.068f, 0.48f, 0.06f, 0.14f, 0.96f);
+        if (world.party.round_over) {
+            ui.text_script_centered_fit(0.50f, 0.097f, 0.68f, 0.030f, "Everyone Wins! PartyMatch Podium!", 1.0f, 0.94f, 0.62f, 1.0f, true);
+        } else {
+            const char* rlbl = (world.party.role == PartyRole::Host) ? "HOSTING 16P PARTYMATCH" : "CONNECTED TO PARTYMATCH";
+            ui.text_centered_fit(0.50f, 0.106f, 0.68f, 0.023f, rlbl, 1.0f, 0.95f, 0.72f);
+        }
+
+        // Gather & sort active players by Friend Points descending!
+        u8 order[kMaxPartyPlayers];
+        u32 nact = 0;
+        for (u32 i = 0; i < kMaxPartyPlayers; ++i) {
+            if (world.party.players[i].active) order[nact++] = static_cast<u8>(i);
+        }
+        for (u32 a = 0; a < nact; ++a) {
+            for (u32 b = a + 1; b < nact; ++b) {
+                if (world.party.players[order[b]].friend_pts > world.party.players[order[a]].friend_pts) {
+                    u8 tmp = order[a]; order[a] = order[b]; order[b] = tmp;
+                }
+            }
+        }
+
+        ui.text_fit(0.165f, 0.164f, 0.67f, 0.015f, "RANK   PLAYER                   TYPE    STATE          FRIEND PTS", 0.98f, 0.86f, 0.34f);
+        ui.quad(0.16f, 0.186f, 0.68f, 0.002f, 0.96f, 0.78f, 0.24f, 0.70f);
+
+        const u32 max_show = min_val(nact, 16u);
+        const f32 rh = 0.032f;
+        for (u32 k = 0; k < max_show; ++k) {
+            const PartyPlayer& pl = world.party.players[order[k]];
+            f32 ry = 0.194f + static_cast<f32>(k) * rh;
+            bool is_me = (pl.id == world.party.local_id);
+            ui.quad(0.16f, ry, 0.68f, rh - 0.003f,
+                    is_me ? 0.16f : 0.07f, is_me ? 0.28f : 0.11f, is_me ? 0.42f : 0.22f, is_me ? 0.86f : 0.56f);
+            const char* st_str = (pl.state == PartyPlayerState::LaughingTag) ? "LAUGHING!"
+                               : (pl.state == PartyPlayerState::CheerSquad)  ? "CHEER SQUAD" : "COMPETING";
+            std::snprintf(buf, sizeof(buf), "#%-2u    %-16s         %-5s   %-11s    %u PTS",
+                          k + 1u, pl.name, pl.is_bot ? "BOT" : (is_me ? "YOU" : "HUMAN"),
+                          st_str, static_cast<unsigned>(pl.friend_pts));
+            f32 tr = (k == 0) ? 1.0f : (is_me ? 0.42f : 0.90f);
+            f32 tg = (k == 0) ? 0.90f : (is_me ? 1.00f : 0.95f);
+            f32 tb = (k == 0) ? 0.30f : (is_me ? 0.68f : 1.00f);
+            ui.text_fit(0.168f, ry + 0.007f, 0.66f, 0.016f, buf, tr, tg, tb);
+        }
+
+        // Bottom Network Telemetry & Public STUN Share Bar!
+        ui.quad(0.14f, 0.735f, 0.72f, 0.070f, 0.03f, 0.05f, 0.12f, 0.95f);
+        if (world.party.round_over) {
+            std::snprintf(buf, sizeof(buf), "NEXT ROUND STARTING IN %.0FS...  |  YOUR PUBLIC IP: %s",
+                          max_val(0.0f, world.party.round_end_cd), world.party.public_str);
+            ui.text_centered_fit(0.50f, 0.752f, 0.68f, 0.017f, buf, 0.36f, 1.00f, 0.64f);
+        } else {
+            std::snprintf(buf, sizeof(buf), "INTERNET IP (STUN): %s  |  UDP %u  |  %uHZ  |  IN %.1f / OUT %.1f KB/S  |  LOSS %.0f%%",
+                          world.party.public_str, static_cast<unsigned>(cfg.udp_port), world.party.stats.send_hz,
+                          world.party.stats.kbps_in, world.party.stats.kbps_out, world.party.stats.packet_loss * 100.0f);
+            ui.text_centered_fit(0.50f, 0.750f, 0.69f, 0.015f, buf, 0.44f, 0.94f, 1.00f);
+            ui.text_centered_fit(0.50f, 0.778f, 0.69f, 0.013f,
+                                 "SHARE YOUR STUN IP WITH FRIENDS TO PLAY OVER THE INTERNET (OR SAME WI-FI VIA LAN BROWSER)!",
+                                 0.86f, 0.92f, 0.98f);
+        }
+    }
+
     // ==================== 5. INTERACTIVE PROCEDURAL CONFIG MENU (ESC / F10) ====================
     if (!ui_state.menu_open) return;
 
@@ -2528,29 +2809,63 @@ void build_hud_and_menu_ui(
     i32 count = page_item_count(ui_state.page);
 
     if (ui_state.page == MenuPage::Main) {
-        std::snprintf(rows[0], sizeof(rows[0]), "RESUME CHRISTMAS DREAMS");
-        std::snprintf(rows[1], sizeof(rows[1]), "1. DIFFICULTY LEVEL : < %s >", difficulty_label(cfg.difficulty));
-        std::snprintf(rows[2], sizeof(rows[2]), "JUMP TO LEVEL (1-10): < %s > (ENTER)", level_name_short(cfg.active_level));
-        std::snprintf(rows[3], sizeof(rows[3]), "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
-        std::snprintf(rows[4], sizeof(rows[4]), "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
-        std::snprintf(rows[5], sizeof(rows[5]), "4. PARTYMATCH SETUP (16P ARENA / RULES / NET) ->");
-        std::snprintf(rows[6], sizeof(rows[6]), "5. WATCH OPENING BACKSTORY ->");
-        std::snprintf(rows[7], sizeof(rows[7]), "6. WATCH CARTOON ENDING VIDEO [F9] ->");
-        std::snprintf(rows[8], sizeof(rows[8]), "SAVE SETTINGS TO CONFIG.INI");
-        std::snprintf(rows[9], sizeof(rows[9]), "QUIT TO DESKTOP");
+        const u32 allowed_max = cfg.dev_mode_unlocked ? 10u : clamp_val(cfg.max_unlocked_level, 1u, 10u);
+        std::snprintf(rows[0],  sizeof(rows[0]),  "RESUME CHRISTMAS DREAMS");
+        std::snprintf(rows[1],  sizeof(rows[1]),  "1. DIFFICULTY LEVEL : < %s >", difficulty_label(cfg.difficulty));
+        std::snprintf(rows[2],  sizeof(rows[2]),  "PLAY LEVEL (%u/10)  : < %s >",
+                      allowed_max, level_name_short(min_val(cfg.active_level, allowed_max)));
+        std::snprintf(rows[3],  sizeof(rows[3]),  "2. CONTROLS (KEYBINDS / CONTROLLER / TOUCH) ->");
+        std::snprintf(rows[4],  sizeof(rows[4]),  "3. ADVANCED OPTIONS (SOUND / VIDEO / C64 FX) ->");
+        std::snprintf(rows[5],  sizeof(rows[5]),  "4. PARTYMATCH SETUP (16P LAN + INTERNET) ->");
+        std::snprintf(rows[6],  sizeof(rows[6]),  "5. WATCH OPENING BACKSTORY ->");
+        std::snprintf(rows[7],  sizeof(rows[7]),  (cfg.dev_mode_unlocked || cfg.campaign_completed)
+                                                      ? "6. WATCH CARTOON ENDING VIDEO ->"
+                                                      : "6. CARTOON ENDING VIDEO [LOCKED - BEAT L10]");
+        if (ui_state.typing_field == 4) {
+            char stars[20];
+            std::size_t n = min_val(std::strlen(ui_state.edit_buf), static_cast<std::size_t>(16));
+            for (std::size_t k = 0; k < n; ++k) stars[k] = '*';
+            stars[n] = '\0';
+            std::snprintf(rows[8], sizeof(rows[8]), "7. DEV PASSWORD     : [ %s_ ] (ENTER)", stars);
+        } else {
+            std::snprintf(rows[8], sizeof(rows[8]), "7. DEV MODE         : [ %s ]",
+                          cfg.dev_mode_unlocked ? "UNLOCKED! (ALL 10 LEVELS)" : "LOCKED (ENTER PASSWORD)");
+        }
+        std::snprintf(rows[9],  sizeof(rows[9]),  "SAVE SETTINGS TO CONFIG.INI");
+        std::snprintf(rows[10], sizeof(rows[10]), "QUIT TO DESKTOP");
     } else if (ui_state.page == MenuPage::PartyMatch) {
-        std::snprintf(rows[0], sizeof(rows[0]), "PARTYMATCH MODE     : < %s >",
+        std::snprintf(rows[0],  sizeof(rows[0]),  "PARTYMATCH MODE     : < %s >",
                       cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG (DEFAULT)" : "LAST SERIOUS COOKIE");
-        std::snprintf(rows[1], sizeof(rows[1]), "PARTYMATCH ARENA    : < %s >", level_name_short(cfg.pm_arena_level));
-        std::snprintf(rows[2], sizeof(rows[2]), "MAX PLAYERS         : < %u PLAYERS >", cfg.dm_max_players);
-        std::snprintf(rows[3], sizeof(rows[3]), "MATCH TIME LIMIT    : < %u MIN >", cfg.dm_time_limit_sec / 60u);
-        std::snprintf(rows[4], sizeof(rows[4]), "BONUS PICKUP RULES  : < %s >", pickup_rule_label(cfg.pm_pickup_rules));
-        std::snprintf(rows[5], sizeof(rows[5]), "SLOW-NET PROFILE    : < %s >",
+        std::snprintf(rows[1],  sizeof(rows[1]),  "PARTYMATCH ARENA    : < %s >", level_name_short(cfg.pm_arena_level));
+        std::snprintf(rows[2],  sizeof(rows[2]),  "MAX PLAYERS         : < %u PLAYERS >", cfg.dm_max_players);
+        std::snprintf(rows[3],  sizeof(rows[3]),  "AI GINGERBREAD BOTS : < %u BOTS >", cfg.pm_bot_count);
+        std::snprintf(rows[4],  sizeof(rows[4]),  "MATCH TIME LIMIT    : < %u MIN >", cfg.dm_time_limit_sec / 60u);
+        std::snprintf(rows[5],  sizeof(rows[5]),  "BONUS PICKUP RULES  : < %s >", pickup_rule_label(cfg.pm_pickup_rules));
+        std::snprintf(rows[6],  sizeof(rows[6]),  "SLOW-NET PROFILE    : < %s >",
                       cfg.net_profile == NetProfile::SlowNet20Hz ? "SLOW-NET 20HZ (<6.5KB/S)"
                       : (cfg.net_profile == NetProfile::Normal30Hz ? "NORMAL 30HZ" : "AUTO ADAPTIVE"));
-        std::snprintf(rows[6], sizeof(rows[6]), "UDP PORT            : < %u >", static_cast<unsigned>(cfg.udp_port));
-        std::snprintf(rows[7], sizeof(rows[7]), "PLAY SELECTED PARTYMATCH ARENA NOW!");
-        std::snprintf(rows[8], sizeof(rows[8]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[7],  sizeof(rows[7]),  "UDP PORT            : < %u >", static_cast<unsigned>(cfg.udp_port));
+        if (ui_state.typing_field == 3) {
+            std::snprintf(rows[8], sizeof(rows[8]), "JOIN IP:PORT        : [ %s_ ] (TYPE + ENTER)", ui_state.edit_buf);
+        } else {
+            std::snprintf(rows[8], sizeof(rows[8]), "JOIN IP:PORT        : [ %s ] (ENTER TO EDIT)", cfg.pm_join_addr);
+        }
+        std::snprintf(rows[9],  sizeof(rows[9]),  ">>> HOST 16P PARTYMATCH (LAN + INTERNET) <<<");
+        std::snprintf(rows[10], sizeof(rows[10]), ">>> JOIN IP:PORT (INTERNET NAT-PUNCH / DIRECT) <<<");
+        if (!world.party.lan_servers.empty()) {
+            char lan_ip[32];
+            format_net_addr(world.party.lan_servers[0].addr, lan_ip, sizeof(lan_ip));
+            std::snprintf(rows[11], sizeof(rows[11]), ">>> JOIN LAN: %s (%u/%uP %s) <<<",
+                          lan_ip, static_cast<unsigned>(world.party.lan_servers[0].player_count),
+                          static_cast<unsigned>(world.party.lan_servers[0].max_players),
+                          level_name_short(world.party.lan_servers[0].arena_level));
+        } else {
+            std::snprintf(rows[11], sizeof(rows[11]), "REFRESH LAN SERVERS & PUBLIC STUN IP (0 LAN FOUND)");
+        }
+        std::snprintf(rows[12], sizeof(rows[12]), world.party.role != PartyRole::Off
+                                                      ? "LEAVE ACTIVE PARTYMATCH (RETURN TO CAMPAIGN)"
+                                                      : "RETURN TO SOLO CAMPAIGN");
+        std::snprintf(rows[13], sizeof(rows[13]), "<- BACK TO MAIN MENU");
     } else if (ui_state.page == MenuPage::Controls) {
         std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", control_device_label(cfg.control_device));
         std::snprintf(rows[1],  sizeof(rows[1]),  "TOUCH HUD OVERLAY   : < %s >", cfg.touch_hud_overlay ? "ON" : "OFF");
@@ -2582,12 +2897,12 @@ void build_hud_and_menu_ui(
                       cfg.fullscreen ? "FULLSCREEN (DIRECT)" : "WINDOWED");
         std::snprintf(rows[5],  sizeof(rows[5]),  "   VIDEO RESOLUTION : < %s >", resolution_preset_label(cfg.res_preset));
         if (ui_state.typing_field == 1) {
-            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM WIDTH     : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
+            std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM WIDTH     : [ %.8s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
         } else {
             std::snprintf(rows[6], sizeof(rows[6]), "   CUSTOM WIDTH     : [ %u ] (ENTER TO TYPE)", cfg.window_width);
         }
         if (ui_state.typing_field == 2) {
-            std::snprintf(rows[7], sizeof(rows[7]), "   CUSTOM HEIGHT    : [ %s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
+            std::snprintf(rows[7], sizeof(rows[7]), "   CUSTOM HEIGHT    : [ %.8s_ ] (TYPE DIGITS + ENTER)", ui_state.edit_buf);
         } else {
             std::snprintf(rows[7], sizeof(rows[7]), "   CUSTOM HEIGHT    : [ %u ] (ENTER TO TYPE)", cfg.window_height);
         }
@@ -2622,7 +2937,8 @@ void build_hud_and_menu_ui(
     for (i32 r = 0; r < count; ++r) {
         f32 ry = list_top + static_cast<f32>(r) * row_h;
         bool sel = (r == ui_state.cursor);
-        bool is_apply = (ui_state.page == MenuPage::Advanced && r == 18);
+        bool is_apply = (ui_state.page == MenuPage::Advanced && r == 18) ||
+                        (ui_state.page == MenuPage::PartyMatch && (r == 9 || r == 10));
         if (sel) {
             ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0025f, 1.0f, 0.84f, 0.24f, 1.0f,
                           is_apply ? 0.08f : 0.42f, is_apply ? 0.48f : 0.08f, is_apply ? 0.22f : 0.14f, 0.96f);
@@ -2637,9 +2953,13 @@ void build_hud_and_menu_ui(
         }
     }
 
-    // Bottom Menu Footer / Saved Status + Tiny Hidden "CDi" Easter Egg Crest!
+    // Bottom Menu Footer / Saved Status + Live STUN Public IP (PartyMatch) + Tiny Hidden "CDi" Easter Egg Crest!
     if (ui_state.saved_flash > 0.0f && ui_state.status_msg[0]) {
         ui.text_centered_fit(0.49f, 0.835f, 0.56f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
+    } else if (ui_state.page == MenuPage::PartyMatch) {
+        std::snprintf(buf, sizeof(buf), "YOUR INTERNET IP (STUN): %s  |  LAN: %zu  |  TAB: SCOREBOARD  |  --dedicated FOR CLOUD",
+                      world.party.public_str, world.party.lan_servers.size());
+        ui.text_centered_fit(0.49f, 0.838f, 0.58f, 0.015f, buf, 0.36f, 0.96f, 1.00f);
     } else if (ui_state.page == MenuPage::Controls && pad_label && pad_label[0]) {
         std::snprintf(buf, sizeof(buf), "CONTROLLER ACTIVE: %s  |  RT:FIRE  LT:SCOPE  LB/RB:GUN  A:JUMP  B:CROUCH  START:MENU", pad_label);
         ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, buf, 0.28f, 1.00f, 0.62f);

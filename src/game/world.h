@@ -5,6 +5,7 @@
 #include "core/config.h"
 #include "core/math.h"
 #include "gfx/gpu_types.h"
+#include "net/partymatch.h"
 #include "sim/dof6_controller.h"
 #include "sim/fps_controller.h"
 #include "sim/level_gen.h"
@@ -269,9 +270,18 @@ struct GameWorld {
     f32  weapon_recoil = 0.0f;
     u64  tick_count    = 0;
 
+    // Live M2 16-Player Slow-Network UDP PartyMatch (Internet + LAN + STUN NAT Punch + AI Bots)!
+    PartyMatchSession party{};
+    bool              scoreboard_open   = false;
+    bool              party_level_dirty = false;  // Set when Client receives WELCOME seed -> upload GPU static mesh!
+
     void load_level(LevelMode mode, u64 seed);
     void load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules = PickupRuleMode::All7Standard);
     void load_pacman_secret_level(u32 from_level_1_to_10, u64 seed);
+    bool start_partymatch_host(const Config& cfg, u64 seed, bool dedicated = false);
+    bool join_partymatch_client(const char* ip_port, const Config& cfg);
+    void leave_partymatch();
+    void step_partymatch_net(f64 now_sec, const UnifiedInput& in, const Config& cfg);
     void step(const UnifiedInput& in, const Config& cfg);
     void add_score(u32 pts, const char* reason);
     void emit_sfx(SfxKind kind, const Vec3& pos, const Vec3& vel = {}, f32 gain = 1.0f, f32 pitch = 1.0f, bool is_2d = false, u8 extra = 0);
