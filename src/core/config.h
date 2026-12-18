@@ -166,10 +166,11 @@ struct Config {
     f32              fov_6dof          = 105.0f;
     u32              fps_cap           = 0;  // 0 = uncapped
 
-    // Slow-Network UDP
+    // Slow-Network UDP & Arcade High Score
     NetProfile net_profile  = NetProfile::Auto;
     u32        net_max_kbps = 20;
     u16        udp_port     = 27125;  // Dec 25!
+    u32        high_score   = 0;
 };
 
 f32         treat_jar_invincibility_sec(DifficultyLevel d);

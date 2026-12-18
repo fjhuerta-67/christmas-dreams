@@ -15,9 +15,10 @@ enum class MenuPage : u8 {
 };
 
 enum class CutsceneMode : u8 {
-    None          = 0,  // Live gameplay / Config Menu
-    LevelBriefing = 1,  // Old-school Gingerbread Man pre-level briefing + 8-bit chiptune!
-    CartoonEnding = 2,  // 5-scene limited-motion old-school cartoon ending + finale chiptune!
+    None              = 0,  // Live gameplay / Config Menu
+    LevelBriefing     = 1,  // Old-school Gingerbread Man pre-level briefing + 8-bit chiptune!
+    CartoonEnding     = 2,  // 5-scene limited-motion old-school cartoon ending + finale chiptune!
+    UltraSecretSplash = 3,  // "YOU FOUND THE ULTRA SECRET LEVEL!" + 8-Bit Dancing Gingerbread Man!
 };
 
 struct MenuActions {
@@ -62,7 +63,8 @@ struct UiState {
 
     void start_level_briefing(u32 level_1_to_10);
     void start_cartoon_ending();
-    // Advances active Briefing / Cartoon Ending; returns true while cutscene owns the screen.
+    void start_ultra_secret_splash(u32 from_level_1_to_10);
+    // Advances active Briefing / Cartoon Ending / Ultra-Secret Splash; returns true while cutscene owns the screen.
     bool step_cutscene(const MenuEvents& ev, f32 dt);
 
     // Updates menu state from keyboard/mouse events; returns actions for the host shell.

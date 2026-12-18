@@ -212,7 +212,8 @@ void sculpt_weapon_viewmodel(
     const Quat& cam_rot,
     f32 sim_time,
     f32 recoil,
-    bool draw_gun = true);
+    bool draw_gun = true,
+    bool draw_crosshair = true);
 
 // Playable 3rd-Person Toy-Story Hero Avatars ('V' key toggles 1st-Person <-> 3rd-Person in BOTH modes!).
 void sculpt_gingerbread_hero(

@@ -64,6 +64,7 @@ void test_config_roundtrip() {
     src.spatial_mode        = SpatialAudioMode::OpenHrtfHeadphones;
     src.bleep_style         = BleepStyle::SleighBell;
     src.udp_port            = 27125;
+    src.high_score          = 42500u;
 
     const char* tmp_path = "/tmp/christmas_dreams_test_config.ini";
 #ifdef _WIN32
@@ -85,6 +86,7 @@ void test_config_roundtrip() {
     CHECK(dst.spatial_mode == SpatialAudioMode::OpenHrtfHeadphones);
     CHECK(dst.bleep_style == BleepStyle::SleighBell);
     CHECK(dst.udp_port == 27125);
+    CHECK(dst.high_score == 42500u);
     std::remove(tmp_path);
 
     // Verify locked default options.
@@ -950,6 +952,175 @@ void test_dashboard_config_menu_and_treat_jar() {
             }
             CHECK(dj_cnt >= 4u && tr_cnt >= 4u);
         }
+    }
+
+    // 16. Verify M1.21: 2-Step Sniper Zoom, Option C Eaten+BURP Sequence, Ultra-Secret Pac-Man Maze + Tickle & Arcade Score!
+    {
+        // 16A: 2-Step Rooftop Sniper Scope Zoom (RMB hold -> 2.5x, 'Z' cycle -> 2.5x -> 5.0x -> 1.0x), narrowed FOV & live target lock-on!
+        GameWorld zw{};
+        zw.load_level_index(1u, 20261225ULL);
+        zw.targets.clear();
+        // Stand up on the clear NW Sniper Rooftop looking East (+X) across the open town square (35m clear sightline!)
+        zw.fps.reset({-21.5f, 5.8f, -18.0f}, -kPi * 0.5f);
+        for (int i = 0; i < 20; ++i) zw.step(idle, cfg);
+        TargetEntity far_elf{};
+        far_elf.kind       = CastKind::GigglyElf;
+        far_elf.base_pos   = zw.fps.eye_position() + zw.fps.camera_rotation().forward() * 35.0f;
+        far_elf.pos        = far_elf.base_pos;
+        far_elf.radius     = 1.0f;
+        far_elf.max_joy    = 60.0f;
+        far_elf.patrol_amp = 0.0f;
+        zw.targets.push_back(far_elf);
+
+        SceneUniforms u_norm{}, u_zoom{};
+        zw.fill_scene_uniforms(cfg, zw.curr_cam_pos, zw.curr_cam_rot, 16.0f / 9.0f, false, 2, u_norm);
+
+        UnifiedInput ztap{}; ztap.zoom_cycle = true;
+        zw.step(ztap, cfg);  // 1x -> 2.5x
+        for (int i = 0; i < 30; ++i) zw.step(idle, cfg);
+        CHECK(zw.zoom_toggle_level == 1u && zw.zoom_mag > 2.35f && zw.zoom_mag < 2.65f);
+        CHECK(zw.scope_has_target && zw.scope_dist > 32.0f && zw.scope_dist < 38.0f);
+        zw.step(ztap, cfg);  // 2.5x -> 5.0x
+        for (int i = 0; i < 30; ++i) zw.step(idle, cfg);
+        CHECK(zw.zoom_toggle_level == 2u && zw.zoom_mag > 4.80f);
+        zw.fill_scene_uniforms(cfg, zw.curr_cam_pos, zw.curr_cam_rot, 16.0f / 9.0f, false, 2, u_zoom);
+        CHECK(std::fabs(u_zoom.view_proj.m[5]) > std::fabs(u_norm.view_proj.m[5]) * 4.0f);  // True optical FOV zoom magnification!
+
+        UiState zui{};
+        std::vector<UiVertex> zv;
+        build_hud_and_menu_ui(zw, cfg, zui, 16.0f / 9.0f, 120.0f, "HDR-EDR", zv);
+        CHECK(zv.size() > 1500u);  // Peppermint & Brass Sniper Scope overlay rendered!
+        zw.step(ztap, cfg);        // 5.0x -> Off
+        CHECK(zw.zoom_toggle_level == 0u);
+
+        // 16B: Option C Eaten Sequence (Beat 1 3D Chomp-Cam + Crumbs -> Beat 2 Bite Cartoon + BURP! -> Oven DING Respawn & 0-Lives Game Over!)
+        GameWorld ew{};
+        ew.load_level_index(1u, 20261225ULL);
+        CHECK(ew.lives == 3 && !ew.is_eaten());
+        ew.start_eaten_sequence(0);
+        CHECK(ew.eaten_phase == EatenPhase::ChompCam3D);
+        CHECK(ew.eaten_crumbs.size() == 28u && ew.crunch_events == 1u);
+        CHECK(ew.lives == 2 && ew.lives_lost_in_level == 1u);
+
+        bool saw_cartoon = false, saw_burp = false;
+        std::vector<UiVertex> euv;
+        for (int i = 0; i < 240; ++i) {
+            ew.step(idle, cfg);
+            if (ew.eaten_phase == EatenPhase::BiteCartoon) {
+                saw_cartoon = true;
+                if (ew.burp_events > 0u) {
+                    saw_burp = true;
+                    build_hud_and_menu_ui(ew, cfg, zui, 16.0f / 9.0f, 120.0f, "HDR-EDR", euv);
+                }
+            }
+            if (!ew.is_eaten()) break;
+        }
+        CHECK(saw_cartoon && saw_burp && !euv.empty());
+        CHECK(!ew.is_eaten() && ew.oven_ding_events == 1u && ew.invincible_timer > 2.0f && ew.crumb_meter > 99.0f);
+
+        // Drain remaining lives -> 0 lives enters Cartoon Oven Game Over screen; Space/Enter sets rebake_requested!
+        ew.lives = 1;
+        ew.start_eaten_sequence(0);
+        for (int i = 0; i < 260; ++i) ew.step(idle, cfg);
+        CHECK(ew.eaten_phase == EatenPhase::GameOver && ew.lives == 0);
+        UnifiedInput rebake_in{}; rebake_in.respawn_press = true;
+        ew.step(rebake_in, cfg);
+        CHECK(ew.rebake_requested);
+
+        // Verify 48 kHz procedural CRUNCH, BURP & Oven DING SFX all synthesize audible non-silent PCM!
+        ChiptuneAudio sfx{};
+        sfx.set_volumes(0.95f, 0.0f, 1.0f);
+        sfx.set_track(ChiptuneTrack::Silent);
+        std::vector<i16> spcm(4096 * 2);
+        auto sfx_peak = [&]() -> i32 {
+            i32 pk = 0;
+            for (i16 s : spcm) { i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s); if (a > pk) pk = a; }
+            return pk;
+        };
+        sfx.trigger_crunch();
+        sfx.render_stereo_i16(spcm.data(), 4096);
+        CHECK(sfx_peak() > 1500);
+        sfx.trigger_burp();
+        sfx.render_stereo_i16(spcm.data(), 4096);
+        CHECK(sfx_peak() > 1500);
+        sfx.trigger_oven_ding();
+        sfx.render_stereo_i16(spcm.data(), 4096);
+        CHECK(sfx_peak() > 1500);
+
+        // 16C: Ultra-Secret Psychedelic 3D Pac-Man Candy Maze (Hidden Portal on EVERY Level L1..L10, 8-Bit Dance Splash & Tickle Struggle!)
+        for (u32 lv = 1u; lv <= 10u; ++lv) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+            CHECK(ld.has_ultra_secret_portal);
+        }
+        GameWorld pw{};
+        pw.load_level_index(1u, 20261225ULL);
+        pw.fps.reset(pw.level.ultra_secret_portal_pos, 0.0f);
+        pw.step(idle, cfg);
+        CHECK(pw.ultra_secret_triggered && pw.score >= 1500u);
+
+        // Verify 8-Bit Dancing Gingerbread Man Ultra-Secret Splash screen renders cleanly & auto-advances!
+        UiState splash_ui{};
+        splash_ui.start_ultra_secret_splash(1u);
+        CHECK(splash_ui.cutscene == CutsceneMode::UltraSecretSplash);
+        MenuEvents noop_ev{};
+        CHECK(splash_ui.step_cutscene(noop_ev, 1.2f));
+        std::vector<UiVertex> spv;
+        build_hud_and_menu_ui(pw, cfg, splash_ui, 16.0f / 9.0f, 120.0f, "HDR-EDR", spv);
+        CHECK(spv.size() > 3000u && (spv.size() % 3 == 0));
+        CHECK(!splash_ui.step_cutscene(noop_ev, 3.0f));  // Auto-warps into Pac-Man maze at 3.8s!
+
+        // Load Ultra-Secret Pac-Man Maze -> verify 6 chasers, >= 90 candies, eating candy, Tickle Struggle & All-Candies Victory!
+        pw.load_pacman_secret_level(1u, 20261225ULL);
+        CHECK(pw.level.is_pacman_secret && pw.level.level_index == 11u);
+        CHECK(pw.targets.size() == 6u && pw.pac_candies.size() >= 90u);
+        u32 init_rem = pw.pac_candies_remaining();
+        u32 score_before_candy = pw.score;
+        pw.fps.reset(pw.pac_candies[0].pos, 0.0f);
+        pw.step(idle, cfg);
+        CHECK(pw.pac_candies_remaining() == init_rem - 1u && pw.score > score_before_candy);
+
+        // Get caught by chaser 0 (after spawn invincibility) -> enters Tickle Struggle -> mash 5x -> bursts out laughing (+400)!
+        pw.invincible_timer = 0.0f;
+        pw.targets[0].pos   = pw.fps.pos;
+        pw.targets[0].state_timer = 0.0f;
+        pw.step(idle, cfg);
+        CHECK(pw.tickle_chaser_idx == 0);
+        std::vector<UiVertex> tv;
+        build_hud_and_menu_ui(pw, cfg, zui, 16.0f / 9.0f, 120.0f, "HDR-EDR", tv);
+        CHECK(tv.size() > 1500u);  // Tickle Struggle Laugh Meter UI rendered!
+        u32 score_before_tickle = pw.score;
+        UnifiedInput mash_on{}, mash_off{};
+        mash_on.tickle_press = true;
+        for (int m = 0; m < 6; ++m) {
+            pw.step(mash_on, cfg);
+            pw.step(mash_off, cfg);
+        }
+        CHECK(pw.tickle_chaser_idx == -1 && pw.targets[0].state_timer > 4.0f && pw.score >= score_before_tickle + 400u);
+
+        // Eat final remaining candy -> Victory (+5000 pts, +2 lives, pac_return_requested)!
+        for (std::size_t k = 0; k + 1u < pw.pac_candies.size(); ++k) pw.pac_candies[k].active = false;
+        i32 lives_before_win = pw.lives;
+        u32 score_before_win = pw.score;
+        pw.fps.reset(pw.pac_candies.back().pos, 0.0f);
+        pw.step(idle, cfg);
+        CHECK(pw.pac_victory && pw.lives == min_val(9, lives_before_win + 2) && pw.score >= score_before_win + 5000u);
+        for (int i = 0; i < 210; ++i) pw.step(idle, cfg);
+        CHECK(pw.pac_return_requested);
+
+        // 16D: Arcade Score System (Enemy Combo Multiplier, Party Stations +500, Secrets +1000, Speed + No-Death Clear Bonus!)
+        GameWorld scw{};
+        scw.load_level_index(1u, 20261225ULL);
+        CHECK(scw.score == 0u && scw.combo_mult == 1u);
+        // Touch a secret alcove -> +1000!
+        scw.fps.reset(scw.level.secrets[1].center, 0.0f);
+        scw.step(idle, cfg);
+        CHECK(scw.score >= 1000u);
+        // Reach Exit Gate with 0 lives lost -> Speed Clear + Perfect Cookie Bonus (+3000 + speed + 1000)!
+        u32 pre_exit = scw.score;
+        scw.fps.reset(scw.level.exit_pos, 0.0f);
+        scw.step(idle, cfg);
+        CHECK(scw.exit_gate_reached && scw.level_clear_scored && scw.score >= pre_exit + 4000u);
     }
 }
 

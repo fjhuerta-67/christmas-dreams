@@ -128,6 +128,7 @@ const char* level_name_short(u32 level_1_to_10) {
         case 8:  return "L8 COMET TRENCH (6DOF)";
         case 9:  return "L9 NEON GIFT VAULT";
         case 10: return "L10 SANTAS WORKSHOP";
+        case 11: return "ULTRA SECRET PAC-MAN!";
         default: return "L1 PEPPERMINT OUTPOST";
     }
 }
@@ -237,6 +238,8 @@ void apply_kv(const char* key, const char* val, Config& c) {
         else if (eq(val, "full_psychedelic")) c.demoscene_fx = DemosceneFxLevel::FullPsychedelic;
     } else if (eq(key, "active_level")) {
         c.active_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
+    } else if (eq(key, "high_score")) {
+        c.high_score = static_cast<u32>(std::strtoul(val, nullptr, 10));
     } else if (eq(key, "pm_arena_level")) {
         c.pm_arena_level = clamp_val(static_cast<u32>(std::strtoul(val, nullptr, 10)), 1u, 10u);
     } else if (eq(key, "pm_pickup_rules")) {
@@ -501,7 +504,8 @@ bool save_config(const char* path, const Config& c) {
         "[network]\n"
         "net_profile = %s\n"
         "net_max_kbps = %u\n"
-        "udp_port = %u\n",
+        "udp_port = %u\n"
+        "high_score = %u\n",
         diff_str(c.difficulty),
         c.active_level,
         c.third_person ? "on" : "off",
@@ -551,7 +555,8 @@ bool save_config(const char* path, const Config& c) {
         bleep_str(c.bleep_style),
         net_profile_str(c.net_profile),
         c.net_max_kbps,
-        static_cast<unsigned>(c.udp_port));
+        static_cast<unsigned>(c.udp_port),
+        c.high_score);
     std::fclose(f);
     return true;
 }

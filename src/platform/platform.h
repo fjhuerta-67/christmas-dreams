@@ -28,7 +28,8 @@ struct PlatformInputState {
     f32 raw_mouse_dy = 0.0f;
 
     // Edge-triggered actions.
-    i32  req_weapon      = -1;     // Keys '1'..'4' -> 0..3 Friendship Arsenal
+    i32  req_weapon      = -1;     // Keys '1'..'5' -> 0..4 Friendship Arsenal
+    bool req_zoom_cycle  = false;  // Key 'Z' (or wheel while RMB held) -> cycle 1x -> 2.5x -> 5x Sniper Zoom!
     bool req_toggle_mode = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
     bool req_mode_fps    = false;  // Key 'F1'
     bool req_mode_6dof   = false;  // Key 'F2'

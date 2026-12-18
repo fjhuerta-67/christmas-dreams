@@ -1116,7 +1116,7 @@ bool RendererVk::draw_frame(
     pi.pSwapchains        = &swapchain;
     pi.pImageIndices      = &img_idx;
     VkResult pres = vk.QueuePresentKHR(graphics_queue, &pi);
-    if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR || win.resized) {
+    if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) {
         vk.DeviceWaitIdle(device);
         destroy_swapchain_and_targets();
         create_swapchain_and_targets(win.width, win.height, cfg);

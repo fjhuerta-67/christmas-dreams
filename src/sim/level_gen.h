@@ -61,8 +61,13 @@ struct LockedDoorSpawn {
     f32      open_height = 8.5f;
 };
 
+struct PacCandySpawn {
+    Vec3 pos;
+    bool power = false;
+};
+
 struct LevelData {
-    u32                           level_index    = 1;  // 1..10 distinct ChristmasLand worlds!
+    u32                           level_index    = 1;  // 1..10 main worlds, 11 = Ultra-Secret Pac-Man Maze!
     LevelMode                     mode           = LevelMode::OnFootFPS;
     u64                           seed           = 1225ULL;
     u32                           level_checksum = 0;
@@ -79,19 +84,26 @@ struct LevelData {
     std::vector<SpecialPropSpawn> special_props;
     std::vector<KeySpawn>         keys;
     std::vector<LockedDoorSpawn>  locked_doors;
+    std::vector<PacCandySpawn>    pac_candies;
     Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                          has_map_piece  = false;
     Vec3                          exit_pos       = {0.0f, 0.0f, 0.0f};
     bool                          has_exit       = false;
+    Vec3                          ultra_secret_portal_pos = {0.0f, 0.0f, 0.0f};
+    bool                          has_ultra_secret_portal = false;
+    bool                          is_pacman_secret        = false;
 };
 
 // Generates any of the 10 distinct 5-10 minute procedural ChristmasLand mega-maps (L1-L10)
-// with strict FPS / Pure 6DoF separation, 3 Secret Areas each, and visible physical boundaries!
+// with strict FPS / Pure 6DoF separation, Secret Areas, and hidden Ultra-Secret Pac-Man Portal!
 void generate_level_by_index(
     u32 level_1_to_10,
     u64 seed,
     LevelData& out,
     PickupRuleMode pickup_rules = PickupRuleMode::All7Standard);
+
+// Generates the Ultra-Secret Psychedelic 3D Pac-Man Candy Maze unique to each level L1..L10!
+void generate_pacman_secret_level(u32 from_level_1_to_10, u64 seed, LevelData& out);
 
 // Backwards-compatible helper (maps OnFootFPS -> L1, Flight6DoF -> L3).
 void generate_level(LevelMode mode, u64 seed, LevelData& out);

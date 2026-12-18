@@ -86,9 +86,38 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     projectiles.clear();
     bubbles.clear();
     confetti_bursts.clear();
+    eaten_crumbs.clear();
     has_jetpack        = false;
     bubble_spawn_accum = 0.0f;
     bubble_pop_events  = 0;
+    crunch_events      = 0;
+    burp_events        = 0;
+    oven_ding_events   = 0;
+    zoom_toggle_level    = 0;
+    zoom_mag             = 1.0f;
+    scope_dist           = 0.0f;
+    scope_has_target     = false;
+    eaten_phase          = EatenPhase::Alive;
+    eaten_timer          = 0.0f;
+    eaten_second_crunch  = false;
+    eaten_burp_fired     = false;
+    rebake_requested     = false;
+    pac_candies.clear();
+    ultra_secret_triggered = false;
+    ultra_secret_used      = false;
+    pac_victory            = false;
+    pac_victory_timer      = 0.0f;
+    pac_return_requested   = false;
+    tickle_chaser_idx      = -1;
+    tickle_progress        = 0.0f;
+    tickle_timer           = 0.0f;
+    prev_tickle_down       = false;
+    combo_mult             = 1;
+    combo_timer            = 0.0f;
+    lives_lost_in_level    = 0;
+    level_clear_scored     = false;
+    score_popup_timer      = 0.0f;
+    score_popup[0]         = '\0';
 
     pickups.clear();
     pickups.reserve(level.pickups.size());
@@ -172,6 +201,106 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     prev_tp_t     = curr_tp_t;
 }
 
+void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
+    pac_return_level = clamp_val(from_level_1_to_10, 1u, 10u);
+    generate_pacman_secret_level(pac_return_level, seed, level);
+
+    fps.reset(level.spawn_pos, 0.0f);
+    dof6.reset(level.spawn_pos, level.spawn_rot);
+
+    targets.clear();
+    for (const auto& sp : level.targets) {
+        TargetEntity e{};
+        e.kind            = sp.kind;
+        e.base_pos        = sp.pos;
+        e.pos             = sp.pos;
+        e.patrol_axis     = sp.patrol_axis;
+        e.patrol_amp      = sp.patrol_amp;
+        e.patrol_speed    = sp.patrol_speed;
+        e.radius          = sp.radius;
+        e.max_joy         = sp.max_joy;
+        e.attack_cooldown = 0.8f;
+        targets.push_back(e);
+    }
+    pac_candies.clear();
+    pac_candies.reserve(level.pac_candies.size());
+    for (const auto& c : level.pac_candies) {
+        pac_candies.push_back({c.pos, true, c.power});
+    }
+    pickups.clear();
+    projectiles.clear();
+    bubbles.clear();
+    confetti_bursts.clear();
+    eaten_crumbs.clear();
+    secret_found.clear();
+    special_cooldown.clear();
+    key_collected.clear();
+    door_unlocked.clear();
+    door_open_t.clear();
+    rebuild_active_colliders();
+
+    crumb_meter            = 100.0f;
+    invincible_timer       = 2.0f;  // 2s head-start out of spawn!
+    super_cocoa_timer      = 0.0f;
+    fx_halluc_timer        = 99.0f;
+    fx_disco_timer         = 0.0f;
+    disco_drop_t           = 0.0f;
+    eaten_phase            = EatenPhase::Alive;
+    eaten_timer            = 0.0f;
+    ultra_secret_triggered = false;
+    pac_victory            = false;
+    pac_victory_timer      = 0.0f;
+    pac_return_requested   = false;
+    tickle_chaser_idx      = -1;
+    tickle_progress        = 0.0f;
+    tickle_timer           = 0.0f;
+    prev_tickle_down       = false;
+    zoom_toggle_level      = 0;
+    zoom_mag               = 1.0f;
+    automap_open           = true;  // Classic Pac-Man radar open in corner!
+    sim_time               = 0.0f;
+    fire_cooldown          = 0.0f;
+    weapon_recoil          = 0.0f;
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "EAT ALL %zu CANDIES! TICKLE CHASERS!", pac_candies.size());
+    pickup_banner_timer    = 3.6f;
+
+    curr_cam_pos  = fps.eye_position();
+    curr_cam_rot  = fps.camera_rotation();
+    curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
+    prev_cam_pos  = curr_cam_pos;
+    prev_cam_rot  = curr_cam_rot;
+    prev_body_pos = curr_body_pos;
+    curr_tp_t     = third_person ? 1.0f : 0.0f;
+    prev_tp_t     = curr_tp_t;
+}
+
+void GameWorld::add_score(u32 pts, const char* reason) {
+    if (pts == 0u) return;
+    score += pts;
+    score_popup_timer = 2.0f;
+    if (reason && reason[0]) {
+        std::snprintf(score_popup, sizeof(score_popup), "+%u %s", pts, reason);
+    } else {
+        std::snprintf(score_popup, sizeof(score_popup), "+%u PTS!", pts);
+    }
+}
+
+void GameWorld::award_level_clear_bonus() {
+    if (level_clear_scored) return;
+    level_clear_scored = true;
+    u32 time_pts     = (sim_time < 300.0f) ? static_cast<u32>((300.0f - sim_time) * 20.0f) : 0u;
+    u32 no_death_pts = (lives_lost_in_level == 0u) ? 3000u : 0u;
+    u32 all_ally_pts = (!targets.empty() && allies_count() == targets.size()) ? 2500u : 0u;
+    u32 total        = time_pts + no_death_pts + all_ally_pts + 1000u;
+    add_score(total, no_death_pts ? "CLEAR + PERFECT COOKIE!" : "SPEED CLEAR BONUS!");
+}
+
+u32 GameWorld::pac_candies_remaining() const {
+    u32 rem = 0u;
+    for (const auto& c : pac_candies) if (c.active) ++rem;
+    return rem;
+}
+
 const char* GameWorld::active_weapon_name() const {
     switch (active_weapon) {
         case WeaponSlot::ChristmasFlute:          return "1:Christmas Flute";
@@ -207,6 +336,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     face_bleep_timer    = max_val(0.0f, face_bleep_timer - kSimDt);
     pickup_banner_timer  = max_val(0.0f, pickup_banner_timer - kSimDt);
     locked_hint_cooldown = max_val(0.0f, locked_hint_cooldown - kSimDt);
+    score_popup_timer    = max_val(0.0f, score_popup_timer - kSimDt);
+    if (combo_timer > 0.0f) {
+        combo_timer = max_val(0.0f, combo_timer - kSimDt);
+        if (combo_timer <= 0.0f) combo_mult = 1u;
+    }
     for (f32& cd : special_cooldown) cd = max_val(0.0f, cd - kSimDt);
 
     if (in.select_weapon >= 0 && in.select_weapon <= 4) {
@@ -221,6 +355,281 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             std::snprintf(pickup_banner, sizeof(pickup_banner), "LOCKED! %s", kLockHint[in.select_weapon]);
             pickup_banner_timer = 2.4f;
         }
+    }
+
+    // Step flying 3D Gingerbread Crumb / Gumdrop Explosion particles (visible during & after Chomp-Cam!)
+    for (std::size_t ci = 0; ci < eaten_crumbs.size(); ) {
+        auto& cp = eaten_crumbs[ci];
+        cp.age += kSimDt;
+        if (cp.age >= cp.max_age) {
+            eaten_crumbs[ci] = eaten_crumbs.back();
+            eaten_crumbs.pop_back();
+            continue;
+        }
+        cp.vel.y -= 14.5f * kSimDt;
+        cp.pos   += cp.vel * kSimDt;
+        if (cp.pos.y < 0.12f) {
+            cp.pos.y = 0.12f;
+            cp.vel.y = std::fabs(cp.vel.y) * 0.35f;
+            cp.vel.x *= 0.72f;
+            cp.vel.z *= 0.72f;
+        }
+        ++ci;
+    }
+
+    // Option C "Eaten!" Sequence State Machine (Beat 1: 3D Chomp-Cam -> Beat 2: Bite Cartoon + *BUUUURP!* -> Oven Respawn / Game Over!)
+    if (eaten_phase != EatenPhase::Alive) {
+        zoom_toggle_level = 0;
+        zoom_mag          = 1.0f;
+        scope_has_target  = false;
+        eaten_timer      += kSimDt;
+
+        // Orbiting 3D slow-mo Chomp-Cam looking right down at the cookie crumb burst & hungry attacker!
+        f32 ang  = eaten_timer * 1.15f + 0.6f;
+        f32 dist = 4.6f + min_val(eaten_timer, 1.2f) * 1.4f;
+        Vec3 focus = lerp(eaten_spot, eaten_attacker_pos, 0.32f) + Vec3{0.0f, 0.85f, 0.0f};
+        Vec3 want  = focus + Vec3{std::cos(ang) * dist, 1.85f + min_val(eaten_timer, 1.2f) * 0.65f, std::sin(ang) * dist};
+        // Wall-safe spring-arm pull-in so Chomp-Cam never clips behind a wall!
+        Vec3 wd = want - focus;
+        f32  wl = length(wd);
+        if (wl > 0.1f) {
+            Vec3 wdir = wd * (1.0f / wl);
+            f32  bt   = wl;
+            for (const auto& box : active_colliders) {
+                f32 ht = 0.0f;
+                if (ray_vs_aabb(focus, wdir, bt, box, ht)) bt = ht;
+            }
+            want = focus + wdir * max_val(bt - 0.40f, 1.1f);
+        }
+        curr_cam_pos = want;
+        Vec3 look_d  = normalize_or(focus - curr_cam_pos, {0.0f, 0.0f, -1.0f});
+        curr_cam_rot = Quat::from_yaw_pitch(std::atan2(-look_d.x, -look_d.z), std::asin(clamp_val(look_d.y, -0.85f, 0.85f)));
+
+        if (eaten_phase == EatenPhase::ChompCam3D) {
+            if (!eaten_second_crunch && eaten_timer >= 0.45f) {
+                eaten_second_crunch = true;
+                ++crunch_events;
+            }
+            if (eaten_timer >= 1.05f) {
+                eaten_phase = EatenPhase::BiteCartoon;
+                ++crunch_events;
+            }
+        } else if (eaten_phase == EatenPhase::BiteCartoon) {
+            f32 ct = eaten_timer - 1.05f;
+            // Fire the hilarious synthesized cartoon *BUUUURP!* right at Beat 3 (1.45s into the cartoon)!
+            if (!eaten_burp_fired && ct >= 1.45f) {
+                eaten_burp_fired = true;
+                ++burp_events;
+            }
+            bool allow_skip = (ct >= 1.75f) && in.respawn_press;
+            if (ct >= 2.55f || allow_skip) {
+                if (lives > 0) {
+                    // Warm Golden Bakery Oven *DING!* Respawn with 3.0s Fresh-Baked Spawn Protection!
+                    eaten_phase         = EatenPhase::Alive;
+                    eaten_timer         = 0.0f;
+                    crumb_meter         = 100.0f;
+                    invincible_timer    = max_val(invincible_timer, 3.0f);
+                    nibble_cooldown     = 1.2f;
+                    face_happy_timer    = 1.8f;
+                    ++oven_ding_events;
+                    fps.reset(level.spawn_pos, 0.0f);
+                    if (has_jetpack) fps.jetpack_fuel = 1.0f;
+                    dof6.reset(level.spawn_pos, level.spawn_rot);
+                    curr_cam_pos  = (level.mode == LevelMode::OnFootFPS) ? fps.eye_position() : dof6.eye_position();
+                    curr_cam_rot  = (level.mode == LevelMode::OnFootFPS) ? fps.camera_rotation() : dof6.camera_rotation();
+                    curr_body_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.pos - Vec3{0.0f, fps.radius, 0.0f}) : dof6.pos;
+                    prev_cam_pos  = curr_cam_pos;
+                    prev_cam_rot  = curr_cam_rot;
+                    prev_body_pos = curr_body_pos;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "FRESH FROM THE OVEN! (%d LIVES LEFT)", lives);
+                    pickup_banner_timer = 2.8f;
+                } else {
+                    eaten_phase = EatenPhase::GameOver;
+                    eaten_timer = 0.0f;
+                }
+            }
+        } else if (eaten_phase == EatenPhase::GameOver) {
+            if (eaten_timer >= 0.45f && in.respawn_press) {
+                rebake_requested = true;
+            }
+        }
+        return;
+    }
+
+    // 2-Step Rooftop Sniper Scope Zoom (Hold RMB for 2.5x, tap 'Z' to cycle Off -> 2.5x -> 5.0x -> Off!)
+    if (in.zoom_cycle) {
+        if (in.zoom_hold) {
+            zoom_toggle_level = (zoom_toggle_level == 2u) ? 1u : 2u;
+        } else {
+            zoom_toggle_level = static_cast<u8>((zoom_toggle_level + 1u) % 3u);
+        }
+    }
+    u8 eff_zoom_lvl = zoom_toggle_level;
+    if (in.zoom_hold && eff_zoom_lvl == 0u) eff_zoom_lvl = 1u;
+    f32 target_mag = (eff_zoom_lvl == 2u) ? 5.0f : (eff_zoom_lvl == 1u ? 2.5f : 1.0f);
+    zoom_mag = lerp_val(zoom_mag, target_mag, clamp_val(kSimDt * 14.0f, 0.0f, 1.0f));
+
+    // ULTRA-SECRET PSYCHEDELIC PAC-MAN CANDY MAZE MODE (Eat all candy, tickle chasers to make them laugh!)
+    if (level.is_pacman_secret) {
+        fx_halluc_timer = max_val(fx_halluc_timer, 5.0f);  // Always ultra-psychedelic!
+        bool tickle_down = in.tickle_press || in.fire_pulse || in.jump;
+        bool tickle_edge = tickle_down && !prev_tickle_down;
+        prev_tickle_down = tickle_down;
+
+        // Victory celebration -> return to main campaign level with +2 lives & full ammo!
+        if (pac_victory) {
+            pac_victory_timer += kSimDt;
+            for (std::size_t ci = 0; ci < confetti_bursts.size(); ) {
+                confetti_bursts[ci].age += kSimDt;
+                if (confetti_bursts[ci].age >= confetti_bursts[ci].max_age) {
+                    confetti_bursts[ci] = confetti_bursts.back();
+                    confetti_bursts.pop_back();
+                } else ++ci;
+            }
+            if (pac_victory_timer >= 3.2f || (pac_victory_timer >= 0.9f && in.respawn_press)) {
+                pac_return_requested = true;
+            }
+            return;
+        }
+
+        // Tickle Struggle when a chaser catches you!
+        if (tickle_chaser_idx >= 0 && static_cast<std::size_t>(tickle_chaser_idx) < targets.size()) {
+            auto& ch = targets[static_cast<std::size_t>(tickle_chaser_idx)];
+            tickle_timer -= kSimDt;
+            // Keep giggling chaser bouncing right in front of your face!
+            Vec3 face_p = fps.pos + curr_cam_rot.forward() * 1.85f;
+            ch.pos = {face_p.x, 1.15f + std::fabs(std::sin(sim_time * 16.0f)) * 0.25f, face_p.z};
+            ch.laugh_phase += kSimDt * 14.0f;
+            if (tickle_edge) {
+                tickle_progress += 24.0f;
+                ch.hit_flash     = 1.0f;
+                ++bubble_pop_events;  // Playful giggle pop!
+            }
+            if (tickle_progress >= 100.0f) {
+                // TICKLE SUCCESS! Chaser bursts out laughing & flees to Ghost Pen!
+                ch.ai_state       = EnemyAiState::Stunned;
+                ch.state_timer    = 8.5f;
+                ch.hit_flash      = 1.0f;
+                ch.pos            = ch.base_pos;
+                tickle_chaser_idx = -1;
+                tickle_progress   = 0.0f;
+                invincible_timer  = max_val(invincible_timer, 1.8f);
+                face_happy_timer  = 2.0f;
+                ++oven_ding_events;
+                add_score(400u, "TICKLE LAUGH!");
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "HAHAHA! YOU TICKLED THEM!");
+                pickup_banner_timer = 2.4f;
+            } else if (tickle_timer <= 0.0f) {
+                i32 att = tickle_chaser_idx;
+                tickle_chaser_idx = -1;
+                tickle_progress   = 0.0f;
+                ch.pos            = ch.base_pos;
+                record_nibble(att, 40.0f);
+                face_hurt_timer = 0.8f;
+                if (crumb_meter <= 0.0f) start_eaten_sequence(att);
+                else {
+                    invincible_timer = 1.6f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "TOO SLOW TO TICKLE! RUN!");
+                    pickup_banner_timer = 2.0f;
+                }
+            }
+            return;
+        }
+
+        // Brisk Pac-Man arcade FPS movement (+30% speed, +60% during Power-Candy Sugar-Rush!)
+        FpsInput fi{};
+        f32 spd_m     = (invincible_timer > 0.0f && super_cocoa_timer > 0.0f) ? 1.55f : 1.28f;
+        fi.move_right = in.move_right * spd_m;
+        fi.move_fwd   = in.move_fwd   * spd_m;
+        fi.look_dx    = in.look_dx;
+        fi.look_dy    = cfg.invert_pitch_fps ? -in.look_dy : in.look_dy;
+        fi.jump       = in.jump;
+        fi.crouch     = in.crouch;
+        fi.sprint     = true;
+        fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
+        curr_cam_pos  = fps.eye_position();
+        curr_cam_rot  = fps.camera_rotation();
+        curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
+
+        // Gobble Pac-Man Candies on contact!
+        for (auto& c : pac_candies) {
+            if (!c.active) continue;
+            if (length(fps.pos - c.pos) <= 2.25f) {
+                c.active         = false;
+                face_happy_timer = 0.55f;
+                if (c.power) {
+                    invincible_timer  = max_val(invincible_timer, 8.0f);
+                    super_cocoa_timer = max_val(super_cocoa_timer, 8.0f);
+                    ++oven_ding_events;
+                    add_score(500u, "POWER CANDY!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "RAINBOW POWER CANDY! 8S SUGAR RUSH!");
+                    pickup_banner_timer = 2.8f;
+                } else {
+                    ++bubble_pop_events;
+                    add_score(100u, "CANDY!");
+                }
+            }
+        }
+        // Check Pac-Man Victory (ALL candies eaten!)
+        if (pac_candies_remaining() == 0u) {
+            pac_victory         = true;
+            pac_victory_timer   = 0.0f;
+            lives               = min_val(lives + 2, 8);
+            ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? 120 : ammo_candy;
+            ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? 40  : ammo_confetti;
+            ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? 20  : ammo_grenade;
+            ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? 12  : ammo_cream;
+            ++oven_ding_events;
+            add_score(5000u, "ULTRA SECRET CLEARED!");
+            for (int k = 0; k < 3; ++k) {
+                confetti_bursts.push_back({fps.pos + Vec3{(k - 1) * 3.0f, 2.2f, -2.5f}, 0.0f, 1.4f, static_cast<u32>(k + 11)});
+            }
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "ALL CANDY EATEN! +5000 PTS & +2 LIVES!");
+            pickup_banner_timer = 4.0f;
+            return;
+        }
+
+        // Pac-Man Chasers pursue relentlessly through the neon corridors!
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            auto& t = targets[i];
+            t.hit_flash   = max_val(0.0f, t.hit_flash - kSimDt * 4.0f);
+            t.state_timer = max_val(0.0f, t.state_timer - kSimDt);
+            if (t.ai_state == EnemyAiState::Stunned) {
+                t.laugh_phase += kSimDt * 10.0f;
+                if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Chase;
+                continue;
+            }
+            Vec3 to_p = fps.pos - t.pos;
+            to_p.y = 0.0f;
+            f32 d = length(to_p);
+            f32 spd = 5.4f + static_cast<f32>(i % 4) * 0.55f;
+            if (d > 0.1f) {
+                Vec3 dir = to_p * (1.0f / d);
+                // Smart Pac-Man corridor sliding: try primary axis, then perpendicular axis if blocked!
+                if (move_enemy_solid(t.pos, t.radius, dir * (spd * kSimDt), active_colliders, false)) {
+                    Vec3 alt = (std::fabs(dir.x) > std::fabs(dir.z))
+                                   ? Vec3{0.0f, 0.0f, (to_p.z >= 0.0f ? 1.0f : -1.0f)}
+                                   : Vec3{(to_p.x >= 0.0f ? 1.0f : -1.0f), 0.0f, 0.0f};
+                    move_enemy_solid(t.pos, t.radius, alt * (spd * kSimDt), active_colliders, false);
+                }
+            }
+            // Contact -> Auto-laugh if Power-Candy active, otherwise trigger TICKLE STRUGGLE!
+            if (d <= t.radius + 1.10f) {
+                if (invincible_timer > 0.0f && super_cocoa_timer > 0.0f) {
+                    t.ai_state    = EnemyAiState::Stunned;
+                    t.state_timer = 8.0f;
+                    t.pos         = t.base_pos;
+                    ++oven_ding_events;
+                    add_score(400u, "POWER TICKLE!");
+                } else if (invincible_timer <= 0.0f) {
+                    tickle_chaser_idx = static_cast<i32>(i);
+                    tickle_progress   = 0.0f;
+                    tickle_timer      = 4.5f;
+                    break;
+                }
+            }
+        }
+        return;
     }
 
     bool cocoa_boost = (super_cocoa_timer > 0.0f);
@@ -293,6 +702,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
                 map_piece_collected = true;
                 face_happy_timer    = 2.2f;
+                award_level_clear_bonus();
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
                 pickup_banner_timer = 3.2f;
             }
@@ -329,14 +739,26 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     // Cover-aware upper-body sightline point: standing (~1.37m) peeks over 1.2m cover, crouched (~0.67m) hides behind it!
     Vec3 player_aim_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.eye_position() - Vec3{0.0f, 0.16f, 0.0f}) : dof6.pos;
 
-    // Discover Hidden Secret Areas (3 per mega-map!)
+    // Discover Hidden Secret Areas (5 per mega-map -> +1,000 PTS each!)
     for (std::size_t s = 0; s < level.secrets.size() && s < secret_found.size(); ++s) {
         if (!secret_found[s] && length(player_pos - level.secrets[s].center) <= level.secrets[s].radius) {
             secret_found[s]     = true;
             face_happy_timer    = 2.2f;
             pickup_banner_timer = 3.4f;
+            add_score(1000u, "SECRET FOUND!");
             std::snprintf(pickup_banner, sizeof(pickup_banner), "SECRET (%u/%zu): %s",
                           secrets_found_count(), level.secrets.size(), level.secrets[s].label);
+        }
+    }
+
+    // Touch Hidden Ultra-Secret Pac-Man Portal Area -> triggers "You found the ultra secret level!" Dancing 8-Bit Splash!
+    if (level.has_ultra_secret_portal && !ultra_secret_used && !ultra_secret_triggered) {
+        f32 portal_r = (level.mode == LevelMode::OnFootFPS) ? 3.4f : 8.5f;
+        if (length(player_pos - level.ultra_secret_portal_pos) <= portal_r) {
+            ultra_secret_triggered = true;
+            ultra_secret_used      = true;
+            add_score(1500u, "ULTRA SECRET FOUND!");
+            ++oven_ding_events;
         }
     }
 
@@ -345,6 +767,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         exit_gate_reached   = true;
         face_happy_timer    = 2.5f;
         pickup_banner_timer = 3.5f;
+        award_level_clear_bonus();
         std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
     }
 
@@ -403,10 +826,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (sp.kind == SpecialPropKind::Retro8BitGift) {
                 fx_8bit_timer       = 20.0f;
                 special_cooldown[i] = 4.0f;
+                add_score(500u, "8-BIT PARTY!");
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
             } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
                 fx_halluc_timer     = 20.0f;
                 special_cooldown[i] = 4.0f;
+                add_score(500u, "HALLUCINATION!");
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
             } else {
                 Vec3 new_anchor = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
@@ -414,6 +839,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 fx_disco_timer      = 24.0f;
                 special_cooldown[i] = 5.0f;
                 disco_anchor_pos    = new_anchor;
+                add_score(500u, "DISCO PARTY!");
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
             }
         }
@@ -557,11 +983,31 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             target.base_pos        = target.pos;
             target.attack_cooldown = 1.4f;
             face_happy_timer       = 1.6f;
+
+            // Award Arcade Conversion Score * Live Friendship Streak Combo + Rooftop Sniper Longshot Bonus!
+            u32 base_pts = 300u;
+            switch (target.kind) {
+                case CastKind::CandyCane:   base_pts = 250u;   break;
+                case CastKind::GigglyElf:   base_pts = 300u;   break;
+                case CastKind::Penguin:     base_pts = 350u;   break;
+                case CastKind::Reindeer:    base_pts = 400u;   break;
+                case CastKind::NastyBird:   base_pts = 450u;   break;
+                case CastKind::PolarBear:   base_pts = 500u;   break;
+                case CastKind::Pterodactyl: base_pts = 2500u;  break;
+                case CastKind::SantaBoss:   base_pts = 10000u; break;
+            }
+            bool snipe = (zoom_mag > 1.35f) && (length(target.pos - player_pos) >= 30.0f);
+            u32 gained = base_pts * combo_mult + (snipe ? 200u : 0u);
+            add_score(gained, snipe ? "SNIPER ALLY!" : (combo_mult >= 2u ? "COMBO ALLY!" : "NEW ALLY!"));
+            combo_mult  = min_val(combo_mult + 1u, 5u);
+            combo_timer = 6.0f;
+
             if (target.kind == CastKind::Pterodactyl) {
                 pickup_banner_timer = 4.0f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "PTERODACTYL BEFRIENDED! READY FOR 6DOF SKIES!");
             } else if (target.kind == CastKind::SantaBoss) {
                 campaign_victory    = true;
+                award_level_clear_bonus();
                 pickup_banner_timer = 4.5f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA LOVES YOU! CHRISTMAS IS SAVED!");
             }
@@ -579,11 +1025,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             pickup_banner_timer = 1.8f;
         }
         if (crumb_meter <= 0.0f) {
-            if (lives > 1) --lives;
-            crumb_meter = 100.0f;
-            fps.reset(level.spawn_pos, 0.0f);
-            if (has_jetpack) fps.jetpack_fuel = 1.0f;
-            dof6.reset(level.spawn_pos, level.spawn_rot);
+            start_eaten_sequence(attacker_id);
         }
     };
 
@@ -1007,7 +1449,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             Vec3 cam_eye = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
             f32  skip_t  = (curr_tp_t > 0.15f) ? max_val(0.0f, dot(curr_cam_pos - cam_eye, dir) + 0.35f) : 0.0f;
             Vec3 origin  = cam_eye + dir * skip_t;
-            f32 best_t   = 150.0f;
+            f32 best_t   = (zoom_mag > 1.35f) ? 240.0f : 150.0f;
 
             for (const auto& box : active_colliders) {
                 f32 t = 0.0f;
@@ -1049,6 +1491,71 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             last_pulse.hit_target = any_hit;
             weapon_recoil         = 1.0f;
         }
+    }
+
+    // Live Sniper Scope Rangefinder & Enemy Lock-On Telemetry (when zoomed > 1.35x!)
+    scope_has_target = false;
+    scope_dist       = 0.0f;
+    if (zoom_mag > 1.35f) {
+        Vec3 sdir = curr_cam_rot.forward();
+        Vec3 sorg = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
+        f32  bt   = 240.0f;
+        for (const auto& box : active_colliders) {
+            f32 t = 0.0f;
+            if (ray_vs_aabb(sorg, sdir, bt, box, t)) bt = t;
+        }
+        for (const auto& tg : targets) {
+            if (tg.is_ally) continue;
+            f32 t = 0.0f;
+            if (ray_vs_sphere(sorg, sdir, bt, tg.pos, tg.radius * 1.30f, t)) {
+                bt                   = t;
+                scope_has_target     = true;
+                scope_target_kind    = tg.kind;
+                scope_target_rem_pct = clamp_val(1.0f - (tg.joy / max_val(tg.max_joy, 1.0f)), 0.0f, 1.0f) * 100.0f;
+            }
+        }
+        scope_dist = bt;
+    }
+}
+
+void GameWorld::start_eaten_sequence(i32 attacker_id) {
+    if (eaten_phase != EatenPhase::Alive) return;
+    if (lives > 0) --lives;
+    ++lives_lost_in_level;
+    combo_mult  = 1u;
+    combo_timer = 0.0f;
+    crumb_meter         = 0.0f;
+    eaten_phase         = EatenPhase::ChompCam3D;
+    eaten_timer         = 0.0f;
+    eaten_second_crunch = false;
+    eaten_burp_fired    = false;
+    zoom_toggle_level   = 0;
+    zoom_mag            = 1.0f;
+    eaten_spot          = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    eaten_attacker_pos  = eaten_spot + curr_cam_rot.forward() * 1.4f;
+    eaten_by_kind       = CastKind::GigglyElf;
+    if (attacker_id >= 0 && static_cast<std::size_t>(attacker_id) < targets.size()) {
+        const auto& att = targets[static_cast<std::size_t>(attacker_id)];
+        eaten_by_kind      = att.kind;
+        eaten_attacker_pos = att.pos;
+    }
+    ++crunch_events;
+    // Burst 28 3D baked cookie crumbs, frosted icing bits & colorful gumdrop buttons into the snow!
+    static constexpr u32 kCrumbCols[5] = {0xB35C26u, 0x9E4B1Cu, 0xFFFDF8u, 0xF5192Eu, 0x26DE5Cu};
+    eaten_crumbs.clear();
+    for (int k = 0; k < 28; ++k) {
+        f32 fk = static_cast<f32>(k);
+        f32 az = fk * 2.39996f + sim_time * 3.1f;
+        f32 sp = 2.4f + static_cast<f32>((k * 7) % 5) * 1.15f;
+        f32 vy = 3.2f + static_cast<f32>((k * 5) % 4) * 1.45f;
+        CrumbParticle cp{};
+        cp.pos     = eaten_spot + Vec3{std::cos(az) * 0.25f, 0.35f + (k % 3) * 0.20f, std::sin(az) * 0.25f};
+        cp.vel     = {std::cos(az) * sp, vy, std::sin(az) * sp};
+        cp.radius  = 0.09f + static_cast<f32>(k % 4) * 0.042f;
+        cp.age     = 0.0f;
+        cp.max_age = 1.6f + static_cast<f32>(k % 3) * 0.35f;
+        cp.rgb     = kCrumbCols[k % 5];
+        eaten_crumbs.push_back(cp);
     }
 }
 
@@ -1175,8 +1682,9 @@ void GameWorld::set_third_person(bool enable, bool show_banner) {
 
 Vec3 GameWorld::interpolated_view_pos(f32 alpha) const {
     Vec3 eye = interpolated_cam_pos(alpha);
+    if (eaten_phase != EatenPhase::Alive) return eye;  // Cinematic 3D Chomp-Cam already placed in curr_cam_pos!
     f32  tp  = lerp_val(prev_tp_t, curr_tp_t, alpha);
-    if (tp < 0.005f) return eye;
+    if (tp < 0.005f || zoom_mag > 1.45f) return eye;   // Auto-snap to crisp 1st-person scope glass while zooming!
 
     Quat rot = interpolated_cam_rot(alpha);
     Vec3 f   = rot.forward();
@@ -1370,6 +1878,38 @@ void GameWorld::build_dynamic_mesh(
         }
     }
 
+    // 1C-2. Shimmering Hidden Ultra-Secret Pac-Man Portal Ring (on L1..L10) & Edible 3D Pac-Man Candies (inside Secret Maze!)
+    if (level.has_ultra_secret_portal && !ultra_secret_used) {
+        f32 dist = 0.0f;
+        Vec3 pp = level.ultra_secret_portal_pos + Vec3{0.0f, 1.35f, 0.0f};
+        if (in_view(pp, 3.0f, 120.0f, dist)) {
+            f32 a = sim_time * 3.0f;
+            Vec3 pr{std::cos(a), 0.0f, -std::sin(a)};
+            Vec3 pc{0.55f + 0.45f * std::cos(a), 0.55f + 0.45f * std::cos(a + 2.1f), 0.55f + 0.45f * std::cos(a + 4.2f)};
+            mesh_add_torus_ring(verts, indices, pp, pr, {0, 1, 0}, 1.55f, 0.14f, 16, 5, pc, MAT_ORNAMENT_BRASS, 6.2f);
+            mesh_add_sphere(verts, indices, pp, {0.46f, 0.46f, 0.24f}, 9, 6, {1.0f, 0.88f, 0.14f}, MAT_ORNAMENT_BRASS, 5.5f, -2.0f);
+        }
+    }
+    if (level.is_pacman_secret) {
+        for (std::size_t ci = 0; ci < pac_candies.size(); ++ci) {
+            const auto& c = pac_candies[ci];
+            if (!c.active) continue;
+            f32 dist = 0.0f;
+            if (!in_view(c.pos, 1.2f, 95.0f, dist)) continue;
+            f32 h = sim_time * 2.2f + static_cast<f32>(ci) * 0.35f;
+            f32 bob = std::sin(sim_time * 4.5f + static_cast<f32>(ci)) * 0.14f;
+            Vec3 cp = c.pos + Vec3{0.0f, bob, 0.0f};
+            if (c.power) {
+                Vec3 rc{0.55f + 0.45f * std::cos(h), 0.55f + 0.45f * std::cos(h + 2.1f), 0.55f + 0.45f * std::cos(h + 4.2f)};
+                mesh_add_sphere(verts, indices, cp, {0.52f, 0.52f, 0.52f}, 9, 6, rc, MAT_ORNAMENT_BRASS, 7.2f, -2.0f);
+                mesh_add_torus_ring(verts, indices, cp, {1, 0, 0}, {0, 0, 1}, 0.72f, 0.07f, 12, 4, {1.0f, 0.90f, 0.22f}, MAT_ORNAMENT_BRASS, 6.0f);
+            } else {
+                Vec3 pc = (ci % 2 == 0) ? Vec3{1.0f, 0.88f, 0.20f} : Vec3{1.0f, 0.28f, 0.84f};
+                mesh_add_sphere(verts, indices, cp, {0.26f, 0.26f, 0.26f}, 6, 4, pc, MAT_CANDY_CANE, 4.4f, -2.0f);
+            }
+        }
+    }
+
     // 1D. Spinning Ornate 3D Holiday Keys & Physically Sliding Locked Holiday Doors!
     for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
         if (key_collected[k]) continue;
@@ -1471,10 +2011,32 @@ void GameWorld::build_dynamic_mesh(
         }
     }
 
+    // 2C. Flying 3D Baked Gingerbread Crumbs, Icing Chunks & Gumdrop Buttons during Chomp-Cam!
+    for (const auto& cp : eaten_crumbs) {
+        f32 fade = clamp_val(1.0f - (cp.age / max_val(cp.max_age, 0.01f)), 0.1f, 1.0f);
+        Vec3 col{
+            static_cast<f32>((cp.rgb >> 16) & 0xFFu) / 255.0f,
+            static_cast<f32>((cp.rgb >> 8)  & 0xFFu) / 255.0f,
+            static_cast<f32>(cp.rgb         & 0xFFu) / 255.0f
+        };
+        f32 r = cp.radius * (0.45f + 0.55f * fade);
+        mesh_add_sphere(verts, indices, cp.pos, {r, r * 0.85f, r}, 6, 4, col, MAT_GINGERBREAD, 0.35f * fade, -1.0f);
+    }
+
     // 3. 1st-Person Weapon/Cockpit OR 3rd-Person Playable Gingerbread Man / Full Pterodactyl Rider!
-    f32 tp = lerp_val(prev_tp_t, curr_tp_t, interp_alpha);
+    if (eaten_phase != EatenPhase::Alive) {
+        // Show Gingerbread Man shrinking into crumbs during first 0.55s of 3D Chomp-Cam!
+        if (eaten_phase == EatenPhase::ChompCam3D && eaten_timer < 0.55f && level.mode == LevelMode::OnFootFPS) {
+            sculpt_gingerbread_hero(verts, indices, eaten_spot - Vec3{0.0f, fps.radius + eaten_timer * 0.9f, 0.0f},
+                                    fps.yaw + eaten_timer * 7.5f, 0.0f, 0.0f, 0.0f, 0.4f, active_weapon, 0.0f,
+                                    sim_time, false, has_jetpack, false);
+        }
+        return;
+    }
+    bool scoped = (zoom_mag > 1.45f);
+    f32 tp = scoped ? 0.0f : lerp_val(prev_tp_t, curr_tp_t, interp_alpha);
     bool is_3p = (tp > 0.18f);
-    sculpt_weapon_viewmodel(verts, indices, active_weapon, cam_pos, cam_rot, sim_time, weapon_recoil, !is_3p);
+    sculpt_weapon_viewmodel(verts, indices, active_weapon, cam_pos, cam_rot, sim_time, weapon_recoil, !is_3p && !scoped, !scoped);
     if (is_3p) {
         Vec3 body_p = interpolated_body_pos(interp_alpha);
         if (level.mode == LevelMode::OnFootFPS) {
@@ -1499,7 +2061,8 @@ void GameWorld::fill_scene_uniforms(
     u32 output_mode,
     SceneUniforms& u) const {
     u = SceneUniforms{};
-    f32 fov = (level.mode == LevelMode::OnFootFPS) ? cfg.fov_fps : cfg.fov_6dof;
+    f32 base_fov = (level.mode == LevelMode::OnFootFPS) ? cfg.fov_fps : cfg.fov_6dof;
+    f32 fov      = clamp_val(base_fov / max_val(zoom_mag, 1.0f), 14.0f, 130.0f);
     Mat4 proj = flip_y_for_vk
                     ? Mat4::perspective_vk_reverse_z(fov, aspect, 0.08f)
                     : Mat4::perspective_metal_reverse_z(fov, aspect, 0.08f);

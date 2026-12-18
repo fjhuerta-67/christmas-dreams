@@ -24,6 +24,10 @@ struct UnifiedInput {
     bool sprint_boost  = false;
     bool level_horizon = false;
     bool fire_pulse    = false;
+    bool zoom_hold     = false;  // Right-Click hold -> Sniper Scope Zoom (2.5x, tap Z for 5x)!
+    bool zoom_cycle    = false;  // Key 'Z' edge -> cycle Sniper Scope (Off -> 2.5x -> 5x -> Off)
+    bool respawn_press = false;  // Space / Enter / Click -> Re-bake level, skip bite beat, or tickle!
+    bool tickle_press  = false;  // Click / Space / E mash while caught in Ultra-Secret Pac-Man Maze!
     i32  select_weapon = -1;     // 0..4 selects Friendship Arsenal slot (-1 = no change)
 };
 
@@ -92,6 +96,28 @@ struct ConfettiBurst {
     u32  seed    = 1u;
 };
 
+struct CrumbParticle {
+    Vec3 pos;
+    Vec3 vel;
+    f32  radius  = 0.14f;
+    f32  age     = 0.0f;
+    f32  max_age = 1.4f;
+    u32  rgb     = 0xB35C26u;  // Baked gingerbread, icing white, or gumdrop red/green/gold!
+};
+
+struct PacCandyEntity {
+    Vec3 pos;
+    bool active = true;
+    bool power  = false;
+};
+
+enum class EatenPhase : u8 {
+    Alive       = 0,
+    ChompCam3D  = 1,  // 0.0..1.05s: Slow-mo 3D Chomp-Cam orbit + flying cookie crumbs & gumdrops!
+    BiteCartoon = 2,  // 1.05..3.45s: Old-school comic bite-by-bite vignette + *BUUUURP!* cloud!
+    GameOver    = 3,  // 0 lives left: "OUT OF FRESH BATCHES!" Cartoon Oven Re-Bake screen!
+};
+
 struct GameWorld {
     LevelData                     level;
     FpsController                 fps;
@@ -101,15 +127,59 @@ struct GameWorld {
     std::vector<ProjectileEntity> projectiles;
     std::vector<BubbleParticle>   bubbles;
     std::vector<ConfettiBurst>    confetti_bursts;
+    std::vector<CrumbParticle>    eaten_crumbs;
+    std::vector<PacCandyEntity>   pac_candies;
     std::vector<bool>             secret_found;
     PulseTracer                   last_pulse{};
     WeaponSlot                    active_weapon      = WeaponSlot::ChristmasFlute;
     u8                            weapons_owned_mask = 0x01u;  // Bit 0..4: Flute always owned; earn 2..5 progressively!
 
-    // Optional Findable Bubble-Blower Jetpack Equipment + Crisp Popping Event Hook (ready for M3 Audio!)
+    // Optional Findable Bubble-Blower Jetpack Equipment + Procedural Audio Event Hooks!
     bool has_jetpack        = false;
     f32  bubble_spawn_accum = 0.0f;
     u32  bubble_pop_events  = 0;
+    u32  crunch_events      = 0;
+    u32  burp_events        = 0;
+    u32  oven_ding_events   = 0;
+
+    // 2-Step Rooftop Sniper Scope Zoom (Right-Click hold OR 'Z' toggle: 1.0x -> 2.5x -> 5.0x)!
+    u8       zoom_toggle_level    = 0;     // 0=Off, 1=2.5x, 2=5.0x
+    f32      zoom_mag             = 1.0f;  // Smoothed live magnification [1.0 .. 5.0]
+    f32      scope_dist           = 0.0f;  // Live crosshair rangefinder distance (meters)
+    bool     scope_has_target     = false;
+    f32      scope_target_rem_pct = 0.0f;  // Remaining % before befriended
+    CastKind scope_target_kind    = CastKind::CandyCane;
+
+    // Option C "Eaten!" Sequence (3D Chomp-Cam + Flying Crumbs + Cartoon Bite-by-Bite + BURP + Oven Respawn / Game Over!)
+    EatenPhase eaten_phase        = EatenPhase::Alive;
+    f32        eaten_timer        = 0.0f;
+    CastKind   eaten_by_kind      = CastKind::GigglyElf;
+    Vec3       eaten_spot{};
+    Vec3       eaten_attacker_pos{};
+    bool       eaten_second_crunch = false;
+    bool       eaten_burp_fired    = false;
+    bool       rebake_requested    = false;  // Set when player presses Space/Enter on GameOver screen!
+
+    // Ultra-Secret Psychedelic Pac-Man Candy Maze & Tickle Struggle State!
+    u32  pac_return_level       = 1u;
+    bool ultra_secret_triggered = false;  // Touched secret portal -> launch 8-bit Dancing Splash!
+    bool ultra_secret_used      = false;  // Prevents re-triggering the same portal instantly on return!
+    bool pac_victory            = false;
+    f32  pac_victory_timer      = 0.0f;
+    bool pac_return_requested   = false;
+    i32  tickle_chaser_idx      = -1;     // >= 0 when a chaser caught you -> MASH to tickle!
+    f32  tickle_progress        = 0.0f;   // 0..100% laugh meter
+    f32  tickle_timer           = 0.0f;   // 4.5s countdown to tickle them!
+    bool prev_tickle_down       = false;
+
+    // Arcade Scoring & Friendship Combo Multiplier System!
+    u32  score               = 0;
+    u32  combo_mult          = 1;     // 1x..5x Friendship Chain Multiplier
+    f32  combo_timer         = 0.0f;
+    u32  lives_lost_in_level = 0;
+    bool level_clear_scored  = false;
+    f32  score_popup_timer   = 0.0f;
+    char score_popup[56]     = {};
 
     // Dashboard Ammo, Lives, Non-violent Cookie Crispness & Active Buff Timers!
     i32  lives               = 3;
@@ -175,13 +245,19 @@ struct GameWorld {
 
     void load_level(LevelMode mode, u64 seed);
     void load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules = PickupRuleMode::All7Standard);
+    void load_pacman_secret_level(u32 from_level_1_to_10, u64 seed);
     void step(const UnifiedInput& in, const Config& cfg);
+    void add_score(u32 pts, const char* reason);
+    void award_level_clear_bonus();
+    u32  pac_candies_remaining() const;
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
     void toggle_special_fx(u32 slot_1_to_4);  // F5=8-Bit, F6=CRT TV, F7=Hallucination, F8=Disco Ball!
     f32  current_crt_intensity() const;
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }
+    bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
+    void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;
 
     u32         allies_count() const;

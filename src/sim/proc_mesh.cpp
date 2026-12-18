@@ -6,6 +6,64 @@ namespace cd {
 
 namespace {
 thread_local bool g_mesh_lod_coarse = false;
+
+// Compact 28-byte data-driven 3D primitive descriptor in local (right, up, fwd) basis.
+// a/b in cm (0.01m), r0/r1 in mm (0.001m), rgb as 0xRRGGBB -> ~6x smaller than inline 10-arg calls!
+struct SculptPart {
+    u8  kind;    // 0=sphere, 1=cyl, 2=obox, 3=torus(r,u), 4=torus(r,f)
+    u8  mat;
+    u8  s0, s1;
+    i8  rh;
+    u8  em10;
+    i16 a[3];
+    i16 b[3];
+    i16 r0, r1;
+    u32 rgb;
+};
+
+Vec3 rgb24(u32 c) {
+    return {static_cast<f32>((c >> 16) & 0xFFu) * (1.0f / 255.0f),
+            static_cast<f32>((c >> 8)  & 0xFFu) * (1.0f / 255.0f),
+            static_cast<f32>(c         & 0xFFu) * (1.0f / 255.0f)};
+}
+
+void emit_parts(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& org,
+    const Vec3& right,
+    const Vec3& fwd,
+    const SculptPart* parts,
+    std::size_t count,
+    f32 em_add = 0.0f,
+    f32 scale = 1.0f) {
+    const Vec3 u{0.0f, 1.0f, 0.0f};
+    const Vec3 bk = -fwd;
+    const f32 ps = 0.01f * scale;
+    const f32 rs = 0.001f * scale;
+    auto pt = [&](const i16 v[3]) -> Vec3 {
+        return org + right * (v[0] * ps) + u * (v[1] * ps) + fwd * (v[2] * ps);
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& q = parts[i];
+        Vec3 c = rgb24(q.rgb);
+        MaterialId m = static_cast<MaterialId>(q.mat);
+        f32 em = q.em10 * 0.1f + em_add;
+        f32 rh = static_cast<f32>(q.rh);
+        Vec3 pa = pt(q.a);
+        if (q.kind == 0u) {
+            mesh_add_sphere(verts, indices, pa, {q.b[0] * ps, q.b[1] * ps, q.b[2] * ps}, q.s0, q.s1, c, m, em, rh);
+        } else if (q.kind == 1u) {
+            mesh_add_cylinder(verts, indices, pa, pt(q.b), q.r0 * rs, q.r1 * rs, q.s0, c, m, em, rh);
+        } else if (q.kind == 2u) {
+            mesh_add_oriented_box(verts, indices, pa, right, u, bk, {q.b[0] * ps, q.b[1] * ps, q.b[2] * ps}, c, m, em, rh);
+        } else if (q.kind == 3u) {
+            mesh_add_torus_ring(verts, indices, pa, right, u, q.r0 * rs, q.r1 * rs, q.s0, q.s1, c, m, em);
+        } else {
+            mesh_add_torus_ring(verts, indices, pa, right, fwd, q.r0 * rs, q.r1 * rs, q.s0, q.s1, c, m, em);
+        }
+    }
+}
 }  // namespace
 
 void mesh_set_lod_coarse(bool coarse) { g_mesh_lod_coarse = coarse; }
@@ -370,69 +428,78 @@ void sculpt_character(
     // ALL characters use silky Toy-Story Gouraud shading (-1.0 soft plush/skin, -2.0 glossy Pixar vinyl/enamel -> ZERO swimming textures!)
     switch (kind) {
         case CastKind::CandyCane: {
-            const Vec3 red{0.94f, 0.08f, 0.16f}, wht{0.98f, 0.97f, 0.96f};
             for (int k = 0; k < 5; ++k) {
                 f32 y0 = -0.85f + static_cast<f32>(k) * 0.30f;
                 mesh_add_cylinder(verts, indices, p + Vec3{0.0f, y0, 0.0f}, p + Vec3{0.0f, y0 + 0.31f, 0.0f},
-                                  0.24f, 0.23f, 12, (k % 2 == 0) ? wht : red, MAT_TOY_ENAMEL, joy_ratio * 0.25f + em_hit, -2.0f);
+                                  0.24f, 0.23f, 12, rgb24((k % 2 == 0) ? 0xFAF7F5u : 0xF01429u), MAT_TOY_ENAMEL, joy_ratio * 0.25f + em_hit, -2.0f);
             }
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.14f, {0.22f, 0.22f, 0.22f}, 9, 6, red, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.90f, 0.0f} + fwd * 0.36f, {0.21f, 0.21f, 0.21f}, 9, 6, wht, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.72f, 0.0f} + fwd * 0.50f, {0.20f, 0.20f, 0.20f}, 9, 6, red, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            static constexpr SculptPart kHook[] = {
+                {0, MAT_TOY_ENAMEL, 9, 6, -2, 0, {0, 82, 14}, {22, 22, 22}, 0, 0, 0xF01429u},
+                {0, MAT_TOY_ENAMEL, 9, 6, -2, 0, {0, 90, 36}, {21, 21, 21}, 0, 0, 0xFAF7F5u},
+                {0, MAT_TOY_ENAMEL, 9, 6, -2, 0, {0, 72, 50}, {20, 20, 20}, 0, 0, 0xF01429u},
+            };
+            emit_parts(verts, indices, p, right, fwd, kHook, 3, em_hit);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.25f, 0.0f} + fwd * 0.22f, fwd, right, 0.10f, 0.07f, is_ally);
             break;
         }
         case CastKind::GigglyElf: {
-            Vec3 tunic = is_ally ? Vec3{0.18f, 0.85f, 0.38f} : Vec3{0.10f, 0.58f, 0.24f};
-            Vec3 skin  = {0.98f, 0.79f, 0.64f};
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 0.06f, 0.0f}, 0.42f, 0.25f, 12, tunic, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.44f, 0.0f}, p - Vec3{0.0f, 0.30f, 0.0f}, 0.36f, 0.35f, 12, {0.10f, 0.08f, 0.08f}, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.35f, 0.0f}, {0.32f, 0.31f, 0.30f}, 12, 8, skin, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.32f, 0.0f} + fwd * 0.30f, {0.065f, 0.055f, 0.065f}, 7, 5, {1.0f, 0.66f, 0.56f}, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} - right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.36f, 0.0f} + right * 0.33f, {0.10f, 0.06f, 0.06f}, 6, 4, skin, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.50f, 0.0f}, p + Vec3{0.0f, 0.62f, 0.0f}, 0.34f, 0.33f, 12, {0.97f, 0.98f, 1.0f}, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.60f, 0.0f}, p + Vec3{0.0f, 1.28f, 0.0f} - fwd * 0.14f, 0.29f, 0.04f, 12, {0.90f, 0.10f, 0.18f}, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.30f, 0.0f} - fwd * 0.16f, {0.10f, 0.10f, 0.10f}, 8, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.6f + em_hit, -2.0f);
+            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 0.06f, 0.0f}, 0.42f, 0.25f, 12,
+                              rgb24(is_ally ? 0x2ED961u : 0x1A943Du), MAT_VELVET_WOOL, em_hit, -1.0f);
+            static constexpr SculptPart kElf[] = {
+                {1, MAT_TOY_ENAMEL,    12, 0, -2, 0, {  0, -44,   0}, { 0, -30,   0}, 360, 350, 0x1A1414u},
+                {0, MAT_ICING_CREAM,   12, 8, -1, 0, {  0,  35,   0}, {32,  31,  30},   0,   0, 0xFAC9A3u},
+                {0, MAT_ICING_CREAM,    7, 5, -1, 0, {  0,  32,  30}, { 7,   6,   7},   0,   0, 0xFFA88Fu},
+                {0, MAT_ICING_CREAM,    6, 4, -1, 0, {-33,  36,   0}, {10,   6,   6},   0,   0, 0xFAC9A3u},
+                {0, MAT_ICING_CREAM,    6, 4, -1, 0, { 33,  36,   0}, {10,   6,   6},   0,   0, 0xFAC9A3u},
+                {1, MAT_POWDER_SNOW,   12, 0, -1, 0, {  0,  50,   0}, { 0,  62,   0}, 340, 330, 0xF7FAFFu},
+                {1, MAT_VELVET_WOOL,   12, 0, -1, 0, {  0,  60,   0}, { 0, 128, -14}, 290,  40, 0xE61A2Eu},
+                {0, MAT_ORNAMENT_BRASS, 8, 6, -2, 16,{  0, 130, -16}, {10,  10,  10},   0,   0, 0xFFD138u},
+            };
+            emit_parts(verts, indices, p, right, fwd, kElf, 8, em_hit);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.39f, 0.0f} + fwd * 0.27f, fwd, right, 0.11f, 0.065f, is_ally);
-            // Clear ranged snowball throw windup telegraph!
             if (ai_state == EnemyAiState::Windup && !is_ally) {
                 mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.95f, 0.0f} + right * 0.36f + fwd * 0.25f, {0.22f, 0.22f, 0.22f}, 8, 6, {0.55f, 0.95f, 1.0f}, MAT_ICING_CREAM, 5.5f, -2.0f);
             }
             break;
         }
         case CastKind::Penguin: {
-            Vec3 tux{0.09f, 0.13f, 0.22f}, belly{0.97f, 0.98f, 1.0f}, beak{1.0f, 0.54f, 0.06f};
-            bool sliding = (ai_state == EnemyAiState::Charge && !is_ally);
-            if (sliding) {
-                // Sleek horizontal belly-slide rush pose!
-                Vec3 sp = p - Vec3{0.0f, 0.44f, 0.0f};
-                mesh_add_sphere(verts, indices, sp, {0.42f, 0.32f, 0.68f}, 11, 8, tux, MAT_TOY_ENAMEL, em_hit + 0.4f, -2.0f);
-                mesh_add_sphere(verts, indices, sp - Vec3{0.0f, 0.14f, 0.0f}, {0.34f, 0.22f, 0.54f}, 9, 6, belly, MAT_ICING_CREAM, em_hit, -1.0f);
-                mesh_add_cylinder(verts, indices, sp + fwd * 0.55f, sp + fwd * 0.88f, 0.11f, 0.02f, 8, beak, MAT_TOY_ENAMEL, 1.2f, -2.0f);
-                add_toy_eyes(verts, indices, sp + fwd * 0.50f + Vec3{0.0f, 0.16f, 0.0f}, fwd, right, 0.13f, 0.068f, is_ally);
+            if (ai_state == EnemyAiState::Charge && !is_ally) {
+                static constexpr SculptPart kSlide[] = {
+                    {0, MAT_TOY_ENAMEL,  11, 8, -2, 4, {0, -44,  0}, {42, 32, 68},   0,  0, 0x172138u},
+                    {0, MAT_ICING_CREAM,  9, 6, -1, 0, {0, -58,  0}, {34, 22, 54},   0,  0, 0xF7FAFFu},
+                    {1, MAT_TOY_ENAMEL,   8, 0, -2,12, {0, -44, 55}, { 0,-44, 88}, 110, 20, 0xFF8A0Fu},
+                };
+                emit_parts(verts, indices, p, right, fwd, kSlide, 3, em_hit);
+                add_toy_eyes(verts, indices, p + Vec3{0.0f, -0.28f, 0.0f} + fwd * 0.50f, fwd, right, 0.13f, 0.068f, is_ally);
             } else {
-                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.12f, 0.0f}, {0.46f, 0.64f, 0.42f}, 12, 9, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
-                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.16f, 0.0f} + fwd * 0.15f, {0.34f, 0.50f, 0.34f}, 11, 8, belly, MAT_ICING_CREAM, em_hit, -1.0f);
-                mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.30f, 0.0f} + fwd * 0.34f, p + Vec3{0.0f, 0.26f, 0.0f} + fwd * 0.62f, 0.11f, 0.02f, 9, beak, MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 3.5f : 0.0f), -2.0f);
-                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f - right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, em_hit, -2.0f);
-                mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.14f + right * 0.18f, {0.14f, 0.06f, 0.20f}, 7, 5, beak, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                static constexpr SculptPart kPeng[] = {
+                    {0, MAT_TOY_ENAMEL,  12, 9, -2, 0, {  0, -12,  0}, {46, 64, 42}, 0, 0, 0x172138u},
+                    {0, MAT_ICING_CREAM, 11, 8, -1, 0, {  0, -16, 15}, {34, 50, 34}, 0, 0, 0xF7FAFFu},
+                    {0, MAT_TOY_ENAMEL,   7, 5, -2, 0, {-18, -74, 14}, {14,  6, 20}, 0, 0, 0xFF8A0Fu},
+                    {0, MAT_TOY_ENAMEL,   7, 5, -2, 0, { 18, -74, 14}, {14,  6, 20}, 0, 0, 0xFF8A0Fu},
+                };
+                emit_parts(verts, indices, p, right, fwd, kPeng, 4, em_hit);
+                mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.30f, 0.0f} + fwd * 0.34f, p + Vec3{0.0f, 0.26f, 0.0f} + fwd * 0.62f,
+                                  0.11f, 0.02f, 9, rgb24(0xFF8A0Fu), MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 3.5f : 0.0f), -2.0f);
                 f32 flap = std::sin(anim_phase * (ai_state == EnemyAiState::Windup ? 9.0f : 2.5f)) * 0.22f;
-                mesh_add_sphere(verts, indices, p - right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
-                mesh_add_sphere(verts, indices, p + right * 0.48f + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, tux, MAT_TOY_ENAMEL, em_hit, -2.0f);
+                for (f32 s : {-0.48f, 0.48f}) {
+                    mesh_add_sphere(verts, indices, p + right * s + Vec3{0.0f, flap, 0.0f}, {0.10f, 0.34f, 0.18f}, 8, 6, rgb24(0x172138u), MAT_TOY_ENAMEL, em_hit, -2.0f);
+                }
                 add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f} + fwd * 0.33f, fwd, right, 0.13f, 0.068f, is_ally);
             }
             break;
         }
         case CastKind::PolarBear: {
-            Vec3 fur{0.95f, 0.97f, 1.0f};
-            mesh_add_sphere(verts, indices, p - Vec3{0.0f, 0.10f, 0.0f}, {0.72f, 0.82f, 0.66f}, 12, 9, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.82f, 0.0f} + fwd * 0.18f, {0.46f, 0.42f, 0.44f}, 12, 8, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.74f, 0.0f} + fwd * 0.56f, {0.22f, 0.17f, 0.20f}, 9, 6, {0.99f, 0.99f, 1.0f}, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.80f, 0.0f} + fwd * 0.72f, {0.09f, 0.07f, 0.07f}, 7, 5, {0.04f, 0.04f, 0.06f}, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f - right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.18f, 0.0f} + fwd * 0.12f + right * 0.32f, {0.14f, 0.14f, 0.10f}, 8, 6, fur, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.38f, 0.0f}, p + Vec3{0.0f, 0.54f, 0.0f}, 0.55f, 0.50f, 14, {0.92f, 0.10f, 0.16f}, MAT_VELVET_WOOL, em_hit, -1.0f);
+            static constexpr SculptPart kBear[] = {
+                {0, MAT_POWDER_SNOW, 12, 9, -1, 0, {  0, -10,  0}, {72, 82, 66},   0,   0, 0xF2F7FFu},
+                {0, MAT_POWDER_SNOW, 12, 8, -1, 0, {  0,  82, 18}, {46, 42, 44},   0,   0, 0xF2F7FFu},
+                {0, MAT_ICING_CREAM,  9, 6, -1, 0, {  0,  74, 56}, {22, 17, 20},   0,   0, 0xFCFCFFu},
+                {0, MAT_TOY_ENAMEL,   7, 5, -2, 0, {  0,  80, 72}, { 9,  7,  7},   0,   0, 0x0A0A0Fu},
+                {0, MAT_POWDER_SNOW,  8, 6, -1, 0, {-32, 118, 12}, {14, 14, 10},   0,   0, 0xF2F7FFu},
+                {0, MAT_POWDER_SNOW,  8, 6, -1, 0, { 32, 118, 12}, {14, 14, 10},   0,   0, 0xF2F7FFu},
+                {1, MAT_VELVET_WOOL, 14, 0, -1, 0, {  0,  38,  0}, { 0, 54,  0}, 550, 500, 0xEB1A29u},
+            };
+            emit_parts(verts, indices, p, right, fwd, kBear, 7, em_hit);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.88f, 0.0f} + fwd * 0.56f, fwd, right, 0.18f, 0.075f, is_ally);
             if (ai_state == EnemyAiState::Windup && !is_ally) {
                 mesh_add_sphere(verts, indices, p + Vec3{0.0f, 1.48f, 0.0f} + fwd * 0.35f, {0.42f, 0.42f, 0.42f}, 9, 6, {0.70f, 0.94f, 1.0f}, MAT_ICING_CREAM, 4.2f, -2.0f);
@@ -440,97 +507,83 @@ void sculpt_character(
             break;
         }
         case CastKind::NastyBird: {
-            Vec3 body_col = is_ally ? Vec3{1.0f, 0.82f, 0.24f} : Vec3{0.24f, 0.34f, 0.62f};
-            Vec3 wing_col = is_ally ? Vec3{1.0f, 0.92f, 0.52f} : Vec3{0.72f, 0.86f, 1.0f};
+            Vec3 body_col = rgb24(is_ally ? 0xFFD13Du : 0x3D579Eu);
+            Vec3 wing_col = rgb24(is_ally ? 0xFFEB85u : 0xB8DBFFu);
             mesh_add_sphere(verts, indices, p, {0.52f, 0.45f, 0.72f}, 11, 8, body_col, MAT_TOY_ENAMEL, (is_ally ? 0.8f : 0.0f) + em_hit, -2.0f);
             f32 wy = std::sin(anim_phase * 4.5f) * 0.48f;
-            mesh_add_oriented_box(verts, indices, p - right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_oriented_box(verts, indices, p + right * 1.05f + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            for (f32 s : {-1.05f, 1.05f}) {
+                mesh_add_oriented_box(verts, indices, p + right * s + Vec3{0.0f, wy, 0.0f}, right, {0, 1, 0}, -fwd, {0.72f, 0.07f, 0.36f}, wing_col, MAT_TOY_ENAMEL, em_hit, -2.0f);
+            }
             f32 beak_em = (ai_state == EnemyAiState::Windup || ai_state == EnemyAiState::Charge) ? 6.0f : 0.0f;
-            mesh_add_cylinder(verts, indices, p + fwd * 0.62f, p + fwd * 1.05f, 0.15f, 0.02f, 9, {1.0f, 0.62f, 0.08f}, MAT_TOY_ENAMEL, beak_em + em_hit, -2.0f);
+            mesh_add_cylinder(verts, indices, p + fwd * 0.62f, p + fwd * 1.05f, 0.15f, 0.02f, 9, rgb24(0xFF9E14u), MAT_TOY_ENAMEL, beak_em + em_hit, -2.0f);
             add_toy_eyes(verts, indices, p + Vec3{0.0f, 0.15f, 0.0f} + fwd * 0.55f, fwd, right, 0.20f, 0.10f, is_ally);
             break;
         }
         case CastKind::Reindeer: {
-            // Tall Toy-Story Reindeer with sculpted branching antlers & BLAZING RED RUDOLF NOSE!
-            Vec3 coat{0.56f, 0.31f, 0.14f}, chest{0.92f, 0.82f, 0.68f}, antler{0.82f, 0.66f, 0.38f};
+            static constexpr SculptPart kDeer[] = {
+                {0, MAT_VELVET_WOOL,   11, 8, -1, 0, {  0,   8,   0}, {42,  44, 74},   0,   0, 0x8F4F24u},
+                {0, MAT_POWDER_SNOW,    9, 6, -1, 0, {  0,  14,  52}, {32,  36, 30},   0,   0, 0xEBD1ADu},
+                {1, MAT_VELVET_WOOL,    9, 0, -1, 0, {  0,  25,  48}, { 0,  95, 62}, 200, 160, 0x8F4F24u},
+                {0, MAT_VELVET_WOOL,   10, 7, -1, 0, {  0,  95,  62}, {26,  26, 34},   0,   0, 0x8F4F24u},
+                {0, MAT_ORNAMENT_BRASS, 7, 5, -2,22, {  0,  40,  72}, {11,  11, 11},   0,   0, 0xFFD633u},
+                {1, MAT_ORNAMENT_BRASS, 6, 0, -2, 0, {-16, 117,  62}, {-58,182, 50},  55,  35, 0xD1A861u},
+                {1, MAT_ORNAMENT_BRASS, 6, 0, -2, 0, { 16, 117,  62}, { 58,182, 50},  55,  35, 0xD1A861u},
+                {1, MAT_ORNAMENT_BRASS, 6, 0, -2, 0, {-39, 153,  55}, {-39,185, 77},  40,  25, 0xD1A861u},
+                {1, MAT_ORNAMENT_BRASS, 6, 0, -2, 0, { 39, 153,  55}, { 39,185, 77},  40,  25, 0xD1A861u},
+            };
+            emit_parts(verts, indices, p, right, fwd, kDeer, 9, em_hit);
             f32 trot = std::sin(anim_phase * (ai_state == EnemyAiState::Charge ? 12.0f : 4.5f)) * 0.18f;
-            // Body + creamy chest + 4 prancing legs!
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.08f, 0.0f}, {0.42f, 0.44f, 0.74f}, 11, 8, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.14f, 0.0f} + fwd * 0.52f, {0.32f, 0.36f, 0.30f}, 9, 6, chest, MAT_POWDER_SNOW, em_hit, -1.0f);
             for (int l = 0; l < 4; ++l) {
-                f32 sx = (l % 2 == 0) ? -0.26f : 0.26f;
-                f32 sz = (l < 2) ? 0.44f : -0.44f;
                 f32 lift = ((l == 0 || l == 3) ? trot : -trot);
-                Vec3 hip = p + right * sx + fwd * sz - Vec3{0.0f, 0.18f, 0.0f};
-                mesh_add_cylinder(verts, indices, hip, hip - Vec3{0.0f, 0.72f - lift, 0.0f}, 0.09f, 0.07f, 7, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
+                Vec3 hip = p + right * ((l & 1) ? 0.26f : -0.26f) + fwd * (l < 2 ? 0.44f : -0.44f) - Vec3{0.0f, 0.18f, 0.0f};
+                mesh_add_cylinder(verts, indices, hip, hip - Vec3{0.0f, 0.72f - lift, 0.0f}, 0.09f, 0.07f, 7, rgb24(0x8F4F24u), MAT_VELVET_WOOL, em_hit, -1.0f);
             }
-            // Neck, snout & glowing red Rudolf nose!
             Vec3 head = p + Vec3{0.0f, 0.95f, 0.0f} + fwd * 0.62f;
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.25f, 0.0f} + fwd * 0.48f, head, 0.20f, 0.16f, 9, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, head, {0.26f, 0.26f, 0.34f}, 10, 7, coat, MAT_VELVET_WOOL, em_hit, -1.0f);
             f32 nose_em = (ai_state == EnemyAiState::Windup || ai_state == EnemyAiState::Charge) ? 11.5f : 3.2f;
             mesh_add_sphere(verts, indices, head + fwd * 0.36f, {0.12f, 0.11f, 0.12f}, 8, 6, {1.0f, 0.06f, 0.12f}, MAT_ORNAMENT_BRASS, nose_em, -2.0f);
-            // Branching sculpted golden antlers!
-            for (f32 s : {-1.0f, 1.0f}) {
-                Vec3 ab = head + Vec3{0.0f, 0.22f, 0.0f} + right * (s * 0.16f);
-                Vec3 at = ab + Vec3{0.0f, 0.65f, 0.0f} + right * (s * 0.42f) - fwd * 0.12f;
-                mesh_add_cylinder(verts, indices, ab, at, 0.055f, 0.035f, 6, antler, MAT_ORNAMENT_BRASS, em_hit, -2.0f);
-                mesh_add_cylinder(verts, indices, lerp(ab, at, 0.55f), lerp(ab, at, 0.55f) + Vec3{0.0f, 0.32f, 0.0f} + fwd * 0.22f, 0.04f, 0.025f, 6, antler, MAT_ORNAMENT_BRASS, em_hit, -2.0f);
-            }
-            // Festive red collar bell!
-            mesh_add_sphere(verts, indices, p + Vec3{0.0f, 0.40f, 0.0f} + fwd * 0.72f, {0.11f, 0.11f, 0.11f}, 7, 5, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 2.2f, -2.0f);
             add_toy_eyes(verts, indices, head + fwd * 0.24f + Vec3{0.0f, 0.08f, 0.0f}, fwd, right, 0.14f, 0.068f, is_ally);
             break;
         }
         case CastKind::Pterodactyl: {
-            // L2 BOSS: Giant Majestic Friendly Toy-Story Pterodactyl (6.2m wingspan!)
-            Vec3 body_c = is_ally ? Vec3{1.0f, 0.82f, 0.22f} : Vec3{0.12f, 0.68f, 0.78f};
-            Vec3 wing_c = is_ally ? Vec3{1.0f, 0.94f, 0.50f} : Vec3{0.92f, 0.22f, 0.34f};
-            Vec3 crest  = {1.0f, 0.78f, 0.18f};
+            Vec3 body_c = rgb24(is_ally ? 0xFFD138u : 0x1FADC7u);
+            Vec3 wing_c = rgb24(is_ally ? 0xFFF080u : 0xEB3857u);
             f32 flap = std::sin(anim_phase * 2.8f) * 1.15f;
-            // Torso + elongated aerodynamic head crest + golden beak!
             mesh_add_sphere(verts, indices, p, {0.85f, 0.68f, 1.55f}, 12, 8, body_c, MAT_TOY_ENAMEL, em_hit + (is_ally ? 0.6f : 0.1f), -2.0f);
             Vec3 head = p + fwd * 1.65f + Vec3{0.0f, 0.45f, 0.0f};
             mesh_add_sphere(verts, indices, head, {0.52f, 0.48f, 0.68f}, 10, 7, body_c, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_cylinder(verts, indices, head + fwd * 0.45f, head + fwd * 1.75f - Vec3{0.0f, 0.15f, 0.0f}, 0.28f, 0.04f, 9, crest, MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 4.5f : 0.3f), -2.0f);
+            mesh_add_cylinder(verts, indices, head + fwd * 0.45f, head + fwd * 1.75f - Vec3{0.0f, 0.15f, 0.0f}, 0.28f, 0.04f, 9, rgb24(0xFFC72Eu), MAT_TOY_ENAMEL, em_hit + (ai_state == EnemyAiState::Windup ? 4.5f : 0.3f), -2.0f);
             mesh_add_cylinder(verts, indices, head - fwd * 0.20f + Vec3{0.0f, 0.22f, 0.0f}, head - fwd * 1.45f + Vec3{0.0f, 0.75f, 0.0f}, 0.26f, 0.04f, 8, wing_c, MAT_TOY_ENAMEL, em_hit + 0.4f, -2.0f);
-            // Sweeping Giant Articulated Wings!
             for (f32 s : {-1.0f, 1.0f}) {
-                Vec3 w1 = p + right * (s * 1.85f) + Vec3{0.0f, flap * 0.45f, 0.0f};
-                Vec3 w2 = p + right * (s * 3.35f) + Vec3{0.0f, flap, -0.25f};
-                mesh_add_oriented_box(verts, indices, w1, right, {0, 1, 0}, -fwd, {1.15f, 0.10f, 0.78f}, wing_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
-                mesh_add_oriented_box(verts, indices, w2, right, {0, 1, 0}, -fwd, {0.95f, 0.08f, 0.56f}, body_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
+                mesh_add_oriented_box(verts, indices, p + right * (s * 1.85f) + Vec3{0.0f, flap * 0.45f, 0.0f}, right, {0, 1, 0}, -fwd, {1.15f, 0.10f, 0.78f}, wing_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
+                mesh_add_oriented_box(verts, indices, p + right * (s * 3.35f) + Vec3{0.0f, flap, -0.25f},       right, {0, 1, 0}, -fwd, {0.95f, 0.08f, 0.56f}, body_c, MAT_TOY_ENAMEL, em_hit + 0.2f, -2.0f);
             }
             add_toy_eyes(verts, indices, head + fwd * 0.52f + Vec3{0.0f, 0.14f, 0.0f}, fwd, right, 0.28f, 0.14f, is_ally);
             break;
         }
         case CastKind::SantaBoss: {
-            // L10 FINAL BOSS: Towering 3.4m Toy-Story Santa Claus (+ Gleaming Golden Hover-Sleigh in Phase 3!)
-            Vec3 red{0.92f, 0.07f, 0.14f}, trim{0.99f, 0.99f, 1.0f}, gold{1.0f, 0.82f, 0.20f}, skin{0.99f, 0.80f, 0.66f};
-            Vec3 blk{0.06f, 0.06f, 0.08f};
-            // Jolly plump crimson velvet torso + black boots + white fur trim + gold belt buckle!
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.85f, 0.0f}, p + Vec3{0.0f, 1.15f, 0.0f}, 1.15f, 0.88f, 14, red, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p - Vec3{0.0f, 0.90f, 0.0f}, p - Vec3{0.0f, 0.62f, 0.0f}, 1.22f, 1.18f, 14, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, p + Vec3{0.0f, 0.00f, 0.0f}, p + Vec3{0.0f, 0.26f, 0.0f}, 1.08f, 1.06f, 14, blk, MAT_TOY_ENAMEL, em_hit, -2.0f);
-            mesh_add_oriented_box(verts, indices, p + Vec3{0.0f, 0.13f, 0.0f} + fwd * 1.06f, right, {0, 1, 0}, -fwd, {0.26f, 0.22f, 0.08f}, gold, MAT_ORNAMENT_BRASS, 2.2f + em_hit, -2.0f);
-            // Head, fluffy snow-white beard, mustache & Santa hat with glowing gold pom-pom!
-            Vec3 head = p + Vec3{0.0f, 1.65f, 0.0f};
-            mesh_add_sphere(verts, indices, head, {0.62f, 0.60f, 0.58f}, 12, 8, skin, MAT_ICING_CREAM, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, head - Vec3{0.0f, 0.42f, 0.0f} + fwd * 0.34f, {0.58f, 0.55f, 0.44f}, 11, 7, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, head + Vec3{0.0f, 0.38f, 0.0f}, head + Vec3{0.0f, 0.62f, 0.0f}, 0.68f, 0.64f, 14, trim, MAT_POWDER_SNOW, em_hit, -1.0f);
-            mesh_add_cylinder(verts, indices, head + Vec3{0.0f, 0.58f, 0.0f}, head + Vec3{0.0f, 1.48f, 0.0f} - fwd * 0.25f, 0.58f, 0.08f, 12, red, MAT_VELVET_WOOL, em_hit, -1.0f);
-            mesh_add_sphere(verts, indices, head + Vec3{0.0f, 1.52f, 0.0f} - fwd * 0.28f, {0.18f, 0.18f, 0.18f}, 8, 6, trim, MAT_POWDER_SNOW, 1.8f + em_hit, -1.0f);
-            add_toy_eyes(verts, indices, head + Vec3{0.0f, 0.10f, 0.0f} + fwd * 0.52f, fwd, right, 0.22f, 0.11f, is_ally);
-            // Phase 3: Gleaming 3D Golden Hover-Sleigh beneath Santa!
+            static constexpr SculptPart kSanta[] = {
+                {1, MAT_VELVET_WOOL,   14, 0, -1, 0, {0, -85,   0}, {0, 115,   0}, 1150, 880, 0xEB1224u},
+                {1, MAT_POWDER_SNOW,   14, 0, -1, 0, {0, -90,   0}, {0, -62,   0}, 1220,1180, 0xFCFCFFu},
+                {1, MAT_TOY_ENAMEL,    14, 0, -2, 0, {0,   0,   0}, {0,  26,   0}, 1080,1060, 0x0F0F14u},
+                {2, MAT_ORNAMENT_BRASS, 0, 0, -2,22, {0,  13, 106}, {26, 22,   8},    0,   0, 0xFFD133u},
+                {0, MAT_ICING_CREAM,   12, 8, -1, 0, {0, 165,   0}, {62, 60,  58},    0,   0, 0xFCCCA8u},
+                {0, MAT_POWDER_SNOW,   11, 7, -1, 0, {0, 123,  34}, {58, 55,  44},    0,   0, 0xFCFCFFu},
+                {1, MAT_POWDER_SNOW,   14, 0, -1, 0, {0, 203,   0}, {0, 227,   0},  680, 640, 0xFCFCFFu},
+                {1, MAT_VELVET_WOOL,   12, 0, -1, 0, {0, 223,   0}, {0, 313, -25},  580,  80, 0xEB1224u},
+                {0, MAT_POWDER_SNOW,    8, 6, -1,18, {0, 317, -28}, {18, 18,  18},    0,   0, 0xFCFCFFu},
+            };
+            emit_parts(verts, indices, p, right, fwd, kSanta, 9, em_hit);
+            add_toy_eyes(verts, indices, p + Vec3{0.0f, 1.75f, 0.0f} + fwd * 0.52f, fwd, right, 0.22f, 0.11f, is_ally);
             if (boss_phase >= 3u) {
-                Vec3 sl = p - Vec3{0.0f, 1.15f, 0.0f};
-                mesh_add_oriented_box(verts, indices, sl, right, {0, 1, 0}, -fwd, {1.55f, 0.42f, 2.15f}, red, MAT_TOY_ENAMEL, 0.8f, -2.0f);
-                mesh_add_oriented_box(verts, indices, sl - Vec3{0.0f, 0.42f, 0.0f} - right * 1.35f, right, {0, 1, 0}, -fwd, {0.12f, 0.14f, 2.55f}, gold, MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
-                mesh_add_oriented_box(verts, indices, sl - Vec3{0.0f, 0.42f, 0.0f} + right * 1.35f, right, {0, 1, 0}, -fwd, {0.12f, 0.14f, 2.55f}, gold, MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
+                static constexpr SculptPart kSleigh[] = {
+                    {2, MAT_TOY_ENAMEL,     0, 0, -2,  8, {   0,-115, 0}, {155, 42, 215}, 0, 0, 0xEB1224u},
+                    {2, MAT_ORNAMENT_BRASS, 0, 0, -2, 36, {-135,-157, 0}, { 12, 14, 255}, 0, 0, 0xFFD133u},
+                    {2, MAT_ORNAMENT_BRASS, 0, 0, -2, 36, { 135,-157, 0}, { 12, 14, 255}, 0, 0, 0xFFD133u},
+                };
+                emit_parts(verts, indices, p, right, fwd, kSleigh, 3, 0.0f);
             }
             if (ai_state == EnemyAiState::Windup && !is_ally) {
-                mesh_add_sphere(verts, indices, head + Vec3{0.0f, 0.85f, 0.0f} + fwd * 0.65f, {0.48f, 0.48f, 0.48f}, 9, 6, gold, MAT_ORNAMENT_BRASS, 6.5f, -2.0f);
+                mesh_add_sphere(verts, indices, p + Vec3{0.0f, 2.50f, 0.0f} + fwd * 0.65f, {0.48f, 0.48f, 0.48f}, 9, 6, rgb24(0xFFD133u), MAT_ORNAMENT_BRASS, 6.5f, -2.0f);
             }
             break;
         }
@@ -587,7 +640,8 @@ void sculpt_weapon_viewmodel(
     const Quat& cam_rot,
     f32 sim_time,
     f32 recoil,
-    bool draw_gun) {
+    bool draw_gun,
+    bool draw_crosshair) {
     Vec3 cam_r = cam_rot.right();
     Vec3 cam_u = cam_rot.up();
     Vec3 cam_f = cam_rot.forward();
@@ -668,7 +722,8 @@ void sculpt_weapon_viewmodel(
         }
     }
 
-    // Crisp high-contrast peppermint-crimson crosshair with dark outline (always pops on snow/ice!).
+    // Crisp high-contrast peppermint-crimson crosshair with dark outline (hidden when 2D Sniper Scope is active!).
+    if (!draw_crosshair) return;
     Vec3 ret = cam_pos + cam_f * 1.35f;
     mesh_add_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.030f, 0.0065f, 0.002f}, {0.06f, 0.01f, 0.03f}, MAT_TOY_ENAMEL, 0.0f);
     mesh_add_oriented_box(verts, indices, ret + cam_f * 0.004f, cam_r, cam_u, cam_b, {0.0065f, 0.030f, 0.002f}, {0.06f, 0.01f, 0.03f}, MAT_TOY_ENAMEL, 0.0f);
@@ -995,42 +1050,25 @@ void prop_add_snowman(
     f32 yaw_rad) {
     Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
     Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
-    Vec3 u{0.0f, 1.0f, 0.0f};
-    const Vec3 snow{0.96f, 0.98f, 1.00f};
-    const Vec3 coal{0.06f, 0.06f, 0.08f};
-    const Vec3 scarf{0.94f, 0.06f, 0.14f};
-
-    // 3 plump smooth Gouraud snowballs!
-    mesh_add_sphere(verts, indices, base_center + u * (0.68f * scale), {0.78f * scale, 0.72f * scale, 0.78f * scale}, 10, 7, snow, MAT_POWDER_SNOW, 0.0f, -1.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (1.62f * scale), {0.58f * scale, 0.54f * scale, 0.58f * scale}, 10, 7, snow, MAT_POWDER_SNOW, 0.0f, -1.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (2.36f * scale), {0.42f * scale, 0.40f * scale, 0.42f * scale}, 9, 6, snow, MAT_POWDER_SNOW, 0.0f, -1.0f);
-
-    // Plush crimson velvet scarf + dangling scarf tail!
-    mesh_add_torus_ring(verts, indices, base_center + u * (2.02f * scale), r, f, 0.42f * scale, 0.11f * scale, 12, 5, scarf, MAT_VELVET_WOOL, 0.15f);
-    mesh_add_oriented_box(verts, indices, base_center + u * (1.66f * scale) + f * (0.50f * scale) + r * (0.18f * scale),
-                          r, u, -f, {0.10f * scale, 0.34f * scale, 0.06f * scale}, scarf, MAT_VELVET_WOOL, 0.15f, -1.0f);
-
-    // Bright orange carrot nose, glossy coal eyes & 3 belly buttons!
-    Vec3 nose_p = base_center + u * (2.36f * scale) + f * (0.36f * scale);
-    mesh_add_cylinder(verts, indices, nose_p, nose_p + f * (0.44f * scale) - u * (0.04f * scale), 0.09f * scale, 0.015f * scale, 7, {1.00f, 0.44f, 0.05f}, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (2.48f * scale) + f * (0.36f * scale) - r * (0.14f * scale), Vec3{0.06f, 0.06f, 0.06f} * scale, 6, 4, coal, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (2.48f * scale) + f * (0.36f * scale) + r * (0.14f * scale), Vec3{0.06f, 0.06f, 0.06f} * scale, 6, 4, coal, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    for (int k = 0; k < 3; ++k) {
-        f32 by = (1.34f + static_cast<f32>(k) * 0.24f) * scale;
-        mesh_add_sphere(verts, indices, base_center + u * by + f * (0.55f * scale), Vec3{0.065f, 0.065f, 0.065f} * scale, 6, 4, coal, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    }
-
-    // Playful gingerbread-twig arms waving hello!
-    Vec3 l_sh = base_center + u * (1.72f * scale) - r * (0.52f * scale);
-    Vec3 r_sh = base_center + u * (1.72f * scale) + r * (0.52f * scale);
-    mesh_add_cylinder(verts, indices, l_sh, l_sh - r * (0.68f * scale) + u * (0.42f * scale), 0.05f * scale, 0.03f * scale, 6, {0.42f, 0.20f, 0.09f}, MAT_GINGERBREAD);
-    mesh_add_cylinder(verts, indices, r_sh, r_sh + r * (0.68f * scale) + u * (0.42f * scale), 0.05f * scale, 0.03f * scale, 6, {0.42f, 0.20f, 0.09f}, MAT_GINGERBREAD);
-
-    // Classic jaunty top hat with crimson ribbon band!
-    Vec3 hat_b = base_center + u * (2.72f * scale);
-    mesh_add_cylinder(verts, indices, hat_b, hat_b + u * (0.09f * scale), 0.56f * scale, 0.56f * scale, 10, coal, MAT_VELVET_WOOL);
-    mesh_add_cylinder(verts, indices, hat_b + u * (0.08f * scale), hat_b + u * (0.24f * scale), 0.37f * scale, 0.37f * scale, 10, scarf, MAT_VELVET_WOOL, 0.15f);
-    mesh_add_cylinder(verts, indices, hat_b + u * (0.22f * scale), hat_b + u * (0.76f * scale), 0.35f * scale, 0.40f * scale, 10, coal, MAT_VELVET_WOOL);
+    static constexpr SculptPart kSnowman[] = {
+        {0, MAT_POWDER_SNOW, 10, 7, -1, 0, {  0,  68,  0}, {  78,  72, 78},   0,   0, 0xF5FAFFu},
+        {0, MAT_POWDER_SNOW, 10, 7, -1, 0, {  0, 162,  0}, {  58,  54, 58},   0,   0, 0xF5FAFFu},
+        {0, MAT_POWDER_SNOW,  9, 6, -1, 0, {  0, 236,  0}, {  42,  40, 42},   0,   0, 0xF5FAFFu},
+        {4, MAT_VELVET_WOOL, 12, 5,  0, 2, {  0, 202,  0}, {   0,   0,  0}, 420, 110, 0xF00F24u},
+        {2, MAT_VELVET_WOOL,  0, 0, -1, 2, { 18, 166, 50}, {  10,  34,  6},   0,   0, 0xF00F24u},
+        {1, MAT_TOY_ENAMEL,   7, 0, -2, 0, {  0, 236, 36}, {   0, 232, 80},  90,  15, 0xFF700Du},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 0, {-14, 248, 36}, {   6,   6,  6},   0,   0, 0x0F0F14u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 0, { 14, 248, 36}, {   6,   6,  6},   0,   0, 0x0F0F14u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 0, {  0, 134, 55}, {   7,   7,  7},   0,   0, 0x0F0F14u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 0, {  0, 158, 55}, {   7,   7,  7},   0,   0, 0x0F0F14u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 0, {  0, 182, 55}, {   7,   7,  7},   0,   0, 0x0F0F14u},
+        {1, MAT_GINGERBREAD,  6, 0,  0, 0, {-52, 172,  0}, {-120, 214,  0},  50,  30, 0x6B3317u},
+        {1, MAT_GINGERBREAD,  6, 0,  0, 0, { 52, 172,  0}, { 120, 214,  0},  50,  30, 0x6B3317u},
+        {1, MAT_VELVET_WOOL, 10, 0,  0, 0, {  0, 272,  0}, {   0, 281,  0}, 560, 560, 0x0F0F14u},
+        {1, MAT_VELVET_WOOL, 10, 0,  0, 2, {  0, 280,  0}, {   0, 296,  0}, 370, 370, 0xF00F24u},
+        {1, MAT_VELVET_WOOL, 10, 0,  0, 0, {  0, 294,  0}, {   0, 348,  0}, 350, 400, 0x0F0F14u},
+    };
+    emit_parts(verts, indices, base_center, r, f, kSnowman, sizeof(kSnowman) / sizeof(kSnowman[0]), 0.0f, scale);
 }
 
 void prop_add_toy_nutcracker(
@@ -1041,41 +1079,27 @@ void prop_add_toy_nutcracker(
     f32 yaw_rad) {
     Vec3 r{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
     Vec3 f{std::sin(yaw_rad), 0.0f,  std::cos(yaw_rad)};
-    Vec3 u{0.0f, 1.0f, 0.0f};
-    Vec3 b = -f;
-
-    const Vec3 black{0.07f, 0.08f, 0.10f};
-    const Vec3 royal_blue{0.12f, 0.28f, 0.78f};
-    const Vec3 red_coat{0.92f, 0.08f, 0.14f};
-    const Vec3 gold{1.00f, 0.80f, 0.22f};
-    const Vec3 peach{0.98f, 0.80f, 0.66f};
-
-    // Painted wooden pedestal + shiny black boots & blue trousers!
-    mesh_add_cylinder(verts, indices, base_center, base_center + u * (0.16f * scale), 0.55f * scale, 0.52f * scale, 10, gold, MAT_ORNAMENT_BRASS);
-    for (f32 s : {-0.18f, 0.18f}) {
-        mesh_add_cylinder(verts, indices, base_center + u * (0.16f * scale) + r * (s * scale),
-                          base_center + u * (0.70f * scale) + r * (s * scale), 0.13f * scale, 0.12f * scale, 8, black, MAT_TOY_ENAMEL, 0.0f, 0.06f);
-        mesh_add_cylinder(verts, indices, base_center + u * (0.70f * scale) + r * (s * scale),
-                          base_center + u * (1.25f * scale) + r * (s * scale), 0.13f * scale, 0.14f * scale, 8, royal_blue, MAT_VELVET_WOOL);
-    }
-
-    // Crimson velvet soldier tunic + brass belt + golden epaulets!
-    mesh_add_cylinder(verts, indices, base_center + u * (1.20f * scale), base_center + u * (2.15f * scale), 0.34f * scale, 0.38f * scale, 10, red_coat, MAT_VELVET_WOOL, 0.12f);
-    mesh_add_cylinder(verts, indices, base_center + u * (1.34f * scale), base_center + u * (1.46f * scale), 0.37f * scale, 0.37f * scale, 10, black, MAT_TOY_ENAMEL, 0.0f, 0.08f);
-    mesh_add_oriented_box(verts, indices, base_center + u * (1.40f * scale) + f * (0.37f * scale), r, u, b, Vec3{0.10f, 0.09f, 0.04f} * scale, gold, MAT_ORNAMENT_BRASS, 0.5f);
-    for (f32 s : {-0.40f, 0.40f}) {
-        mesh_add_sphere(verts, indices, base_center + u * (2.06f * scale) + r * (s * scale), Vec3{0.15f, 0.11f, 0.15f} * scale, 7, 5, gold, MAT_ORNAMENT_BRASS, 0.4f);
-        mesh_add_cylinder(verts, indices, base_center + u * (2.00f * scale) + r * (s * 1.1f * scale),
-                          base_center + u * (1.30f * scale) + r * (s * 1.15f * scale), 0.11f * scale, 0.09f * scale, 7, red_coat, MAT_VELVET_WOOL);
-    }
-
-    // Wooden carved Gouraud head, rosy cheeks, snow-white beard & tall black shako hat with gold emblem!
-    mesh_add_sphere(verts, indices, base_center + u * (2.48f * scale), Vec3{0.31f, 0.34f, 0.30f} * scale, 10, 7, peach, MAT_ICING_CREAM, 0.0f, -1.0f);
-    mesh_add_oriented_box(verts, indices, base_center + u * (2.26f * scale) + f * (0.28f * scale), r, u, b, Vec3{0.17f, 0.18f, 0.08f} * scale, {0.98f, 0.98f, 1.0f}, MAT_POWDER_SNOW, 0.0f, -1.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (2.56f * scale) + f * (0.26f * scale) - r * (0.11f * scale), Vec3{0.05f, 0.05f, 0.05f} * scale, 6, 4, black, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (2.56f * scale) + f * (0.26f * scale) + r * (0.11f * scale), Vec3{0.05f, 0.05f, 0.05f} * scale, 6, 4, black, MAT_TOY_ENAMEL, 0.0f, -2.0f);
-    mesh_add_cylinder(verts, indices, base_center + u * (2.76f * scale), base_center + u * (3.42f * scale), 0.30f * scale, 0.35f * scale, 10, black, MAT_VELVET_WOOL, 0.0f, -1.0f);
-    mesh_add_sphere(verts, indices, base_center + u * (3.12f * scale) + f * (0.33f * scale), Vec3{0.10f, 0.14f, 0.06f} * scale, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.4f, -2.0f);
+    static constexpr SculptPart kNut[] = {
+        {1, MAT_ORNAMENT_BRASS, 10, 0,  0,  0, {  0,   0,  0}, {  0,  16,  0}, 550, 520, 0xFFCC38u},
+        {1, MAT_TOY_ENAMEL,      8, 0,  0,  0, {-18,  16,  0}, {-18,  70,  0}, 130, 120, 0x12141Au},
+        {1, MAT_TOY_ENAMEL,      8, 0,  0,  0, { 18,  16,  0}, { 18,  70,  0}, 130, 120, 0x12141Au},
+        {1, MAT_VELVET_WOOL,     8, 0,  0,  0, {-18,  70,  0}, {-18, 125,  0}, 130, 140, 0x1F47C7u},
+        {1, MAT_VELVET_WOOL,     8, 0,  0,  0, { 18,  70,  0}, { 18, 125,  0}, 130, 140, 0x1F47C7u},
+        {1, MAT_VELVET_WOOL,    10, 0,  0,  1, {  0, 120,  0}, {  0, 215,  0}, 340, 380, 0xEB1424u},
+        {1, MAT_TOY_ENAMEL,     10, 0,  0,  0, {  0, 134,  0}, {  0, 146,  0}, 370, 370, 0x12141Au},
+        {2, MAT_ORNAMENT_BRASS,  0, 0,  0,  5, {  0, 140, 37}, { 10,   9,  4},   0,   0, 0xFFCC38u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5,  0,  4, {-40, 206,  0}, { 15,  11, 15},   0,   0, 0xFFCC38u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5,  0,  4, { 40, 206,  0}, { 15,  11, 15},   0,   0, 0xFFCC38u},
+        {1, MAT_VELVET_WOOL,     7, 0,  0,  0, {-44, 200,  0}, {-46, 130,  0}, 110,  90, 0xEB1424u},
+        {1, MAT_VELVET_WOOL,     7, 0,  0,  0, { 44, 200,  0}, { 46, 130,  0}, 110,  90, 0xEB1424u},
+        {0, MAT_ICING_CREAM,    10, 7, -1,  0, {  0, 248,  0}, { 31,  34, 30},   0,   0, 0xFACCAAu},
+        {2, MAT_POWDER_SNOW,     0, 0, -1,  0, {  0, 226, 28}, { 17,  18,  8},   0,   0, 0xFAFAFFu},
+        {0, MAT_TOY_ENAMEL,      6, 4, -2,  0, {-11, 256, 26}, {  5,   5,  5},   0,   0, 0x12141Au},
+        {0, MAT_TOY_ENAMEL,      6, 4, -2,  0, { 11, 256, 26}, {  5,   5,  5},   0,   0, 0x12141Au},
+        {1, MAT_VELVET_WOOL,    10, 0, -1,  0, {  0, 276,  0}, {  0, 342,  0}, 300, 350, 0x12141Au},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, -2, 14, {  0, 312, 33}, { 10,  14,  6},   0,   0, 0xFFCC38u},
+    };
+    emit_parts(verts, indices, base_center, r, f, kNut, sizeof(kNut) / sizeof(kNut[0]), 0.0f, scale);
 }
 
 void prop_add_giant_lollipop(
@@ -1171,136 +1195,103 @@ void sculpt_pickup(
     Vec3 u{0.0f, 1.0f, 0.0f};
     Vec3 b = -f;
 
-    // Distinct glowing floating halo pedestal ring under every bonus pickup!
-    Vec3 halo_col = {1.0f, 0.82f, 0.24f};
-    switch (kind) {
-        case PickupKind::PeppermintCandyJar: halo_col = {1.00f, 0.14f, 0.22f}; break;
-        case PickupKind::PartyConfettiBox:   halo_col = {1.00f, 0.34f, 0.86f}; break;
-        case PickupKind::WhippedCreamTank:   halo_col = {1.00f, 0.94f, 0.72f}; break;
-        case PickupKind::WarmMilkMug:        halo_col = {0.42f, 0.88f, 1.00f}; break;
-        case PickupKind::GoldenStarCookie:   halo_col = {1.00f, 0.84f, 0.18f}; break;
-        case PickupKind::SuperHotCocoa:      halo_col = {0.22f, 0.96f, 1.00f}; break;
-        case PickupKind::UltimateTreatJar:     halo_col = {1.00f, 0.82f, 0.24f}; break;
-        case PickupKind::BubbleJetpack:        halo_col = {0.24f, 0.96f, 1.00f}; break;
-        case PickupKind::ConfettiGrenadeCrate: halo_col = {1.00f, 0.48f, 0.14f}; break;
-    }
-    mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, halo_col, MAT_ORNAMENT_BRASS, 3.6f);
+    static constexpr u32 kHaloRgb[9] = {
+        0xFF2438u, 0xFF57DBu, 0xFFF0B8u, 0x6BE0FFu, 0xFFD62Eu, 0x38F5FFu, 0xFFD13Du, 0x3DF5FFu, 0xFF7A24u
+    };
+    u32 ki = min_val(static_cast<u32>(kind), 8u);
+    mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, rgb24(kHaloRgb[ki]), MAT_ORNAMENT_BRASS, 3.6f);
+
+    static constexpr SculptPart kP0[] = {
+        {1, MAT_CANDY_CANE,     10, 0, 0,  4, {0, -32, 0}, {0, 28, 0}, 300, 300, 0xFFF5F5u},
+        {1, MAT_VELVET_WOOL,    10, 0, 0,  5, {0,  28, 0}, {0, 42, 0}, 330, 330, 0xF01429u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, 0, 18, {0,  48, 0}, {14,14,14},   0,   0, 0xFFD138u},
+    };
+    static constexpr SculptPart kP1[] = {
+        {1, MAT_TOY_ENAMEL,     10, 0, 0,  6, {-38,  0,  0}, { 38, 0, 0}, 240, 240, 0xF533C2u},
+        {1, MAT_ORNAMENT_BRASS,  8, 0, 0, 12, {-62,  0,  0}, {-38, 0, 0}, 300, 140, 0xFFD138u},
+        {1, MAT_ORNAMENT_BRASS,  8, 0, 0, 12, { 38,  0,  0}, { 62, 0, 0}, 140, 300, 0xFFD138u},
+        {0, MAT_ORNAMENT_BRASS,  6, 4, 0, 40, {  0, 38, 22}, { 10,10,10},   0,   0, 0x33F0FFu},
+        {0, MAT_ORNAMENT_BRASS,  6, 4, 0, 40, {  0, 32,-24}, { 10,10,10},   0,   0, 0xFFD633u},
+    };
+    static constexpr SculptPart kP2[] = {
+        {1, MAT_ORNAMENT_BRASS, 10, 0, 0,  7, {0, -36, 0}, {0, 24, 0}, 280, 280, 0xFFD13Du},
+        {0, MAT_ICING_CREAM,     8, 6, 0,  5, {0,  34, 0}, {26,20,26},   0,   0, 0xFFFCF5u},
+        {0, MAT_ICING_CREAM,     7, 5, 0,  7, {0,  50, 0}, {16,15,16},   0,   0, 0xFFFCF5u},
+    };
+    static constexpr SculptPart kP3[] = {
+        {1, MAT_TOY_ENAMEL,     10, 0, 0,  3, { 0, -30, 0}, {0, 24, 0}, 280, 300, 0xE61A2Eu},
+        {1, MAT_ICING_CREAM,    10, 0, 0, 14, { 0,  18, 0}, {0, 28, 0}, 270, 270, 0xFFFAF0u},
+        {3, MAT_ICING_CREAM,    10, 5, 0,  0, {30,   0, 0}, {0,  0, 0}, 160,  55, 0xF5F5FFu},
+    };
+    static constexpr SculptPart kP5[] = {
+        {1, MAT_ORNAMENT_BRASS, 10, 0, 0, 11, {  0, -30,   0}, {0, 24, 0}, 280, 320, 0x2EC7FFu},
+        {1, MAT_GINGERBREAD,    10, 0, 0,  0, {  0,  18,   0}, {0, 26, 0}, 280, 280, 0x6B3314u},
+        {0, MAT_ICING_CREAM,     6, 4, 0, 18, { 14,  31,   0}, {9,  8, 9},   0,   0, 0xFFFCF5u},
+        {0, MAT_ICING_CREAM,     6, 4, 0, 18, { -7,  31,  12}, {9,  8, 9},   0,   0, 0xFFFCF5u},
+        {0, MAT_ICING_CREAM,     6, 4, 0, 18, { -7,  31, -12}, {9,  8, 9},   0,   0, 0xFFFCF5u},
+    };
+    static constexpr SculptPart kP6[] = {
+        {1, MAT_GLACIAL_ICE,    12, 0, 0,  7, {  0, -38,  0}, {  0, 22,  0}, 400, 420, 0xB8F0FFu},
+        {4, MAT_ORNAMENT_BRASS, 12, 5, 0, 22, {  0,  22,  0}, {  0,  0,  0}, 420,  65, 0xFFD638u},
+        {0, MAT_ICING_CREAM,     9, 6, 0,  7, {  0,  34,  0}, { 38, 24, 38},   0,   0, 0xFFFCF5u},
+        {0, MAT_ICING_CREAM,     8, 5, 0, 10, {  0,  52,  0}, { 24, 18, 24},   0,   0, 0xFFFCF5u},
+        {2, MAT_GINGERBREAD,     0, 0, 0,  5, { 24,  42,  0}, { 16, 18,  5},   0,   0, 0xA35224u},
+        {2, MAT_GINGERBREAD,     0, 0, 0,  5, {  0,  40,-24}, {  5, 18, 16},   0,   0, 0xA35224u},
+        {1, MAT_CANDY_CANE,      7, 0, 0,  8, {-20,  26,  0}, {-34, 78,  0},  55,  50, 0xFFF5F5u},
+        {1, MAT_CANDY_CANE,      7, 0, 0,  8, {  0,  26, 18}, {  0, 76, 32},  55,  50, 0xFFF5F5u},
+        {0, MAT_TOY_ENAMEL,      6, 4, 0, 32, { 29,  30, 12}, { 10, 10, 10},   0,   0, 0xFF1F33u},
+        {0, MAT_TOY_ENAMEL,      6, 4, 0, 32, {-12,  30, 29}, { 10, 10, 10},   0,   0, 0x29F05Cu},
+        {0, MAT_TOY_ENAMEL,      6, 4, 0, 32, {-29,  30,-12}, { 10, 10, 10},   0,   0, 0x33E0FFu},
+        {0, MAT_TOY_ENAMEL,      6, 4, 0, 32, { 12,  30,-29}, { 10, 10, 10},   0,   0, 0xFF59DBu},
+        {3, MAT_ORNAMENT_BRASS, 14, 5, 0, 48, {  0,  15,  0}, {  0,  0,  0}, 680,  45, 0xFFD638u},
+    };
+    static constexpr SculptPart kP7[] = {
+        {1, MAT_GLACIAL_ICE,    10, 0, 0, 12, {-20, -30,  0}, {-20, 26,  0}, 150, 150, 0x2EEBFFu},
+        {1, MAT_GLACIAL_ICE,    10, 0, 0, 12, { 20, -30,  0}, { 20, 26,  0}, 150, 150, 0xFF47DBu},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, 0, 16, {-20,  28,  0}, { 15, 10, 15},   0,   0, 0xFFD638u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, 0, 16, { 20,  28,  0}, { 15, 10, 15},   0,   0, 0xFFD638u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, 0, 12, {-20, -30,  0}, { 14,  9, 14},   0,   0, 0xFFD638u},
+        {0, MAT_ORNAMENT_BRASS,  7, 5, 0, 12, { 20, -30,  0}, { 14,  9, 14},   0,   0, 0xFFD638u},
+        {4, MAT_ORNAMENT_BRASS, 10, 4, 0, 36, {-20, -42,-10}, {  0,  0,  0}, 120,  28, 0xFFD638u},
+        {4, MAT_ORNAMENT_BRASS, 10, 4, 0, 36, { 20, -42,-10}, {  0,  0,  0}, 120,  28, 0xFFD638u},
+        {1, MAT_CANDY_CANE,      8, 0, 0,  7, {-28,   4,  0}, { 28,  4,  0},  55,  55, 0xFFF5F5u},
+        {2, MAT_VELVET_WOOL,     0, 0, 0,  5, {  0,   0, 12}, { 30, 24,  4},   0,   0, 0xEB142Eu},
+    };
+    static constexpr SculptPart kP8[] = {
+        {2, MAT_TOY_ENAMEL,      0, 0, 0,  5, {  0, -14, 0}, {38, 22, 30},   0,  0, 0x2470F0u},
+        {2, MAT_ORNAMENT_BRASS,  0, 0, 0, 14, {  0, -14, 0}, {40,  6, 32},   0,  0, 0xFFD133u},
+        {0, MAT_TOY_ENAMEL,      7, 5, 0, 22, {-24,  24, 0}, {14, 14, 14},   0,  0, 0xFF2EB8u},
+        {0, MAT_TOY_ENAMEL,      7, 5, 0, 22, {  0,  24, 0}, {14, 14, 14},   0,  0, 0x2EF0FFu},
+        {0, MAT_TOY_ENAMEL,      7, 5, 0, 22, { 24,  24, 0}, {14, 14, 14},   0,  0, 0xFFB81Fu},
+        {4, MAT_ORNAMENT_BRASS,  8, 4, 0, 32, {-24,  24, 0}, { 0,  0,  0}, 150, 25, 0xFFD633u},
+        {4, MAT_ORNAMENT_BRASS,  8, 4, 0, 32, {  0,  24, 0}, { 0,  0,  0}, 150, 25, 0xFFD633u},
+        {4, MAT_ORNAMENT_BRASS,  8, 4, 0, 32, { 24,  24, 0}, { 0,  0,  0}, 150, 25, 0xFFD633u},
+    };
 
     switch (kind) {
-        case PickupKind::PeppermintCandyJar: {
-            // Swirling red & white peppermint candy jar with glossy crimson lid!
-            mesh_add_cylinder(verts, indices, pos - u * 0.32f, pos + u * 0.28f, 0.30f, 0.30f, 10, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.35f);
-            mesh_add_cylinder(verts, indices, pos + u * 0.28f, pos + u * 0.42f, 0.33f, 0.33f, 10, {0.94f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.45f);
-            mesh_add_sphere(verts, indices, pos + u * 0.48f, {0.14f, 0.14f, 0.14f}, 7, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.8f);
-            break;
-        }
-        case PickupKind::PartyConfettiBox: {
-            // Classic Christmas Party Cracker / Confetti Box with flared gold-striped ends & orbiting sparkles!
-            mesh_add_cylinder(verts, indices, pos - r * 0.38f, pos + r * 0.38f, 0.24f, 0.24f, 10, {0.96f, 0.20f, 0.76f}, MAT_TOY_ENAMEL, 0.55f);
-            mesh_add_cylinder(verts, indices, pos - r * 0.62f, pos - r * 0.38f, 0.30f, 0.14f, 8, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f);
-            mesh_add_cylinder(verts, indices, pos + r * 0.38f, pos + r * 0.62f, 0.14f, 0.30f, 8, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f);
-            mesh_add_sphere(verts, indices, pos + u * 0.38f + f * 0.22f, {0.10f, 0.10f, 0.10f}, 6, 4, {0.20f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 4.0f);
-            mesh_add_sphere(verts, indices, pos + u * 0.32f - f * 0.24f, {0.10f, 0.10f, 0.10f}, 6, 4, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 4.0f);
-            break;
-        }
-        case PickupKind::WhippedCreamTank: {
-            // Gleaming pressurized brass BFG cream canister topped with snowy whipped cream swirl!
-            mesh_add_cylinder(verts, indices, pos - u * 0.36f, pos + u * 0.24f, 0.28f, 0.28f, 10, {1.0f, 0.82f, 0.24f}, MAT_ORNAMENT_BRASS, 0.65f);
-            mesh_add_sphere(verts, indices, pos + u * 0.34f, {0.26f, 0.20f, 0.26f}, 8, 6, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.45f);
-            mesh_add_sphere(verts, indices, pos + u * 0.50f, {0.16f, 0.15f, 0.16f}, 7, 5, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.65f);
-            break;
-        }
-        case PickupKind::WarmMilkMug: {
-            // Cozy crimson festive mug filled with glowing warm milk & frosting foam!
-            mesh_add_cylinder(verts, indices, pos - u * 0.30f, pos + u * 0.24f, 0.28f, 0.30f, 10, {0.90f, 0.10f, 0.18f}, MAT_TOY_ENAMEL, 0.30f);
-            mesh_add_cylinder(verts, indices, pos + u * 0.18f, pos + u * 0.28f, 0.27f, 0.27f, 10, {1.0f, 0.98f, 0.94f}, MAT_ICING_CREAM, 1.4f);
-            mesh_add_torus_ring(verts, indices, pos + r * 0.30f, r, u, 0.16f, 0.055f, 10, 5, {0.96f, 0.96f, 1.0f}, MAT_ICING_CREAM);
-            break;
-        }
+        case PickupKind::PeppermintCandyJar:   emit_parts(verts, indices, pos, r, f, kP0, 3); break;
+        case PickupKind::PartyConfettiBox:     emit_parts(verts, indices, pos, r, f, kP1, 5); break;
+        case PickupKind::WhippedCreamTank:     emit_parts(verts, indices, pos, r, f, kP2, 3); break;
+        case PickupKind::WarmMilkMug:          emit_parts(verts, indices, pos, r, f, kP3, 3); break;
         case PickupKind::GoldenStarCookie: {
-            // Radiant 1-UP Golden Star Cookie with crimson heart jewel center!
-            mesh_add_oriented_box(verts, indices, pos, r, u, b, {0.38f, 0.38f, 0.10f}, {1.0f, 0.82f, 0.18f}, MAT_ORNAMENT_BRASS, 2.2f);
-            Vec3 r45 = normalize_or(r + u);
-            Vec3 u45 = normalize_or(u - r);
-            mesh_add_oriented_box(verts, indices, pos, r45, u45, b, {0.38f, 0.38f, 0.10f}, {1.0f, 0.82f, 0.18f}, MAT_ORNAMENT_BRASS, 2.2f);
-            mesh_add_sphere(verts, indices, pos, {0.18f, 0.18f, 0.16f}, 7, 5, {1.0f, 0.16f, 0.26f}, MAT_TOY_ENAMEL, 2.8f);
+            mesh_add_oriented_box(verts, indices, pos, r, u, b, {0.38f, 0.38f, 0.10f}, rgb24(0xFFD12Eu), MAT_ORNAMENT_BRASS, 2.2f);
+            mesh_add_oriented_box(verts, indices, pos, normalize_or(r + u), normalize_or(u - r), b, {0.38f, 0.38f, 0.10f}, rgb24(0xFFD12Eu), MAT_ORNAMENT_BRASS, 2.2f);
+            mesh_add_sphere(verts, indices, pos, {0.18f, 0.18f, 0.16f}, 7, 5, rgb24(0xFF2942u), MAT_TOY_ENAMEL, 2.8f);
             break;
         }
-        case PickupKind::SuperHotCocoa: {
-            // Radiant cyan-gold Turbo Hot Cocoa mug with glowing marshmallows!
-            mesh_add_cylinder(verts, indices, pos - u * 0.30f, pos + u * 0.24f, 0.28f, 0.32f, 10, {0.18f, 0.78f, 1.0f}, MAT_ORNAMENT_BRASS, 1.1f);
-            mesh_add_cylinder(verts, indices, pos + u * 0.18f, pos + u * 0.26f, 0.28f, 0.28f, 10, {0.42f, 0.20f, 0.08f}, MAT_GINGERBREAD);
-            for (int k = 0; k < 3; ++k) {
-                f32 a = static_cast<f32>(k) * (kTwoPi / 3.0f);
-                Vec3 mp = pos + u * 0.31f + r * (std::cos(a) * 0.14f) + f * (std::sin(a) * 0.14f);
-                mesh_add_sphere(verts, indices, mp, {0.09f, 0.08f, 0.09f}, 6, 4, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 1.8f);
-            }
-            break;
-        }
-        case PickupKind::UltimateTreatJar: {
-            // LEGENDARY INVINCIBILITY BONUS: Gleaming crystal jar overflowing with whipped cream,
-            // gingerbread cookies, colorful candies & mini candy canes + golden rainbow aura!
-            mesh_add_cylinder(verts, indices, pos - u * 0.38f, pos + u * 0.22f, 0.40f, 0.42f, 12, {0.72f, 0.94f, 1.0f}, MAT_GLACIAL_ICE, 0.65f);
-            mesh_add_torus_ring(verts, indices, pos + u * 0.22f, r, f, 0.42f, 0.065f, 12, 5, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 2.2f);
-            // Overflowing snowy whipped-cream mountain on top of the jar!
-            mesh_add_sphere(verts, indices, pos + u * 0.34f, {0.38f, 0.24f, 0.38f}, 9, 6, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.65f);
-            mesh_add_sphere(verts, indices, pos + u * 0.52f, {0.24f, 0.18f, 0.24f}, 8, 5, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 0.95f);
-            // Crispy gingerbread cookies tucked into the whipped cream!
-            mesh_add_oriented_box(verts, indices, pos + u * 0.42f + r * 0.24f, r, u, b, {0.16f, 0.18f, 0.05f}, {0.64f, 0.32f, 0.14f}, MAT_GINGERBREAD, 0.45f);
-            mesh_add_oriented_box(verts, indices, pos + u * 0.40f - f * 0.24f, f, u, r, {0.16f, 0.18f, 0.05f}, {0.64f, 0.32f, 0.14f}, MAT_GINGERBREAD, 0.45f);
-            // Two mini peppermint candy canes poking jauntily out of the jar!
-            mesh_add_cylinder(verts, indices, pos + u * 0.26f - r * 0.20f, pos + u * 0.78f - r * 0.34f, 0.055f, 0.05f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.75f);
-            mesh_add_cylinder(verts, indices, pos + u * 0.26f + f * 0.18f, pos + u * 0.76f + f * 0.32f, 0.055f, 0.05f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.75f);
-            // Jewel-bright colorful candies brimming inside & around the top!
-            const Vec3 candy_c[4] = {{1.0f, 0.12f, 0.20f}, {0.16f, 0.94f, 0.36f}, {0.20f, 0.88f, 1.0f}, {1.0f, 0.35f, 0.86f}};
-            for (int k = 0; k < 4; ++k) {
-                f32 a = static_cast<f32>(k) * (kTwoPi / 4.0f) + 0.4f;
-                Vec3 cp = pos + u * 0.30f + r * (std::cos(a) * 0.32f) + f * (std::sin(a) * 0.32f);
-                mesh_add_sphere(verts, indices, cp, {0.10f, 0.10f, 0.10f}, 6, 4, candy_c[k], MAT_TOY_ENAMEL, 3.2f);
-            }
-            // Spinning golden double-halo crown signifying Invincibility!
-            mesh_add_torus_ring(verts, indices, pos + u * 0.15f, r, u, 0.68f, 0.045f, 14, 5, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 4.8f);
-            break;
-        }
+        case PickupKind::SuperHotCocoa:        emit_parts(verts, indices, pos, r, f, kP5, 5); break;
+        case PickupKind::UltimateTreatJar:     emit_parts(verts, indices, pos, r, f, kP6, 13); break;
         case PickupKind::BubbleJetpack: {
-            // OPTIONAL FINDABLE EQUIPMENT: Colorful Twin-Tank Bubble-Blower Jetpack Pickup!
-            const Vec3 cyan{0.18f, 0.92f, 1.00f};
-            const Vec3 pink{1.00f, 0.28f, 0.86f};
-            const Vec3 gold{1.00f, 0.84f, 0.22f};
-            // Twin gleaming iridescent Cyan & Magenta Soap-Bubble Tanks + Brass Caps!
-            mesh_add_cylinder(verts, indices, pos - r * 0.20f - u * 0.30f, pos - r * 0.20f + u * 0.26f, 0.15f, 0.15f, 10, cyan, MAT_GLACIAL_ICE, 1.15f);
-            mesh_add_cylinder(verts, indices, pos + r * 0.20f - u * 0.30f, pos + r * 0.20f + u * 0.26f, 0.15f, 0.15f, 10, pink, MAT_GLACIAL_ICE, 1.15f);
-            for (f32 s : {-1.0f, 1.0f}) {
-                Vec3 tc = pos + r * (s * 0.20f);
-                mesh_add_sphere(verts, indices, tc + u * 0.28f, {0.15f, 0.10f, 0.15f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.6f);
-                mesh_add_sphere(verts, indices, tc - u * 0.30f, {0.14f, 0.09f, 0.14f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.2f);
-                // Golden circular Bubble-Blower Wands poking from the nozzles!
-                mesh_add_torus_ring(verts, indices, tc - u * 0.42f + b * 0.10f, r, b, 0.12f, 0.028f, 10, 4, gold, MAT_ORNAMENT_BRASS, 3.6f);
-            }
-            // Candy-cane pressure crossbar + glowing rainbow harness straps!
-            mesh_add_cylinder(verts, indices, pos - r * 0.28f + u * 0.04f, pos + r * 0.28f + u * 0.04f, 0.055f, 0.055f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
-            mesh_add_oriented_box(verts, indices, pos + f * 0.12f, r, u, b, {0.30f, 0.24f, 0.04f}, {0.92f, 0.08f, 0.18f}, MAT_VELVET_WOOL, 0.45f);
-            // Three playful iridescent mini soap bubbles hovering right above the pickup!
-            const Vec3 bc[3] = {cyan, pink, {0.42f, 1.00f, 0.64f}};
+            emit_parts(verts, indices, pos, r, f, kP7, 10);
+            static constexpr u32 kBc[3] = {0x2EEBFFu, 0xFF47DBu, 0x6BFFA3u};
             for (int k = 0; k < 3; ++k) {
                 f32 a = spin_rad * 1.4f + static_cast<f32>(k) * (kTwoPi / 3.0f);
                 Vec3 bp = pos + u * (0.48f + static_cast<f32>(k) * 0.10f) + Vec3{std::cos(a) * 0.22f, 0.0f, std::sin(a) * 0.22f};
-                mesh_add_sphere(verts, indices, bp, {0.10f, 0.10f, 0.10f}, 7, 5, bc[k], MAT_GLACIAL_ICE, 2.8f, -2.0f);
+                mesh_add_sphere(verts, indices, bp, {0.10f, 0.10f, 0.10f}, 7, 5, rgb24(kBc[k]), MAT_GLACIAL_ICE, 2.8f, -2.0f);
             }
             break;
         }
-        case PickupKind::ConfettiGrenadeCrate: {
-            // Festive Brass & Cobalt Confetti Grenade Launcher Drum Crate topped with 3 glowing Glitter Grenades!
-            mesh_add_oriented_box(verts, indices, pos - u * 0.14f, r, u, b, {0.38f, 0.22f, 0.30f}, {0.14f, 0.44f, 0.94f}, MAT_TOY_ENAMEL, 0.45f);
-            mesh_add_oriented_box(verts, indices, pos - u * 0.14f, r, u, b, {0.40f, 0.06f, 0.32f}, {1.00f, 0.82f, 0.20f}, MAT_ORNAMENT_BRASS, 1.4f);
-            const Vec3 gc[3] = {{1.0f, 0.18f, 0.72f}, {0.18f, 0.94f, 1.0f}, {1.0f, 0.72f, 0.12f}};
-            for (int k = -1; k <= 1; ++k) {
-                Vec3 gp = pos + u * 0.24f + r * (static_cast<f32>(k) * 0.24f);
-                mesh_add_sphere(verts, indices, gp, {0.14f, 0.14f, 0.14f}, 7, 5, gc[k + 1], MAT_TOY_ENAMEL, 2.2f);
-                mesh_add_torus_ring(verts, indices, gp, r, f, 0.15f, 0.025f, 8, 4, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 3.2f);
-            }
-            break;
-        }
+        case PickupKind::ConfettiGrenadeCrate: emit_parts(verts, indices, pos, r, f, kP8, 8); break;
     }
 }
 
@@ -1315,105 +1306,88 @@ void sculpt_special_prop(
     f32 spin = sim_time * (active_fx ? 2.8f : 1.1f);
     Vec3 r{std::cos(spin), 0.0f, -std::sin(spin)};
     Vec3 f{std::sin(spin), 0.0f,  std::cos(spin)};
-    Vec3 b = -f;
 
     if (kind == SpecialPropKind::Retro8BitGift) {
-        // Chunky Commodore 64 / 8-Bit Pixel Mystery Gift Box with stepped golden voxel bow!
-        f32 bob = std::sin(sim_time * 3.0f) * 0.14f;
-        Vec3 c = base_pos + u * (0.85f + bob);
-        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, {0.14f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.4f);
-
-        // Stepped cyan/magenta 8-bit cube body!
-        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.68f, 0.68f, 0.68f}, {0.14f, 0.72f, 0.98f}, MAT_TOY_ENAMEL, active_fx ? 1.8f : 0.75f, 1.0f);
-        // Chunky pixel-stepped golden cross ribbons!
-        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.74f, 0.74f, 0.18f}, {1.0f, 0.84f, 0.16f}, MAT_ORNAMENT_BRASS, 2.2f);
-        mesh_add_oriented_box(verts, indices, c, r, u, b, {0.18f, 0.74f, 0.74f}, {1.0f, 0.84f, 0.16f}, MAT_ORNAMENT_BRASS, 2.2f);
-        // Stepped 8-bit voxel bow on top!
-        Vec3 top = c + u * 0.88f;
-        mesh_add_oriented_box(verts, indices, top, r, u, b, {0.18f, 0.18f, 0.18f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.6f, 1.0f);
-        mesh_add_oriented_box(verts, indices, top + r * 0.36f + u * 0.14f, r, u, b, {0.22f, 0.22f, 0.14f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
-        mesh_add_oriented_box(verts, indices, top - r * 0.36f + u * 0.14f, r, u, b, {0.22f, 0.22f, 0.14f}, {1.0f, 0.22f, 0.76f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
-        mesh_add_oriented_box(verts, indices, top + f * 0.36f + u * 0.14f, r, u, b, {0.14f, 0.22f, 0.22f}, {0.18f, 0.96f, 0.45f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
-        mesh_add_oriented_box(verts, indices, top - f * 0.36f + u * 0.14f, r, u, b, {0.14f, 0.22f, 0.22f}, {0.18f, 0.96f, 0.45f}, MAT_TOY_ENAMEL, 3.2f, 1.0f);
-        // Orbiting glowing 8-bit floating pixels!
-        const Vec3 pc[4] = {{1.0f, 0.22f, 0.76f}, {0.14f, 0.96f, 1.0f}, {1.0f, 0.86f, 0.18f}, {0.24f, 0.98f, 0.44f}};
+        Vec3 c = base_pos + u * (0.85f + std::sin(sim_time * 3.0f) * 0.14f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, rgb24(0x24F0FFu), MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.4f);
+        static constexpr SculptPart kGift[] = {
+            {2, MAT_TOY_ENAMEL,     0, 0, 1,  8, {  0,   0,   0}, {68, 68, 68}, 0, 0, 0x24B8FAu},
+            {2, MAT_ORNAMENT_BRASS, 0, 0, 0, 22, {  0,   0,   0}, {74, 74, 18}, 0, 0, 0xFFD629u},
+            {2, MAT_ORNAMENT_BRASS, 0, 0, 0, 22, {  0,   0,   0}, {18, 74, 74}, 0, 0, 0xFFD629u},
+            {2, MAT_TOY_ENAMEL,     0, 0, 1, 36, {  0,  88,   0}, {18, 18, 18}, 0, 0, 0xFF38C2u},
+            {2, MAT_TOY_ENAMEL,     0, 0, 1, 32, { 36, 102,   0}, {22, 22, 14}, 0, 0, 0xFF38C2u},
+            {2, MAT_TOY_ENAMEL,     0, 0, 1, 32, {-36, 102,   0}, {22, 22, 14}, 0, 0, 0xFF38C2u},
+            {2, MAT_TOY_ENAMEL,     0, 0, 1, 32, {  0, 102,  36}, {14, 22, 22}, 0, 0, 0x2EF573u},
+            {2, MAT_TOY_ENAMEL,     0, 0, 1, 32, {  0, 102, -36}, {14, 22, 22}, 0, 0, 0x2EF573u},
+        };
+        emit_parts(verts, indices, c, r, f, kGift, 8, active_fx ? 1.0f : 0.0f);
+        static constexpr u32 kPc[4] = {0xFF38C2u, 0x24F5FFu, 0xFFDB2Eu, 0x3DFA70u};
         for (int k = 0; k < 4; ++k) {
             f32 a = spin * 1.4f + static_cast<f32>(k) * (kTwoPi * 0.25f);
             Vec3 qp = c + Vec3{std::cos(a) * 1.15f, 0.35f + std::sin(sim_time * 4.0f + k) * 0.25f, std::sin(a) * 1.15f};
-            mesh_add_box(verts, indices, qp - Vec3{0.12f, 0.12f, 0.12f}, qp + Vec3{0.12f, 0.12f, 0.12f}, pc[k], MAT_TOY_ENAMEL, 5.0f, 1.0f);
+            mesh_add_box(verts, indices, qp - Vec3{0.12f, 0.12f, 0.12f}, qp + Vec3{0.12f, 0.12f, 0.12f}, rgb24(kPc[k]), MAT_TOY_ENAMEL, 5.0f, 1.0f);
         }
     } else if (kind == SpecialPropKind::HallucinationPlant) {
-        // Shimmering Rainbow Sugar-Poinsettia / Glowing Candy-Cap Mushroom Planter!
-        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, {1.0f, 0.22f, 0.88f}, MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.4f);
-        // Festive brass-trimmed planter pot!
-        mesh_add_cylinder(verts, indices, base_pos, base_pos + u * 0.72f, 0.56f, 0.74f, 10, {0.82f, 0.16f, 0.24f}, MAT_TOY_ENAMEL, 0.25f, 1.0f);
-        mesh_add_torus_ring(verts, indices, base_pos + u * 0.72f, {1, 0, 0}, {0, 0, 1}, 0.74f, 0.08f, 12, 5, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 1.4f);
-        // Emerald stem + lush fanned leaves!
-        mesh_add_cylinder(verts, indices, base_pos + u * 0.65f, base_pos + u * 1.65f, 0.14f, 0.10f, 8, {0.14f, 0.78f, 0.32f}, MAT_VELVET_WOOL, 0.45f);
+        static constexpr SculptPart kPot[] = {
+            {4, MAT_ORNAMENT_BRASS, 14, 5, 0, 34, {0,  8, 0}, {0,   0, 0}, 1250, 80, 0xFF38E0u},
+            {1, MAT_TOY_ENAMEL,     10, 0, 1,  3, {0,  0, 0}, {0,  72, 0},  560, 740, 0xD1293Du},
+            {4, MAT_ORNAMENT_BRASS, 12, 5, 0, 14, {0, 72, 0}, {0,   0, 0},  740,  80, 0xFFD138u},
+            {1, MAT_VELVET_WOOL,     8, 0, 0,  5, {0, 65, 0}, {0, 165, 0},  140, 100, 0x24C752u},
+        };
+        emit_parts(verts, indices, base_pos, {1, 0, 0}, {0, 0, 1}, kPot, 4, active_fx ? 2.5f : 0.0f);
         for (int k = 0; k < 5; ++k) {
             f32 a = static_cast<f32>(k) * (kTwoPi / 5.0f) + std::sin(sim_time * 1.8f) * 0.15f;
-            Vec3 dir{std::cos(a), 0.15f, std::sin(a)};
-            mesh_add_sphere(verts, indices, base_pos + u * 1.15f + dir * 0.58f, {0.42f, 0.14f, 0.42f}, 7, 5, {0.10f, 0.68f, 0.28f}, MAT_VELVET_WOOL, 0.35f);
+            mesh_add_sphere(verts, indices, base_pos + Vec3{std::cos(a) * 0.58f, 1.24f, std::sin(a) * 0.58f}, {0.42f, 0.14f, 0.42f}, 7, 5, rgb24(0x1AAD47u), MAT_VELVET_WOOL, 0.35f);
         }
-        // Swirling psychedelic rainbow flower petals & glowing golden center orb!
         Vec3 bloom = base_pos + u * (1.72f + std::sin(sim_time * 2.6f) * 0.08f);
         for (int k = 0; k < 6; ++k) {
             f32 a = spin * 0.75f + static_cast<f32>(k) * (kTwoPi / 6.0f);
             f32 h = sim_time * 0.85f + static_cast<f32>(k) * 0.17f;
-            Vec3 col{0.52f + 0.48f * std::cos(kTwoPi * h),
-                     0.52f + 0.48f * std::cos(kTwoPi * (h + 0.33f)),
-                     0.52f + 0.48f * std::cos(kTwoPi * (h + 0.67f))};
-            Vec3 p = bloom + Vec3{std::cos(a) * 0.56f, std::sin(sim_time * 3.5f + k) * 0.10f, std::sin(a) * 0.56f};
-            mesh_add_sphere(verts, indices, p, {0.34f, 0.16f, 0.34f}, 8, 5, col, MAT_TOY_ENAMEL, active_fx ? 4.8f : 2.8f, 1.0f);
+            Vec3 col{0.52f + 0.48f * std::cos(kTwoPi * h), 0.52f + 0.48f * std::cos(kTwoPi * (h + 0.33f)), 0.52f + 0.48f * std::cos(kTwoPi * (h + 0.67f))};
+            mesh_add_sphere(verts, indices, bloom + Vec3{std::cos(a) * 0.56f, std::sin(sim_time * 3.5f + k) * 0.10f, std::sin(a) * 0.56f}, {0.34f, 0.16f, 0.34f}, 8, 5, col, MAT_TOY_ENAMEL, active_fx ? 4.8f : 2.8f, 1.0f);
         }
-        mesh_add_sphere(verts, indices, bloom + u * 0.12f, {0.28f, 0.24f, 0.28f}, 8, 6, {1.0f, 0.90f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f);
-        // Floating glowing rainbow pollen spores!
+        mesh_add_sphere(verts, indices, bloom + u * 0.12f, {0.28f, 0.24f, 0.28f}, 8, 6, rgb24(0xFFE638u), MAT_ORNAMENT_BRASS, 5.2f);
         for (int k = 0; k < 3; ++k) {
             f32 a = -spin * 1.3f + static_cast<f32>(k) * (kTwoPi / 3.0f);
-            Vec3 sp = bloom + Vec3{std::cos(a) * 0.85f, 0.55f + std::sin(sim_time * 3.2f + k * 2.0f) * 0.28f, std::sin(a) * 0.85f};
-            mesh_add_sphere(verts, indices, sp, {0.10f, 0.10f, 0.10f}, 6, 4, {0.98f, 0.32f, 0.95f}, MAT_ORNAMENT_BRASS, 5.5f);
+            mesh_add_sphere(verts, indices, bloom + Vec3{std::cos(a) * 0.85f, 0.55f + std::sin(sim_time * 3.2f + k * 2.0f) * 0.28f, std::sin(a) * 0.85f}, {0.10f, 0.10f, 0.10f}, 6, 4, rgb24(0xFA52F2u), MAT_ORNAMENT_BRASS, 5.5f);
         }
     } else {
-        // NORTH POLE ELF DJ BOOTH / RETRO CHRISTMAS JUKEBOX (Twin spinning vinyl decks + bouncing VU meters!)
-        Vec3 dr{1, 0, 0}, df{0, 0, 1}, db{0, 0, -1};
-        f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);  // 124 BPM disco beat!
-        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, dr, df, 1.95f, 0.09f, 18, 5,
-                            active_fx ? Vec3{1.0f, 0.24f, 0.92f} : Vec3{1.0f, 0.80f, 0.22f}, MAT_ORNAMENT_BRASS, active_fx ? 7.0f : 3.2f);
-
-        // Candy-striped neon DJ console cabinet!
-        mesh_add_box(verts, indices, base_pos + Vec3{-1.45f, 0.0f, -0.68f}, base_pos + Vec3{1.45f, 1.18f, 0.68f}, {0.18f, 0.10f, 0.34f}, MAT_TOY_ENAMEL, 0.35f, 1.0f);
-        mesh_add_box(verts, indices, base_pos + Vec3{-1.54f, 1.16f, -0.76f}, base_pos + Vec3{1.54f, 1.28f, 0.76f}, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 0.85f);
-        // Candy-cane neon corner pillars!
-        mesh_add_cylinder(verts, indices, base_pos + Vec3{-1.45f, 0.0f,  0.68f}, base_pos + Vec3{-1.45f, 1.24f,  0.68f}, 0.12f, 0.12f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
-        mesh_add_cylinder(verts, indices, base_pos + Vec3{ 1.45f, 0.0f,  0.68f}, base_pos + Vec3{ 1.45f, 1.24f,  0.68f}, 0.12f, 0.12f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
-
-        // Twin Spinning Glossy Black Vinyl Turntables + Peppermint Labels!
+        // NORTH POLE ELF DJ BOOTH / RETRO CHRISTMAS JUKEBOX
+        f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.95f, 0.09f, 18, 5,
+                            rgb24(active_fx ? 0xFF3DEBu : 0xFFCC38u), MAT_ORNAMENT_BRASS, active_fx ? 7.0f : 3.2f);
+        static constexpr SculptPart kDj[] = {
+            {2, MAT_TOY_ENAMEL,     0, 0, 1,  4, {   0,  59,  0}, {145,  59, 68},   0,   0, 0x2E1A57u},
+            {2, MAT_ORNAMENT_BRASS, 0, 0, 0,  9, {   0, 122,  0}, {154,   6, 76},   0,   0, 0xFFD138u},
+            {1, MAT_CANDY_CANE,     8, 0, 0,  7, {-145,   0, 68}, {-145, 124, 68}, 120, 120, 0xFFF5F5u},
+            {1, MAT_CANDY_CANE,     8, 0, 0,  7, { 145,   0, 68}, { 145, 124, 68}, 120, 120, 0xFFF5F5u},
+            {2, MAT_ORNAMENT_BRASS, 0, 0, 0, 32, {   0, 134,  0}, { 22,   7, 32},   0,   0, 0xFA3DDBu},
+        };
+        emit_parts(verts, indices, base_pos, {1, 0, 0}, {0, 0, 1}, kDj, 5);
         for (int s = -1; s <= 1; s += 2) {
-            Vec3 tp = base_pos + Vec3{static_cast<f32>(s) * 0.76f, 1.32f, 0.0f};
-            mesh_add_cylinder(verts, indices, tp, tp + u * 0.09f, 0.46f, 0.46f, 12, {0.06f, 0.06f, 0.09f}, MAT_TOY_ENAMEL, 0.15f, 1.0f);
-            mesh_add_cylinder(verts, indices, tp + u * 0.08f, tp + u * 0.12f, 0.16f, 0.16f, 10, {1.0f, 0.14f, 0.28f}, MAT_CANDY_CANE, 1.6f);
-            // Spinning shiny vinyl glint arm!
-            f32 va = sim_time * (active_fx ? 6.0f : 2.5f) * static_cast<f32>(s);
-            mesh_add_sphere(verts, indices, tp + Vec3{std::cos(va) * 0.30f, 0.12f, std::sin(va) * 0.30f}, {0.07f, 0.05f, 0.07f}, 6, 4, {0.22f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, 4.2f);
-
-            // Giant side Subwoofer Speaker Towers with pulsing golden bass cones!
-            Vec3 sp = base_pos + Vec3{static_cast<f32>(s) * 1.88f, 0.0f, 0.0f};
-            mesh_add_box(verts, indices, sp + Vec3{-0.42f, 0.0f, -0.46f}, sp + Vec3{0.42f, 1.72f, 0.46f}, {0.12f, 0.14f, 0.24f}, MAT_TOY_ENAMEL, 0.20f, 1.0f);
+            f32 sf = static_cast<f32>(s);
+            Vec3 tp = base_pos + Vec3{sf * 0.76f, 1.32f, 0.0f};
+            static constexpr SculptPart kDeck[] = {
+                {1, MAT_TOY_ENAMEL, 12, 0, 1,  2, {0, 0, 0}, {0,  9, 0}, 460, 460, 0x0F0F17u},
+                {1, MAT_CANDY_CANE, 10, 0, 0, 16, {0, 8, 0}, {0, 12, 0}, 160, 160, 0xFF2447u},
+            };
+            emit_parts(verts, indices, tp, {1, 0, 0}, {0, 0, 1}, kDeck, 2);
+            f32 va = sim_time * (active_fx ? 6.0f : 2.5f) * sf;
+            mesh_add_sphere(verts, indices, tp + Vec3{std::cos(va) * 0.30f, 0.12f, std::sin(va) * 0.30f}, {0.07f, 0.05f, 0.07f}, 6, 4, rgb24(0x38F5FFu), MAT_ORNAMENT_BRASS, 4.2f);
+            Vec3 sp = base_pos + Vec3{sf * 1.88f, 0.0f, 0.0f};
+            mesh_add_box(verts, indices, sp + Vec3{-0.42f, 0.0f, -0.46f}, sp + Vec3{0.42f, 1.72f, 0.46f}, rgb24(0x1F243Du), MAT_TOY_ENAMEL, 0.20f, 1.0f);
             f32 cone_r = 0.26f + (active_fx ? beat * 0.07f : 0.02f);
-            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 0.62f, 0.44f}, {cone_r, cone_r, 0.12f}, 8, 6, {1.0f, 0.80f, 0.20f}, MAT_ORNAMENT_BRASS, active_fx ? 2.8f : 1.0f);
-            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 1.28f, 0.44f}, {0.18f, 0.18f, 0.10f}, 8, 6, {0.18f, 0.92f, 1.0f}, MAT_ORNAMENT_BRASS, active_fx ? 3.2f : 1.2f);
+            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 0.62f, 0.44f}, {cone_r, cone_r, 0.12f}, 8, 6, rgb24(0xFFCC33u), MAT_ORNAMENT_BRASS, active_fx ? 2.8f : 1.0f);
+            mesh_add_sphere(verts, indices, sp + Vec3{0.0f, 1.28f, 0.44f}, {0.18f, 0.18f, 0.10f}, 8, 6, rgb24(0x2EEBFFu), MAT_ORNAMENT_BRASS, active_fx ? 3.2f : 1.2f);
         }
-
-        // 5 Animated Bouncing Neon RGB LED EQ / VU-Meter Columns on the Front Panel!
-        const Vec3 eq_col[5] = {{0.16f, 0.98f, 0.42f}, {0.20f, 0.92f, 1.0f}, {1.0f, 0.86f, 0.18f}, {1.0f, 0.34f, 0.86f}, {1.0f, 0.18f, 0.28f}};
+        static constexpr u32 kEq[5] = {0x29FA6Bu, 0x33EBFFu, 0xFFDB2Eu, 0xFF57DBu, 0xFF2E47u};
         for (int k = 0; k < 5; ++k) {
             f32 x = -0.84f + static_cast<f32>(k) * 0.42f;
             f32 h = 0.22f + (active_fx ? 0.72f : 0.38f) * (0.5f + 0.5f * std::sin(sim_time * (active_fx ? 11.5f : 5.2f) + static_cast<f32>(k) * 1.3f));
-            mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, 0.66f}, base_pos + Vec3{x + 0.12f, 0.18f + h, 0.76f}, eq_col[k], MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
-            mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, -0.76f}, base_pos + Vec3{x + 0.12f, 0.18f + h, -0.66f}, eq_col[k], MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
+            for (f32 z0 : {0.66f, -0.76f}) {
+                mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, z0}, base_pos + Vec3{x + 0.12f, 0.18f + h, z0 + 0.10f}, rgb24(kEq[k]), MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
+            }
         }
-        // Central glowing DJ mixer crossfader!
-        mesh_add_oriented_box(verts, indices, base_pos + Vec3{0.0f, 1.34f, 0.0f}, dr, u, db, {0.22f, 0.07f, 0.32f}, {0.98f, 0.24f, 0.86f}, MAT_ORNAMENT_BRASS, 3.2f);
     }
 }
 

@@ -119,6 +119,18 @@ void ChiptuneAudio::trigger_bubble_pop() {
     pop_requests_.fetch_add(1u, std::memory_order_relaxed);
 }
 
+void ChiptuneAudio::trigger_crunch() {
+    crunch_requests_.fetch_add(1u, std::memory_order_relaxed);
+}
+
+void ChiptuneAudio::trigger_burp() {
+    burp_requests_.fetch_add(1u, std::memory_order_relaxed);
+}
+
+void ChiptuneAudio::trigger_oven_ding() {
+    ding_requests_.fetch_add(1u, std::memory_order_relaxed);
+}
+
 void ChiptuneAudio::render_stereo_i16(i16* out_interleaved, std::size_t frame_count) {
     const u8 trk = track_.load(std::memory_order_relaxed);
     if (trk != cur_track_) {
@@ -145,6 +157,19 @@ void ChiptuneAudio::render_stereo_i16(i16* out_interleaved, std::size_t frame_co
                 break;
             }
         }
+    }
+
+    // Drain any queued Cookie *CRUNCH!*, Cartoon *BUUUURP!* & Bakery Oven *DING!* SFX!
+    if (crunch_requests_.exchange(0u, std::memory_order_relaxed) > 0u) {
+        crunch_t_ = 0.0f;
+    }
+    if (burp_requests_.exchange(0u, std::memory_order_relaxed) > 0u) {
+        burp_t_       = 0.0f;
+        burp_phase_   = 0.0f;
+        burp_formant_ = 0.0f;
+    }
+    if (ding_requests_.exchange(0u, std::memory_order_relaxed) > 0u) {
+        ding_t_ = 0.0f;
     }
 
     const f32 music_vol = static_cast<f32>(vol_music_q16_.load(std::memory_order_relaxed)) / 65535.0f;
@@ -254,6 +279,64 @@ void ChiptuneAudio::render_stereo_i16(i16* out_interleaved, std::size_t frame_co
                 mix_l += s * (1.0f - max_val(0.0f, v.pan));
                 mix_r += s * (1.0f + min_val(0.0f, v.pan));
                 v.time_sec += inv_sr;
+            }
+
+            // 6. Crispy Gingerbread Cookie *CRUNCH!* SFX (0.22s bursty noise + jaw snap!)
+            if (crunch_t_ >= 0.0f) {
+                if (crunch_t_ >= 0.22f) {
+                    crunch_t_ = -1.0f;
+                } else {
+                    pop_rng_ = pop_rng_ * 1664525u + 1013904223u;
+                    f32 wn = (static_cast<f32>((pop_rng_ >> 9) & 0x7FFFu) / 16383.5f) - 1.0f;
+                    f32 u = crunch_t_ / 0.22f;
+                    f32 crack = 0.45f + 0.55f * std::fabs(std::sin(crunch_t_ * 92.0f));
+                    f32 thump = std::sin(crunch_t_ * (1200.0f - 520.0f * u)) * std::exp(-u * 6.0f);
+                    f32 env   = std::sin(u * 3.1415926f) * std::exp(-u * 2.2f);
+                    f32 cs    = (wn * 0.58f * crack + thump * 0.42f) * env * 0.48f * sfx_vol;
+                    mix_l += cs;
+                    mix_r += cs;
+                    crunch_t_ += inv_sr;
+                }
+            }
+
+            // 7. Hilarious Cartoon *BUUUURP!* SFX (0.64s guttural throat wobble + vocal mouth formant!)
+            if (burp_t_ >= 0.0f) {
+                if (burp_t_ >= 0.64f) {
+                    burp_t_ = -1.0f;
+                } else {
+                    f32 u = burp_t_ / 0.64f;
+                    // Pitch plunges from 118 Hz down to 54 Hz with bubbly 27 Hz throat flutter & cheeky up-lip tail!
+                    f32 flutter = 1.0f + 0.16f * std::sin(burp_t_ * 170.0f);
+                    f32 f0 = (118.0f - 64.0f * u + (u > 0.84f ? (u - 0.84f) * 180.0f : 0.0f)) * flutter;
+                    burp_phase_ += f0 * inv_sr;
+                    if (burp_phase_ >= 1.0f) burp_phase_ -= 1.0f;
+                    // Saw-pulse glottal buzz excited through sweeping vowel formant (440 Hz -> 230 Hz)!
+                    f32 glottis = (burp_phase_ < 0.35f) ? (1.0f - burp_phase_ * 2.4f) : (-0.35f + burp_phase_ * 0.4f);
+                    f32 f_form = 440.0f - 210.0f * u + 45.0f * std::sin(burp_t_ * 48.0f);
+                    burp_formant_ += f_form * inv_sr * 6.2831853f;
+                    f32 formant = std::sin(burp_formant_) * (0.55f + 0.45f * std::sin(burp_phase_ * 6.2831853f));
+                    pop_rng_ = pop_rng_ * 1664525u + 1013904223u;
+                    f32 rasp = ((static_cast<f32>((pop_rng_ >> 9) & 0x7FFFu) / 16383.5f) - 1.0f) * 0.18f;
+                    f32 env  = clamp_val(burp_t_ * 18.0f, 0.0f, 1.0f) * std::exp(-max_val(0.0f, u - 0.55f) * 4.5f) * (1.0f - u * 0.25f);
+                    f32 bs   = (glottis * 0.42f + formant * 0.50f + rasp) * env * 0.52f * sfx_vol;
+                    mix_l += bs;
+                    mix_r += bs;
+                    burp_t_ += inv_sr;
+                }
+            }
+
+            // 8. Warm Golden Bakery Oven *DING!* SFX (0.55s bright bell overtone chime!)
+            if (ding_t_ >= 0.0f) {
+                if (ding_t_ >= 0.55f) {
+                    ding_t_ = -1.0f;
+                } else {
+                    f32 d1 = std::sin(ding_t_ * 1567.98f * 6.2831853f) * std::exp(-ding_t_ * 6.2f);
+                    f32 d2 = std::sin(ding_t_ * 4320.0f  * 6.2831853f) * std::exp(-ding_t_ * 14.0f) * 0.38f;
+                    f32 ds = (d1 + d2) * 0.34f * sfx_vol;
+                    mix_l += ds;
+                    mix_r += ds;
+                    ding_t_ += inv_sr;
+                }
             }
         }
 

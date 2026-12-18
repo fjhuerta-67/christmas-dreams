@@ -15,6 +15,8 @@ struct Win32State {
     PlatformInputState* input = nullptr;
     bool                cursor_hidden = false;
     bool                is_fullscreen = false;
+    LONG                saved_style   = WS_OVERLAPPEDWINDOW;
+    LONG                saved_exstyle = 0;
     WINDOWPLACEMENT     saved_wp{sizeof(WINDOWPLACEMENT)};
     LARGE_INTEGER       qpc_freq{};
     LARGE_INTEGER       qpc_start{};
@@ -124,6 +126,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             return DefWindowProcA(hwnd, msg, wp, lp);
+        case WM_SYSCHAR:
+            if (wp == VK_RETURN && ((lp & (1 << 29)) != 0)) return 0;  // Silence Windows Alt+Enter beep
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_KEYDOWN:
             if (g_w32.input && ((lp & (1 << 30)) == 0)) {
                 KeyCode kc = win_vk_to_keycode(wp);
@@ -149,6 +154,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F11)    g_w32.input->req_toggle_fullscreen = true; // F11 -> Borderless Fullscreen!
                 if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
                 if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
+                if (wp == 'Z')       g_w32.input->req_zoom_cycle        = true; // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
                 if (wp == 'N')       g_w32.input->req_new_seed          = true;
                 if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                 if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -184,6 +190,17 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u32 height) {
+    // Enable Per-Monitor DPI Awareness V2 dynamically (0 extra libs) so 4K/QHD Fullscreen uses exact physical pixels!
+    if (HMODULE u32mod = GetModuleHandleA("user32.dll")) {
+        using SetDpiCtxFn = BOOL(WINAPI*)(void*);
+        if (auto fn = reinterpret_cast<SetDpiCtxFn>(GetProcAddress(u32mod, "SetProcessDpiAwarenessContext"))) {
+            fn(reinterpret_cast<void*>(static_cast<intptr_t>(-4)));  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        } else {
+            using SetDpiAwareFn = BOOL(WINAPI*)();
+            if (auto fn2 = reinterpret_cast<SetDpiAwareFn>(GetProcAddress(u32mod, "SetProcessDPIAware"))) fn2();
+        }
+    }
+
     QueryPerformanceFrequency(&g_w32.qpc_freq);
     QueryPerformanceCounter(&g_w32.qpc_start);
 
@@ -260,29 +277,51 @@ void platform_resize_window(PlatformWindow& win, u32 width, u32 height) {
 void platform_set_fullscreen(PlatformWindow& win, bool fullscreen) {
     if (!win.native_handle) return;
     HWND hwnd = static_cast<HWND>(win.native_handle);
-    if (fullscreen == g_w32.is_fullscreen) return;
+    if (fullscreen == g_w32.is_fullscreen) {
+        win.fullscreen = fullscreen;
+        return;
+    }
 
-    LONG style = GetWindowLongA(hwnd, GWL_STYLE);
     if (fullscreen) {
+        g_w32.saved_wp.length = sizeof(WINDOWPLACEMENT);
+        GetWindowPlacement(hwnd, &g_w32.saved_wp);
+        g_w32.saved_style   = GetWindowLongA(hwnd, GWL_STYLE);
+        g_w32.saved_exstyle = GetWindowLongA(hwnd, GWL_EXSTYLE);
+
         MONITORINFO mi{sizeof(MONITORINFO)};
-        if (GetWindowPlacement(hwnd, &g_w32.saved_wp) &&
-            GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
-            SetWindowLongA(hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+        if (GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            LONG fs_style = (g_w32.saved_style & ~(WS_OVERLAPPEDWINDOW | WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MAXIMIZE))
+                          | WS_POPUP | WS_VISIBLE;
+            LONG fs_ex    = g_w32.saved_exstyle & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+            SetWindowLongA(hwnd, GWL_STYLE, fs_style);
+            SetWindowLongA(hwnd, GWL_EXSTYLE, fs_ex);
+
             int w = mi.rcMonitor.right - mi.rcMonitor.left;
             int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
             SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, w, h,
                          SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-            win.width      = static_cast<u32>(w > 1 ? w : 1);
-            win.height     = static_cast<u32>(h > 1 ? h : 1);
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+            UpdateWindow(hwnd);
+
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            int cw = rc.right - rc.left;
+            int ch = rc.bottom - rc.top;
+            win.width      = static_cast<u32>(cw > 1 ? cw : (w > 1 ? w : 1));
+            win.height     = static_cast<u32>(ch > 1 ? ch : (h > 1 ? h : 1));
             win.fullscreen = true;
             win.resized    = true;
             g_w32.is_fullscreen = true;
+            if (g_w32.input && g_w32.input->mouse_locked) set_mouse_lock_impl(hwnd, true);
         }
     } else {
-        SetWindowLongA(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+        SetWindowLongA(hwnd, GWL_STYLE, (g_w32.saved_style & ~WS_POPUP) | WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowLongA(hwnd, GWL_EXSTYLE, g_w32.saved_exstyle);
         SetWindowPlacement(hwnd, &g_w32.saved_wp);
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         RECT rc{};
         GetClientRect(hwnd, &rc);
         win.width      = static_cast<u32>((rc.right - rc.left) > 1 ? (rc.right - rc.left) : 1280);
@@ -290,6 +329,7 @@ void platform_set_fullscreen(PlatformWindow& win, bool fullscreen) {
         win.fullscreen = false;
         win.resized    = true;
         g_w32.is_fullscreen = false;
+        if (g_w32.input && g_w32.input->mouse_locked) set_mouse_lock_impl(hwnd, true);
     }
 }
 
@@ -300,6 +340,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.raw_mouse_dx    = 0.0f;
     input.raw_mouse_dy    = 0.0f;
     input.req_weapon      = -1;
+    input.req_zoom_cycle  = false;
     input.req_toggle_mode = false;
     input.req_mode_fps    = false;
     input.req_mode_6dof   = false;

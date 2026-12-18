@@ -159,16 +159,22 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         return base + star_col * 0.9;
     }
 
-    // --- L6 (SPECIAL: Clockwork Toy Carousel Madness!): FLI + Tech-Tech 12-Way C64 Kaleidoscope! ---
-    if (lvl == 6u) {
+    // --- L6 (Clockwork Carousel) & L11 (ULTRA-SECRET PSYCHEDELIC PAC-MAN MAZE!): 12-Way FLI + VSP Kaleidoscope! ---
+    if (lvl == 6u || lvl == 11u) {
         float sector = PI / 6.0;  // 12-way kaleidoscope fold!
-        float ka = abs(fmod(abs(az_d + sim_time * 0.35), sector) - sector * 0.5);
+        float ka = abs(fmod(abs(az_d + sim_time * (lvl == 11u ? 0.65 : 0.35)), sector) - sector * 0.5);
         float kr = acos(clamp(y_d, -1.0, 1.0));
         float wave = sin(kr * 14.0 - sim_time * 3.2) * cos(ka * 18.0 + sim_time * 2.4);
         float rings = smoothstep(-0.2, 0.85, sin(kr * 22.0 + sin(ka * 12.0) * 2.5 - sim_time * 2.5));
-        float3 kcol = c64_palette(wave * 0.35 + kr * 0.45 - sim_time * 0.16);
-        float3 base = lerp(float3(0.12, 0.08, 0.22), kcol * (0.45 + 0.75 * rings), saturate(0.50 * fx_eff + 0.28));
-        if (!fast_refl) base += vic2_fli_bands(az_d, y_d, sim_time, 0.85 * fx_eff);
+        float3 kcol = c64_palette(wave * 0.35 + kr * 0.45 - sim_time * (lvl == 11u ? 0.32 : 0.16));
+        float3 base = lerp(float3(0.12, 0.08, 0.22), kcol * (0.45 + 0.75 * rings), saturate(0.50 * fx_eff + (lvl == 11u ? 0.48 : 0.28)));
+        if (!fast_refl) {
+            base += vic2_fli_bands(az_d, y_d, sim_time, (lvl == 11u ? 1.25 : 0.85) * fx_eff);
+            if (lvl == 11u) {
+                base += vic2_vsp_scroll(az_d, y_d, sim_time * 1.4, 0.95 * fx_eff);
+                base += vic2_raster_bars(y_d, az_d, sim_time * 1.5, 0.85 * fx_eff, float3(1.0, 0.2, 0.9), true);
+            }
+        }
         return base + star_col * 0.6;
     }
 
@@ -755,12 +761,12 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
             float2 rz = float2(P.x * ca - P.z * sa, P.x * sa + P.z * ca) * zoom;
             float swirl = smoothstep(0.65, 0.92, sin(rz.x * 4.0) * sin(rz.y * 4.0));
             demo_glow = lerp(float3(1.0, 0.12, 0.24), float3(1.0, 0.86, 0.32), 0.5 + 0.5 * sin(sim_time)) * swirl * 0.32 * fade_fx;
-        } else if (lvl == 6u && abs(N_geom.y) > 0.7) {
-            // L6 Madness: Psychedelic C64 Palette-Cycling Rainbow Checkerboard Floor!
-            float2 ch = floor(P.xz * 0.32);
+        } else if ((lvl == 6u || lvl == 11u) && (abs(N_geom.y) > 0.7 || lvl == 11u)) {
+            // L6 Madness & L11 Ultra-Secret Pac-Man: Psychedelic C64 Palette-Cycling Rainbow Floor & Neon Maze Walls!
+            float2 ch = floor((abs(N_geom.y) > 0.7 ? P.xz : float2(P.x + P.z, P.y)) * (lvl == 11u ? 0.45 : 0.32));
             float odd = fmod(abs(ch.x + ch.y), 2.0);
-            float3 pal = c64_palette((ch.x * 0.08 + ch.y * 0.08) + sim_time * 0.28);
-            demo_glow = pal * lerp(0.15, 0.55, odd) * fade_fx;
+            float3 pal = c64_palette((ch.x * 0.09 + ch.y * 0.09) + sim_time * (lvl == 11u ? 0.55 : 0.28));
+            demo_glow = pal * lerp(0.18, lvl == 11u ? 0.82 : 0.55, odd) * fade_fx;
         } else if ((lvl == 5u || lvl == 9u) && (mat == 4u || abs(N_geom.y) > 0.7)) {
             // L5 & L9: Sine-Wave Color-Cycling Neon Energy Pulses racing across floors & crystal tunnels!
             float pulse = pow(saturate(sin(P.z * 0.35 - sim_time * 2.8 + sin(P.x * 0.25) * 1.5)), 5.0);

@@ -110,6 +110,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x67: g_input->req_toggle_fullscreen = true; break;  // F11 -> Toggle Native Metal Fullscreen!
         case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
         case 0x09: g_input->req_toggle_camera     = true; break;  // V -> Toggle 1st-Person <-> 3rd-Person!
+        case 0x06: g_input->req_zoom_cycle        = true; break;  // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
         case 0x2D: g_input->req_new_seed    = true; break;  // N
         case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
         case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
@@ -373,6 +374,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.raw_mouse_dx    = 0.0f;
     input.raw_mouse_dy    = 0.0f;
     input.req_weapon      = -1;
+    input.req_zoom_cycle  = false;
     input.req_toggle_mode = false;
     input.req_mode_fps    = false;
     input.req_mode_6dof   = false;

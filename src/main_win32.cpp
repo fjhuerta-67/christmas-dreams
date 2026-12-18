@@ -23,7 +23,7 @@ int main() {
     }
 
     PlatformWindow win{};
-    if (!platform_create_window(win, "Christmas Dreams - M1.13 Demoscene Turbo & Fullscreen", cfg.window_width, cfg.window_height)) {
+    if (!platform_create_window(win, "Christmas Dreams - M1.21 Sniper, Burp, Ultra-Secret Pac-Man & Score", cfg.window_width, cfg.window_height)) {
         MessageBoxA(nullptr, "Failed to create Win32 window.", "Christmas Dreams", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -50,7 +50,11 @@ int main() {
 
     f32 victory_timer    = 0.0f;
     bool victory_shown   = false;
+    bool hi_score_dirty  = false;
     u32 prev_bubble_pops = 0;
+    u32 prev_crunches    = 0;
+    u32 prev_burps       = 0;
+    u32 prev_oven_dings  = 0;
 
     GameWorld world{};
     world.third_person = cfg.third_person;
@@ -61,6 +65,9 @@ int main() {
         victory_timer    = 0.0f;
         victory_shown    = false;
         prev_bubble_pops = 0;
+        prev_crunches    = 0;
+        prev_burps       = 0;
+        prev_oven_dings  = 0;
         if (show_briefing) {
             ui_state.start_level_briefing(cfg.active_level);
             platform_set_mouse_lock(win, pin, false);
@@ -98,14 +105,22 @@ int main() {
         f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
         prev_t  = now;
 
-        // Handle Old-School Pre-Level Gingerbread Briefing & 5-Scene Cartoon Ending first!
+        // Handle Old-School Pre-Level Gingerbread Briefing, Ultra-Secret 8-Bit Dance Splash & 5-Scene Cartoon Ending!
         bool in_cutscene = (ui_state.cutscene != CutsceneMode::None);
         if (in_cutscene) {
             CutsceneMode prev_cm = ui_state.cutscene;
             bool still_active = ui_state.step_cutscene(pin.menu_ev, static_cast<f32>(dt));
             if (!still_active) {
                 accum = 0.0;
-                if (prev_cm == CutsceneMode::LevelBriefing) {
+                if (prev_cm == CutsceneMode::UltraSecretSplash) {
+                    world.load_pacman_secret_level(ui_state.cutscene_level, current_seed);
+                    renderer.upload_static_level(world.level.vertices, world.level.indices);
+                    prev_bubble_pops = 0;
+                    prev_crunches    = 0;
+                    prev_burps       = 0;
+                    prev_oven_dings  = 0;
+                    platform_set_mouse_lock(win, pin, true);
+                } else if (prev_cm == CutsceneMode::LevelBriefing) {
                     platform_set_mouse_lock(win, pin, true);
                 }
             }
@@ -188,7 +203,7 @@ int main() {
 
                 if (ui_state.cutscene == CutsceneMode::None) {
                     accum += dt;
-                    f32 sens = (world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof;
+                    f32 sens = ((world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof) / max_val(world.zoom_mag, 1.0f);
                     UnifiedInput uin{};
                     uin.move_right    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
                     uin.move_fwd      = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
@@ -202,6 +217,10 @@ int main() {
                     uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost);
                     uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
                     uin.fire_pulse    = pin.mouse_locked && pin.is_bound_down(cfg.binds.fire);
+                    uin.zoom_hold     = pin.mouse_locked && pin.is_bound_down(KeyCode::MouseRight);
+                    uin.zoom_cycle    = pin.req_zoom_cycle;
+                    uin.respawn_press = pin.menu_ev.nav_enter || pin.menu_ev.mouse_click || (pin.menu_ev.any_key == KeyCode::Space);
+                    uin.tickle_press  = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || pin.is_bound_down(KeyCode::Space) || pin.is_bound_down(KeyCode::E);
                     uin.select_weapon = pin.req_weapon;
 
                     bool applied_mouse = false;
@@ -211,10 +230,52 @@ int main() {
                             step_in.look_dx       = 0.0f;
                             step_in.look_dy       = 0.0f;
                             step_in.select_weapon = -1;
+                            step_in.zoom_cycle    = false;
+                            step_in.respawn_press = false;
                         }
                         world.step(step_in, cfg);
                         applied_mouse = true;
                         accum -= static_cast<f64>(kSimDt);
+                    }
+
+                    if (world.score > cfg.high_score) {
+                        cfg.high_score = world.score;
+                        hi_score_dirty = true;
+                    }
+
+                    if (world.ultra_secret_triggered) {
+                        world.ultra_secret_triggered = false;
+                        ui_state.start_ultra_secret_splash(cfg.active_level);
+                        platform_set_mouse_lock(win, pin, false);
+                        accum = 0.0;
+                    } else if (world.pac_return_requested) {
+                        u32 s_score = world.score;
+                        i32 s_lives = world.lives;
+                        u8  s_wmask = world.weapons_owned_mask;
+                        i32 s_ac = world.ammo_candy, s_acf = world.ammo_confetti, s_ag = world.ammo_grenade, s_acr = world.ammo_cream;
+                        u32 ret_lvl = world.pac_return_level;
+                        load_current_level(ret_lvl, false);
+                        world.score              = s_score;
+                        world.lives              = s_lives;
+                        world.weapons_owned_mask = s_wmask;
+                        world.ammo_candy         = s_ac;
+                        world.ammo_confetti      = s_acf;
+                        world.ammo_grenade       = s_ag;
+                        world.ammo_cream         = s_acr;
+                        world.ultra_secret_used  = true;
+                        world.invincible_timer   = 10.0f;
+                        std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "PAC-MAN CLEARED! +5000 PTS, +2 LIVES & FULL AMMO!");
+                        world.pickup_banner_timer = 4.2f;
+                        audio.trigger_oven_ding();
+                        platform_set_mouse_lock(win, pin, true);
+                        accum = 0.0;
+                    } else if (world.rebake_requested) {
+                        if (hi_score_dirty) { save_config("config.ini", cfg); hi_score_dirty = false; }
+                        world.score = 0;
+                        load_current_level(cfg.active_level, false);
+                        audio.trigger_oven_ding();
+                        platform_set_mouse_lock(win, pin, true);
+                        accum = 0.0;
                     }
 
                     // Auto-launch the 5-Scene Old-School Cartoon Ending 2.2s after befriending Santa Claus in L10!
@@ -236,7 +297,7 @@ int main() {
             audio.set_track(ChiptuneTrack::Briefing);
         } else if (ui_state.cutscene == CutsceneMode::CartoonEnding) {
             audio.set_track(ChiptuneTrack::Ending);
-        } else if (world.fx_disco_timer > 0.0f) {
+        } else if (ui_state.cutscene == CutsceneMode::UltraSecretSplash || world.level.is_pacman_secret || world.fx_disco_timer > 0.0f) {
             audio.set_track(ChiptuneTrack::Disco8Bit);
         } else {
             audio.set_track(ChiptuneTrack::Silent);
@@ -244,6 +305,18 @@ int main() {
         while (prev_bubble_pops < world.bubble_pop_events) {
             audio.trigger_bubble_pop();
             ++prev_bubble_pops;
+        }
+        while (prev_crunches < world.crunch_events) {
+            audio.trigger_crunch();
+            ++prev_crunches;
+        }
+        while (prev_burps < world.burp_events) {
+            audio.trigger_burp();
+            ++prev_burps;
+        }
+        while (prev_oven_dings < world.oven_ding_events) {
+            audio.trigger_oven_ding();
+            ++prev_oven_dings;
         }
 
         f32 alpha    = (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) ? 1.0f : static_cast<f32>(accum / static_cast<f64>(kSimDt));
@@ -266,19 +339,25 @@ int main() {
             char title[256];
             std::snprintf(
                 title, sizeof(title),
-                "Christmas Dreams [%s] | %.0f FPS | %ux%u | %s | %llu KB | [1-5] Arsenal | Esc: Config",
+                "Christmas Dreams [%s] | Score %u | %.0f FPS | %ux%u | %s | %llu KB | Esc: Config",
                 level_name_short(world.level.level_index),
+                world.score,
                 fps,
                 clamp_val(cfg.window_width, 640u, 5120u),
                 clamp_val(cfg.window_height, 360u, 2880u),
                 renderer.output_mode_label(),
                 static_cast<unsigned long long>(exe_kb));
             platform_set_title(win, title);
+            if (hi_score_dirty) {
+                save_config("config.ini", cfg);
+                hi_score_dirty = false;
+            }
             fps_frames = 0;
             hud_timer  = 0.0;
         }
     }
 
+    if (hi_score_dirty) save_config("config.ini", cfg);
     audio.stop();
     renderer.shutdown();
     platform_destroy_window(win);

@@ -727,8 +727,8 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
     ui.text_wrapped(0.445f, 0.626f, 0.46f, 0.062f, 0.017f, 0.027f, sc.objective, 1.0f, 0.94f, 0.72f);
 
     // Wrapped Controls Quick-Card strictly inside dialogue panel!
-    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [1-5] UNLOCK ARSENAL | [CTRL/C] CROUCH | [V] 1P/3P | [M] MAP", 0.76f, 0.88f, 1.0f);
-    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK | FIND DJ BOOTHS & TRIP PLANTS!", 0.96f, 0.74f, 0.96f);
+    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [1-5] ARSENAL | [RMB / Z] SNIPER ZOOM | [CTRL/C] CROUCH | [V] 1P/3P", 0.76f, 0.88f, 1.0f);
+    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK | [M] MAP | FIND DJ BOOTHS & TRIP PLANTS!", 0.96f, 0.74f, 0.96f);
 
     // 5. Pulsing Retro Press-Start Footer!
     f32 pulse = 0.65f + 0.35f * std::sin(t * 6.5f);
@@ -920,6 +920,415 @@ void draw_cartoon_ending(UiBuilder& ui, const UiState& ui_state) {
                          0.76f, 0.88f, 1.0f);
 }
 
+const char* cast_eater_name(CastKind k) {
+    switch (k) {
+        case CastKind::CandyCane:   return "PEPPERMINT CANDY CANE";
+        case CastKind::GigglyElf:   return "GIGGLY ELF";
+        case CastKind::Penguin:     return "SLIDING PENGUIN";
+        case CastKind::PolarBear:   return "GLACIER POLAR BEAR";
+        case CastKind::NastyBird:   return "NASTY SKY BIRD";
+        case CastKind::Reindeer:    return "RED-NOSED REINDEER";
+        case CastKind::Pterodactyl: return "GIANT PTERODACTYL";
+        case CastKind::SantaBoss:   return "SANTA CLAUS";
+    }
+    return "HUNGRY ELF";
+}
+
+// Crisp Peppermint & Brass 2-Step Rooftop Sniper Scope Overlay (Right-Click hold or 'Z' 2.5x/5x!)
+void draw_sniper_scope(UiBuilder& ui, const GameWorld& w) {
+    const f32 asp = max_val(ui.aspect, 0.5f);
+    const f32 ry  = 0.37f;
+    const f32 rx  = ry / asp;
+    const f32 cx  = 0.50f;
+    const f32 cy  = 0.48f;
+
+    // Clean dark binocular matte borders + octagonal corner masks framing the crisp scope lens!
+    ui.quad(0.0f, 0.0f, 1.0f, max_val(0.0f, cy - ry), 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.quad(0.0f, cy + ry, 1.0f, max_val(0.0f, 1.0f - (cy + ry)), 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.quad(0.0f, cy - ry, max_val(0.0f, cx - rx), ry * 2.0f, 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.quad(cx + rx, cy - ry, max_val(0.0f, 1.0f - (cx + rx)), ry * 2.0f, 0.01f, 0.02f, 0.04f, 0.84f);
+
+    // 4 Corner chamfer triangles so the lens reads as a classic circular/octagonal sniper optic!
+    const f32 c_in = 0.72f;
+    ui.tri(cx - rx, cy - ry, cx - rx * c_in, cy - ry, cx - rx, cy - ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.tri(cx + rx, cy - ry, cx + rx * c_in, cy - ry, cx + rx, cy - ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.tri(cx - rx, cy + ry, cx - rx * c_in, cy + ry, cx - rx, cy + ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
+    ui.tri(cx + rx, cy + ry, cx + rx * c_in, cy + ry, cx + rx, cy + ry * c_in, 0.01f, 0.02f, 0.04f, 0.84f);
+
+    // Subtle gleaming golden-peppermint scope bezel lines + razor-fine crosshairs & mil-dots!
+    ui.quad(cx - rx, cy - 0.0014f, rx * 2.0f, 0.0028f, 0.98f, 0.82f, 0.24f, 0.68f);
+    ui.quad(cx - 0.0014f / asp, cy - ry, 0.0028f / asp, ry * 2.0f, 0.98f, 0.82f, 0.24f, 0.68f);
+    for (int m = -4; m <= 4; ++m) {
+        if (m == 0) continue;
+        f32 fm = static_cast<f32>(m);
+        ui.quad(cx + fm * rx * 0.18f - 0.0015f / asp, cy - 0.008f, 0.003f / asp, 0.016f, 1.0f, 0.20f, 0.30f, 0.85f);
+        ui.quad(cx - 0.008f / asp, cy + fm * ry * 0.18f - 0.0015f, 0.016f / asp, 0.003f, 1.0f, 0.20f, 0.30f, 0.85f);
+    }
+
+    // Center aiming bead: glows vivid emerald-gold on enemy lock-on!
+    if (w.scope_has_target) {
+        ui.dot(cx, cy, 0.0085f, 0.24f, 1.00f, 0.48f, 0.96f);
+        ui.dot(cx, cy, 0.0040f, 1.00f, 0.96f, 0.40f, 1.00f);
+    } else {
+        ui.dot(cx, cy, 0.0055f, 1.00f, 0.12f, 0.26f, 0.95f);
+    }
+
+    // Compact live digital Sniper Rangefinder & Target Lock-On Pills!
+    char sbuf[72];
+    std::snprintf(sbuf, sizeof(sbuf), "SCOPE %.1fX [RMB / Z]", w.zoom_mag);
+    ui.box_framed(cx - rx + 0.012f, cy + ry - 0.044f, 0.165f, 0.032f, 0.002f, 1.0f, 0.82f, 0.24f, 0.90f, 0.04f, 0.08f, 0.15f, 0.84f);
+    ui.text_centered_fit(cx - rx + 0.094f, cy + ry - 0.036f, 0.155f, 0.015f, sbuf, 1.0f, 0.92f, 0.56f);
+
+    if (w.scope_has_target) {
+        std::snprintf(sbuf, sizeof(sbuf), "LOCK: %s %.0fM (%.0f%%)", cast_eater_name(w.scope_target_kind), w.scope_dist, w.scope_target_rem_pct);
+        ui.box_framed(cx - 0.19f, cy - ry + 0.012f, 0.38f, 0.034f, 0.0025f, 0.24f, 1.0f, 0.52f, 0.95f, 0.04f, 0.16f, 0.10f, 0.88f);
+        ui.text_centered_fit(cx, cy - ry + 0.020f, 0.36f, 0.016f, sbuf, 0.88f, 1.0f, 0.72f);
+    } else {
+        std::snprintf(sbuf, sizeof(sbuf), "RANGE %.0fM", w.scope_dist);
+        ui.box_framed(cx + rx - 0.140f, cy + ry - 0.044f, 0.128f, 0.032f, 0.002f, 0.28f, 0.90f, 1.0f, 0.85f, 0.04f, 0.08f, 0.15f, 0.82f);
+        ui.text_centered_fit(cx + rx - 0.076f, cy + ry - 0.036f, 0.118f, 0.015f, sbuf, 0.76f, 0.96f, 1.0f);
+    }
+}
+
+// Compact cartoon eater portrait (reuses Santa/Pterodactyl helpers + draws chomping Elf/Bear/Deer/Penguin/Cane/Bird!)
+void draw_cartoon_eater(UiBuilder& ui, CastKind k, f32 cx, f32 cy, f32 h, int frame, bool chomping, bool burping) {
+    if (k == CastKind::SantaBoss) {
+        draw_cartoon_santa(ui, cx, cy, h, frame, chomping || burping);
+        return;
+    }
+    if (k == CastKind::Pterodactyl) {
+        draw_cartoon_pterodactyl(ui, cx, cy - h * 0.05f, h * 0.85f, frame);
+        return;
+    }
+    f32 w = h / max_val(ui.aspect, 0.5f);
+    f32 bounce = ((frame % 2) == 0) ? 0.0f : (-h * 0.025f);
+    cy += bounce;
+    f32 br = 0.12f, bg = 0.64f, bb = 0.28f;  // Default Giggly Elf green
+    f32 hr = 1.00f, hg = 0.82f, hb = 0.68f;
+    if (k == CastKind::PolarBear)      { br = 0.94f; bg = 0.97f; bb = 1.00f; hr = 0.96f; hg = 0.98f; hb = 1.00f; }
+    else if (k == CastKind::Reindeer)  { br = 0.56f; bg = 0.31f; bb = 0.14f; hr = 0.60f; hg = 0.34f; hb = 0.16f; }
+    else if (k == CastKind::Penguin)   { br = 0.10f; bg = 0.14f; bb = 0.24f; hr = 0.10f; hg = 0.14f; hb = 0.24f; }
+    else if (k == CastKind::CandyCane) { br = 0.95f; bg = 0.10f; bb = 0.20f; hr = 0.98f; hg = 0.97f; hb = 0.96f; }
+    else if (k == CastKind::NastyBird) { br = 0.24f; bg = 0.36f; bb = 0.68f; hr = 0.28f; hg = 0.42f; hb = 0.78f; }
+
+    // Plump happy body (+ penguin white belly or elf red belt)
+    ui.dot(cx, cy + h * 0.14f, h * 0.24f, br, bg, bb, 1.0f);
+    if (k == CastKind::Penguin) ui.dot(cx, cy + h * 0.16f, h * 0.15f, 0.98f, 0.98f, 1.0f, 1.0f);
+    if (k == CastKind::PolarBear) ui.quad(cx - w * 0.22f, cy - h * 0.02f, w * 0.44f, h * 0.055f, 0.92f, 0.10f, 0.18f, 1.0f);
+
+    // Expressive Head
+    f32 hy = cy - h * 0.18f;
+    ui.dot(cx, hy, h * 0.18f, hr, hg, hb, 1.0f);
+    if (k == CastKind::GigglyElf) {
+        ui.tri(cx - w * 0.16f, hy - h * 0.12f, cx + w * 0.16f, hy - h * 0.12f, cx - w * 0.04f, hy - h * 0.36f, 0.92f, 0.10f, 0.18f, 1.0f);
+        ui.dot(cx - w * 0.04f, hy - h * 0.36f, h * 0.045f, 1.0f, 0.84f, 0.22f, 1.0f);
+    } else if (k == CastKind::Reindeer) {
+        ui.quad(cx - w * 0.16f, hy - h * 0.30f, w * 0.04f, h * 0.16f, 0.84f, 0.68f, 0.38f, 1.0f);
+        ui.quad(cx + w * 0.12f, hy - h * 0.30f, w * 0.04f, h * 0.16f, 0.84f, 0.68f, 0.38f, 1.0f);
+        ui.dot(cx + w * 0.05f, hy + h * 0.01f, h * 0.045f, 1.0f, 0.08f, 0.14f, 1.0f);
+    } else if (k == CastKind::PolarBear) {
+        ui.dot(cx - w * 0.13f, hy - h * 0.14f, h * 0.055f, 0.96f, 0.98f, 1.0f, 1.0f);
+        ui.dot(cx + w * 0.13f, hy - h * 0.14f, h * 0.055f, 0.96f, 0.98f, 1.0f, 1.0f);
+    }
+
+    // Eyes (satisfied happy squint during the BURP, hungry wide eyes while chomping!)
+    if (burping) {
+        ui.quad(cx - w * 0.09f, hy - h * 0.04f, w * 0.06f, h * 0.018f, 0.05f, 0.05f, 0.08f, 1.0f);
+        ui.quad(cx + w * 0.03f, hy - h * 0.04f, w * 0.06f, h * 0.018f, 0.05f, 0.05f, 0.08f, 1.0f);
+    } else {
+        ui.dot(cx - w * 0.06f, hy - h * 0.04f, h * 0.032f, 0.05f, 0.05f, 0.08f, 1.0f);
+        ui.dot(cx + w * 0.06f, hy - h * 0.04f, h * 0.032f, 0.05f, 0.05f, 0.08f, 1.0f);
+    }
+    // Giant Chomping Mouth OR Round Burping "O" Mouth!
+    if (burping) {
+        ui.dot(cx + w * 0.04f, hy + h * 0.08f, h * 0.060f, 0.36f, 0.06f, 0.12f, 1.0f);
+    } else if (chomping && ((frame % 2) == 0)) {
+        ui.dot(cx + w * 0.04f, hy + h * 0.07f, h * 0.078f, 0.42f, 0.05f, 0.10f, 1.0f);
+        ui.quad(cx - w * 0.01f, hy + h * 0.02f, w * 0.10f, h * 0.022f, 1.0f, 0.99f, 0.97f, 1.0f);
+    } else {
+        ui.quad(cx - w * 0.05f, hy + h * 0.08f, w * 0.12f, h * 0.022f, 0.36f, 0.06f, 0.10f, 1.0f);
+    }
+}
+
+// Option C "Eaten!" Overlay: Beat 1 (3D Chomp-Cam Banner) -> Beat 2 (Bite-by-Bite Cartoon + *BUUUURP!*) -> Beat 3 (Game Over!)
+void draw_eaten_overlay(UiBuilder& ui, const GameWorld& w, const Config& cfg) {
+    char buf[96];
+    const char* eater = cast_eater_name(w.eaten_by_kind);
+
+    if (w.eaten_phase == EatenPhase::ChompCam3D) {
+        // Beat 1: Let the slow-mo 3D Chomp-Cam & 28 flying 3D cookie crumbs shine!
+        f32 p = 0.72f + 0.28f * std::sin(w.eaten_timer * 22.0f);
+        ui.quad(0.0f, 0.0f, 1.0f, 0.045f, 0.85f, 0.08f, 0.14f, 0.55f * p);
+        ui.quad(0.0f, 0.955f, 1.0f, 0.045f, 0.85f, 0.08f, 0.14f, 0.55f * p);
+        ui.box_framed(0.24f, 0.075f, 0.52f, 0.082f, 0.005f, 1.0f, 0.82f, 0.22f, 0.98f, 0.52f, 0.06f, 0.12f, 0.92f);
+        std::snprintf(buf, sizeof(buf), "*CHOMP!* *CRUNCH!*");
+        ui.text_script_centered_fit(0.50f, 0.092f, 0.48f, 0.036f, buf, 1.0f, 0.95f, 0.72f, 1.0f, true);
+        return;
+    }
+
+    if (w.eaten_phase == EatenPhase::BiteCartoon) {
+        // Beat 2: Old-School 90s Bite-by-Bite Cartoon Vignette WITH COMIC *BUUUURP!* CLOUD!
+        f32 ct = max_val(0.0f, w.eaten_timer - 1.05f);
+        int frame = static_cast<int>(ct * 7.0f);
+        int stage = (ct < 0.48f) ? 0 : (ct < 0.96f ? 1 : (ct < 1.45f ? 2 : 3));  // 0=Chomp1, 1=Munch2, 2=Gulp3, 3=BURP!
+
+        ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.02f, 0.02f, 0.06f, 0.56f);
+        ui.box_framed(0.15f, 0.13f, 0.70f, 0.70f, 0.006f, 1.0f, 0.82f, 0.22f, 1.0f, 0.06f, 0.09f, 0.20f, 0.96f);
+        ui.quad(0.15f, 0.13f, 0.70f, 0.082f, 0.54f, 0.06f, 0.12f, 0.98f);
+        std::snprintf(buf, sizeof(buf), "OH CRUMBS! EATEN BY %s!", eater);
+        ui.text_centered_fit(0.50f, 0.158f, 0.66f, 0.024f, buf, 1.0f, 0.96f, 0.74f);
+
+        // Snowy comic floor stage inside vignette!
+        ui.quad(0.15f, 0.61f, 0.70f, 0.13f, 0.88f, 0.95f, 1.00f, 0.95f);
+
+        // Left: The hungry ChristmasLand creature chomping -> then happily BURPING!
+        draw_cartoon_eater(ui, w.eaten_by_kind, 0.34f, 0.50f, 0.38f, frame, stage < 3, stage == 3);
+
+        // Right: Bite-by-Bite Gingerbread Cookie shrinking from 1 bite -> 2 bites -> pile of crumbs!
+        const f32 cr = 0.68f, cg = 0.36f, cb = 0.15f;
+        if (stage == 0) {
+            // Bite 1: Right arm chomped off, shocked cookie!
+            draw_cartoon_ginger(ui, 0.64f, 0.52f, 0.34f, frame, true, false, false, false, false);
+            ui.dot(0.70f, 0.49f, 0.055f, 0.06f, 0.09f, 0.20f, 1.0f);  // Bite-mark cutout!
+            ui.speech_bubble(0.54f, 0.25f, 0.25f, 0.080f, 0.64f, 0.36f, "*CHOMP!* MY ARM!", 0.019f);
+        } else if (stage == 1) {
+            // Bite 2: Legs & lower torso gone — wide-eyed floating gingerbread head & half-torso!
+            ui.dot(0.64f, 0.52f, 0.085f, cr, cg, cb, 1.0f);
+            ui.dot(0.64f, 0.42f, 0.075f, cr, cg, cb, 1.0f);
+            ui.dot(0.615f, 0.41f, 0.018f, 1.0f, 1.0f, 1.0f, 1.0f);
+            ui.dot(0.665f, 0.41f, 0.018f, 1.0f, 1.0f, 1.0f, 1.0f);
+            ui.dot(0.615f, 0.41f, 0.008f, 0.05f, 0.05f, 0.08f, 1.0f);
+            ui.dot(0.665f, 0.41f, 0.008f, 0.05f, 0.05f, 0.08f, 1.0f);
+            ui.dot(0.64f, 0.455f, 0.022f, 0.20f, 0.05f, 0.08f, 1.0f);
+            ui.speech_bubble(0.53f, 0.24f, 0.27f, 0.080f, 0.64f, 0.34f, "*MUNCH!* OH CRUMBS!", 0.018f);
+        } else {
+            // Bite 3 & Stage 4 (BURP!): Just a hilarious pile of baked crumbs + his red Christmas bow tie left!
+            for (int c = 0; c < 10; ++c) {
+                f32 cx2 = 0.58f + static_cast<f32>((c * 17) % 13) * 0.010f;
+                f32 cy2 = 0.625f + static_cast<f32>(c % 3) * 0.014f;
+                ui.dot(cx2, cy2, 0.012f + (c % 2) * 0.005f, (c % 4 == 0) ? 0.98f : cr, (c % 4 == 0) ? 0.96f : cg, (c % 4 == 0) ? 0.94f : cb, 1.0f);
+            }
+            ui.tri(0.64f, 0.62f, 0.61f, 0.60f, 0.61f, 0.64f, 0.94f, 0.08f, 0.16f, 1.0f);
+            ui.tri(0.64f, 0.62f, 0.67f, 0.60f, 0.67f, 0.64f, 0.94f, 0.08f, 0.16f, 1.0f);
+            ui.dot(0.64f, 0.62f, 0.011f, 1.0f, 0.84f, 0.20f, 1.0f);
+            if (stage == 2) {
+                ui.speech_bubble(0.24f, 0.24f, 0.26f, 0.080f, 0.35f, 0.36f, "*GULP!* YUMMY!", 0.019f);
+            } else {
+                // THE SIGNATURE CARTOON *BUUUURP!* CLOUD & SPEECH BUBBLE!!
+                f32 bt = clamp_val((ct - 1.45f) / 0.90f, 0.0f, 1.0f);
+                f32 bx = 0.43f + bt * 0.12f;
+                f32 by = 0.42f - bt * 0.09f;
+                f32 ba = clamp_val(1.1f - bt * 0.45f, 0.25f, 0.92f);
+                ui.dot(bx,         by,         0.024f + bt * 0.025f, 0.52f, 1.00f, 0.62f, ba * 0.72f);
+                ui.dot(bx + 0.03f, by - 0.02f, 0.032f + bt * 0.032f, 0.68f, 1.00f, 0.74f, ba * 0.78f);
+                ui.dot(bx + 0.06f, by - 0.05f, 0.042f + bt * 0.038f, 0.48f, 0.96f, 0.58f, ba * 0.75f);
+                const char* bmsg = (w.eaten_by_kind == CastKind::SantaBoss) ? "HO HO *BUUUURP!* TASTY!" : "*BUUUURP!* DELICIOUS!";
+                ui.speech_bubble(0.36f, 0.23f, 0.40f, 0.092f, 0.39f, 0.38f, bmsg, 0.021f);
+            }
+        }
+        // Flying 2D cookie crumbs during active chomps!
+        if (stage < 2) {
+            for (int k = 0; k < 8; ++k) {
+                f32 fx = 0.56f + std::cos(ct * 8.0f + k) * 0.10f;
+                f32 fy = 0.46f + std::sin(ct * 7.0f + k * 1.4f) * 0.09f;
+                ui.dot(fx, fy, 0.009f, cr, cg, cb, 0.95f);
+            }
+        }
+
+        // Bottom Fresh-Batch status footer!
+        ui.quad(0.15f, 0.74f, 0.70f, 0.090f, 0.04f, 0.06f, 0.13f, 0.96f);
+        if (w.lives > 0) {
+            std::snprintf(buf, sizeof(buf), "WARMING FRESH BATCH IN OVEN... (LIVES LEFT: %d)", w.lives);
+            ui.text_centered_fit(0.50f, 0.772f, 0.66f, 0.021f, buf, 0.32f, 1.00f, 0.58f);
+        } else {
+            ui.text_centered_fit(0.50f, 0.772f, 0.66f, 0.021f, "UH-OH! THAT WAS YOUR LAST GINGERBREAD BATCH!", 1.00f, 0.36f, 0.42f);
+        }
+        return;
+    }
+
+    // Beat 3: Proper 0-Lives "OUT OF FRESH BATCHES!" Cartoon Oven Game Over Screen!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.02f, 0.02f, 0.06f, 0.88f);
+    ui.box_framed(0.14f, 0.12f, 0.72f, 0.76f, 0.006f, 1.0f, 0.82f, 0.22f, 1.0f, 0.07f, 0.06f, 0.14f, 0.98f);
+    ui.quad(0.14f, 0.12f, 0.72f, 0.11f, 0.58f, 0.06f, 0.12f, 0.98f);
+    ui.text_script_centered_fit(0.50f, 0.145f, 0.66f, 0.042f, "Out of Fresh Batches!", 1.0f, 0.94f, 0.72f, 1.0f, true);
+
+    // Empty silver cookie sheet with leftover crumbs & bow tie + smiling full eater!
+    ui.box_framed(0.46f, 0.48f, 0.32f, 0.11f, 0.004f, 0.75f, 0.80f, 0.86f, 1.0f, 0.24f, 0.26f, 0.32f, 1.0f);
+    for (int c = 0; c < 9; ++c) {
+        ui.dot(0.50f + static_cast<f32>(c) * 0.028f, 0.525f + (c % 2) * 0.020f, 0.011f, 0.70f, 0.38f, 0.16f, 1.0f);
+    }
+    draw_cartoon_eater(ui, w.eaten_by_kind, 0.30f, 0.47f, 0.34f, static_cast<int>(w.eaten_timer * 5.0f), false, true);
+    ui.speech_bubble(0.44f, 0.28f, 0.36f, 0.088f, 0.35f, 0.39f, "*BUUUURP!* GOT ANY MILK?!", 0.019f);
+
+    std::snprintf(buf, sizeof(buf), "EATEN BY: %s  |  ALLIES MADE: %u / %zu", eater, w.allies_count(), w.targets.size());
+    ui.text_centered_fit(0.50f, 0.635f, 0.66f, 0.019f, buf, 0.86f, 0.94f, 1.0f);
+    std::snprintf(buf, sizeof(buf), "SCORE: %u   |   HIGH SCORE: %u", w.score, max_val(w.score, cfg.high_score));
+    ui.text_centered_fit(0.50f, 0.678f, 0.66f, 0.022f, buf, 1.00f, 0.88f, 0.28f);
+
+    f32 pulse = 0.70f + 0.30f * std::sin(w.eaten_timer * 6.5f);
+    ui.box_framed(0.24f, 0.745f, 0.52f, 0.082f, 0.004f, 0.28f * pulse, 1.0f * pulse, 0.54f * pulse, 1.0f, 0.08f, 0.34f, 0.18f, 0.96f);
+    ui.text_centered_fit(0.50f, 0.774f, 0.48f, 0.023f, "PRESS [SPACE / ENTER / CLICK] TO RE-BAKE LEVEL!", 1.0f, 0.99f, 0.90f);
+}
+
+// 8-Bit Pixel-Art Dancing Gingerbread Man Splash Screen ("YOU FOUND THE ULTRA SECRET LEVEL!")
+void draw_ultra_secret_splash(UiBuilder& ui, const UiState& ui_state) {
+    const f32 t = ui_state.cutscene_time;
+    const int frame = static_cast<int>(t * 6.0f);
+
+    // 1. Ultra-Psychedelic C64 Racing Rainbow Raster Bars Background!
+    ui.quad(0.0f, 0.0f, 1.0f, 1.0f, 0.03f, 0.01f, 0.08f, 1.0f);
+    for (int r = 0; r < 18; ++r) {
+        f32 ry = static_cast<f32>(r) / 18.0f + std::sin(t * 5.0f + static_cast<f32>(r) * 0.55f) * 0.014f;
+        f32 ph = t * 6.0f + static_cast<f32>(r) * 0.42f;
+        ui.quad(0.0f, ry, 1.0f, 0.044f,
+                0.50f + 0.48f * std::sin(ph),
+                0.50f + 0.48f * std::sin(ph + 2.094f),
+                0.50f + 0.48f * std::sin(ph + 4.188f), 0.32f);
+    }
+
+    // Center Arcade Cabinet Frame!
+    f32 bp = 0.5f + 0.5f * std::sin(t * 11.0f);
+    ui.box_framed(0.09f, 0.06f, 0.82f, 0.88f, 0.007f,
+                  1.0f, 0.25f + 0.70f * bp, 0.92f - 0.50f * bp, 1.0f,
+                  0.05f, 0.02f, 0.14f, 0.94f);
+
+    // Flashing Neon Title Header!
+    ui.quad(0.09f, 0.06f, 0.82f, 0.125f, 0.34f + 0.26f * bp, 0.04f, 0.42f, 0.96f);
+    ui.text_centered_fit(0.50f, 0.086f, 0.78f, 0.038f, "YOU FOUND THE ULTRA SECRET LEVEL!",
+                         1.0f, 0.86f + 0.14f * bp, 0.20f + 0.65f * (1.0f - bp));
+    ui.text_centered_fit(0.50f, 0.142f, 0.74f, 0.020f,
+                         "PSYCHEDELIC 3D PAC-MAN CANDY MAZE - EAT ALL CANDY & TICKLE CHASERS!",
+                         0.28f, 1.00f, 0.92f);
+
+    // 2. Authentic 13x15 8-Bit Pixel-Art Dancing Gingerbread Man (2 Disco Groove Frames!)
+    static const char* kDance[2][15] = {
+        {
+            "......W......",
+            ".....RRR.....",
+            "....RRRRR....",
+            "...WWWWWWW...",
+            "....BBBBB....",
+            "...BWBBWBB...",
+            ".W..BBPBB....",
+            "BB..BWWWB....",
+            ".BBBBBRBBBB..",
+            "....BBGBB.BB.",
+            "....BBBBB..W.",
+            "....BB.BB....",
+            "...BB...BB...",
+            "..WW.....WW..",
+            "............."
+        },
+        {
+            "......W......",
+            ".....RRR.....",
+            "....RRRRR....",
+            "...WWWWWWW...",
+            "....BBBBB....",
+            "...BBWBBWB...",
+            "....BBPBB..W.",
+            "....BWWWB..BB",
+            "..BBBBRBBBB..",
+            ".BB.BBGBB....",
+            ".W..BBBBB....",
+            "....BB.BB....",
+            "....BB..BB...",
+            "...WW....WW..",
+            "............."
+        }
+    };
+    const int df = frame & 1;
+    const f32 asp = max_val(ui.aspect, 0.5f);
+    const f32 ph = 0.032f;
+    const f32 pw = ph / asp;
+    const f32 sx0 = 0.50f - 6.5f * pw + ((df == 0) ? -0.012f : 0.012f);
+    const f32 sy0 = 0.235f + ((df == 0) ? -0.014f : 0.010f);
+
+    // Disco Spotlight Halo behind Dancing 8-Bit Gingerbread Man!
+    ui.dot(0.50f, 0.47f, 0.23f, 1.0f, 0.22f, 0.88f, 0.24f);
+    ui.dot(0.50f, 0.47f, 0.15f, 0.22f, 0.96f, 1.0f, 0.22f);
+
+    for (int r = 0; r < 15; ++r) {
+        for (int c = 0; c < 13; ++c) {
+            char ch = kDance[df][r][c];
+            if (ch == '.') continue;
+            f32 cr = 0.76f, cg = 0.40f, cb = 0.16f;
+            if      (ch == 'W') { cr = 0.99f; cg = 0.99f; cb = 1.00f; }
+            else if (ch == 'R') { cr = 0.98f; cg = 0.10f; cb = 0.22f; }
+            else if (ch == 'G') { cr = 0.14f; cg = 0.96f; cb = 0.34f; }
+            else if (ch == 'P') { cr = 1.00f; cg = 0.44f; cb = 0.72f; }
+            ui.quad(sx0 + static_cast<f32>(c) * pw, sy0 + static_cast<f32>(r) * ph, pw * 0.96f, ph * 0.96f, cr, cg, cb, 1.0f);
+        }
+    }
+
+    // Twinkling 8-bit disco sparkles + floating musical notes on both sides!
+    for (int s = 0; s < 10; ++s) {
+        f32 ang = t * 2.8f + static_cast<f32>(s) * (kTwoPi / 10.0f);
+        f32 rad = 0.22f + 0.04f * std::sin(t * 7.0f + static_cast<f32>(s));
+        f32 sx = 0.50f + std::cos(ang) * rad / asp * 1.35f;
+        f32 sy = 0.47f + std::sin(ang) * rad;
+        f32 sp = t * 5.0f + static_cast<f32>(s);
+        ui.quad(sx - 0.008f, sy - 0.008f, 0.016f, 0.016f,
+                0.55f + 0.45f * std::sin(sp), 0.55f + 0.45f * std::sin(sp + 2.1f), 0.55f + 0.45f * std::sin(sp + 4.2f), 0.96f);
+    }
+
+    // 3. Classic Animated 8-Bit Chomping Pac-Man & Candy Parade Strip!
+    const f32 py = 0.755f;
+    f32 pac_x = 0.16f + std::fmod(t * 0.22f, 0.68f);
+    for (int d = 0; d < 12; ++d) {
+        f32 dx = 0.18f + static_cast<f32>(d) * 0.058f;
+        if (dx > pac_x + 0.025f) {
+            bool big = (d == 11);
+            ui.dot(dx, py, big ? 0.020f : 0.009f, 1.0f, big ? 0.34f : 0.92f, big ? 0.96f : 0.24f, 0.98f);
+        }
+    }
+    ui.dot(pac_x, py, 0.032f, 1.00f, 0.88f, 0.12f, 1.0f);
+    if ((frame & 1) == 0) {
+        ui.tri(pac_x, py, pac_x + 0.032f / asp, py - 0.024f, pac_x + 0.032f / asp, py + 0.024f, 0.05f, 0.02f, 0.14f, 1.0f);
+    }
+
+    // Footer Warp Countdown!
+    f32 rem = max_val(0.0f, 3.8f - t);
+    char fbuf[80];
+    std::snprintf(fbuf, sizeof(fbuf), "WARPING INTO MAZE IN %.1FS...  [SPACE / CLICK TO START NOW!]", rem);
+    ui.box_framed(0.16f, 0.835f, 0.68f, 0.068f, 0.003f, 0.28f, 1.0f, 0.62f, 0.95f, 0.08f, 0.24f, 0.20f, 0.94f);
+    ui.text_centered_fit(0.50f, 0.858f, 0.64f, 0.021f, fbuf, 1.0f, 0.98f, 0.80f);
+}
+
+// Active Tickle Struggle Overlay when caught by a Chaser in the Ultra-Secret Pac-Man Candy Maze!
+void draw_tickle_overlay(UiBuilder& ui, const GameWorld& w) {
+    if (w.tickle_chaser_idx < 0 || static_cast<std::size_t>(w.tickle_chaser_idx) >= w.targets.size()) return;
+    const CastKind ck = w.targets[static_cast<std::size_t>(w.tickle_chaser_idx)].kind;
+    const f32 p = 0.5f + 0.5f * std::sin(w.sim_time * 24.0f);
+    const f32 prog = clamp_val(w.tickle_progress / 100.0f, 0.0f, 1.0f);
+    const f32 time_f = clamp_val(w.tickle_timer / 4.5f, 0.0f, 1.0f);
+
+    // Pulsing neon border + comic center tickle box!
+    ui.box_framed(0.18f, 0.54f, 0.64f, 0.22f, 0.006f,
+                  1.0f, 0.24f + 0.72f * p, 0.88f, 1.0f,
+                  0.14f, 0.03f, 0.22f, 0.92f);
+
+    char tbuf[96];
+    std::snprintf(tbuf, sizeof(tbuf), "CAUGHT BY %s! TICKLE THEM TO LAUGH!", cast_eater_name(ck));
+    ui.text_centered_fit(0.50f, 0.562f, 0.60f, 0.022f, tbuf, 1.0f, 0.94f, 0.32f);
+
+    // Animated wiggle feather bars on left & right!
+    f32 wig = std::sin(w.sim_time * 32.0f) * 0.012f;
+    ui.quad(0.205f + wig, 0.605f, 0.022f, 0.055f, 0.24f, 1.0f, 0.92f, 0.95f);
+    ui.quad(0.773f - wig, 0.605f, 0.022f, 0.055f, 0.24f, 1.0f, 0.92f, 0.95f);
+
+    // Rainbow Laugh Meter Bar (0..100%)!
+    ui.box_framed(0.24f, 0.608f, 0.52f, 0.044f, 0.003f, 1.0f, 0.88f, 0.24f, 1.0f, 0.05f, 0.02f, 0.10f, 0.95f);
+    ui.quad(0.244f, 0.612f, 0.512f * prog, 0.036f, 0.22f + 0.76f * p, 0.98f, 0.42f + 0.52f * (1.0f - p), 0.98f);
+    std::snprintf(tbuf, sizeof(tbuf), "LAUGH METER: %.0f%%", prog * 100.0f);
+    ui.text_centered_fit(0.50f, 0.620f, 0.48f, 0.020f, tbuf, 1.0f, 1.0f, 1.0f);
+
+    // Countdown Bar + Mash Prompt!
+    ui.quad(0.24f, 0.664f, 0.52f * time_f, 0.014f, 1.0f, 0.30f, 0.36f, 0.95f);
+    std::snprintf(tbuf, sizeof(tbuf), "MASH [CLICK / SPACE / E] FAST!  (%.1FS LEFT)", w.tickle_timer);
+    ui.text_centered_fit(0.50f, 0.696f, 0.58f, 0.023f, tbuf, 1.0f, 0.98f, 0.72f);
+}
+
 }  // namespace
 
 void UiState::start_level_briefing(u32 level_1_to_10) {
@@ -935,6 +1344,13 @@ void UiState::start_cartoon_ending() {
     menu_open     = false;
 }
 
+void UiState::start_ultra_secret_splash(u32 from_level_1_to_10) {
+    cutscene       = CutsceneMode::UltraSecretSplash;
+    cutscene_level = clamp_val(from_level_1_to_10, 1u, 10u);
+    cutscene_time  = 0.0f;
+    menu_open      = false;
+}
+
 bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
     if (cutscene == CutsceneMode::None) return false;
     cutscene_time += dt;
@@ -942,6 +1358,14 @@ bool UiState::step_cutscene(const MenuEvents& ev, f32 dt) {
 
     const bool next_pressed = ev.mouse_click || (ev.any_key == KeyCode::Space) || ev.nav_right;
     const bool exit_pressed = ev.toggle_menu || ev.nav_back || ev.nav_enter;
+
+    if (cutscene == CutsceneMode::UltraSecretSplash) {
+        if (cutscene_time >= 3.8f || (cutscene_time >= 0.75f && (next_pressed || exit_pressed))) {
+            cutscene = CutsceneMode::None;
+            return false;
+        }
+        return true;
+    }
 
     if (cutscene == CutsceneMode::LevelBriefing) {
         if (next_pressed || exit_pressed) {
@@ -1251,7 +1675,11 @@ void build_hud_and_menu_ui(
     const bool is_6dof = (world.level.mode == LevelMode::Flight6DoF);
     char buf[128];
 
-    // ==================== 0. OLD-SCHOOL LEVEL BRIEFING OR CARTOON ENDING OVERLAY ====================
+    // ==================== 0. OLD-SCHOOL LEVEL BRIEFING, ULTRA-SECRET SPLASH OR CARTOON ENDING ====================
+    if (ui_state.cutscene == CutsceneMode::UltraSecretSplash) {
+        draw_ultra_secret_splash(ui, ui_state);
+        return;
+    }
     if (ui_state.cutscene == CutsceneMode::LevelBriefing) {
         draw_level_briefing(ui, ui_state);
         return;
@@ -1261,16 +1689,38 @@ void build_hud_and_menu_ui(
         return;
     }
 
+    // ==================== 0B. OPTION C "EATEN!" SEQUENCE (3D CHOMP-CAM / BITE+BURP / GAME OVER) ====================
+    if (world.is_eaten() && !ui_state.menu_open) {
+        draw_eaten_overlay(ui, world, cfg);
+        if (world.eaten_phase != EatenPhase::ChompCam3D) return;
+    }
+
+    // ==================== 0C. 2-STEP PEPPERMINT & BRASS SNIPER SCOPE OVERLAY ====================
+    if (world.zoom_mag > 1.35f && !world.is_eaten() && !ui_state.menu_open) {
+        draw_sniper_scope(ui, world);
+    }
+
+    // ==================== 0D. ULTRA-SECRET PAC-MAN TICKLE STRUGGLE OVERLAY ====================
+    if (world.level.is_pacman_secret && world.tickle_chaser_idx >= 0 && !world.is_eaten() && !ui_state.menu_open) {
+        draw_tickle_overlay(ui, world);
+    }
+
     // ==================== 1. TOP TELEMETRY RIBBON ====================
     ui.quad(0.0f, 0.0f, 1.0f, 0.052f, 0.03f, 0.06f, 0.13f, 0.72f);
     ui.quad(0.0f, 0.052f, 1.0f, 0.003f, 0.96f, 0.76f, 0.22f, 0.85f);
 
-    // Left: Current Level Name (1..10) in festive holiday calligraphic script!
+    // Left: Current Level Name (1..10 or 11=Pac-Man!) in festive holiday calligraphic script!
     ui.text_script(0.014f, 0.014f, 0.022f, level_name_short(world.level.level_index),
-                   is_6dof ? 0.38f : 1.00f, is_6dof ? 0.96f : 0.86f, is_6dof ? 1.00f : 0.32f, 1.0f, false);
+                   world.level.is_pacman_secret ? 1.00f : (is_6dof ? 0.38f : 1.00f),
+                   world.level.is_pacman_secret ? 0.34f : (is_6dof ? 0.96f : 0.86f),
+                   world.level.is_pacman_secret ? 0.96f : (is_6dof ? 1.00f : 0.32f), 1.0f, false);
 
-    // Center Objective: Allies + Secrets (X/3) + Exit Gate or Map Piece Compass!
-    if (!is_6dof) {
+    // Center Objective: Pac-Man Candy Counter OR Allies + Secrets + Exit/Map Piece Compass!
+    if (world.level.is_pacman_secret) {
+        std::snprintf(buf, sizeof(buf), "PAC-MAN CANDIES LEFT: %u / %zu | TICKLE CHASERS!",
+                      world.pac_candies_remaining(), world.pac_candies.size());
+        ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.020f, buf, 1.00f, 0.88f, 0.24f);
+    } else if (!is_6dof) {
         Vec3 to_ex = world.level.exit_pos - world.curr_cam_pos;
         f32 dist   = length(to_ex);
         Vec3 dir   = normalize_or(to_ex);
@@ -1302,6 +1752,27 @@ void build_hud_and_menu_ui(
                   fps, clamp_val(cfg.window_width, 640u, 5120u), clamp_val(cfg.window_height, 360u, 2880u),
                   hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
     ui.text_fit(0.71f, 0.017f, 0.278f, 0.016f, buf, 0.90f, 0.96f, 1.00f);
+
+    // ==================== 1B. LIVE ARCADE SCORE, HIGH SCORE, COMBO & FLOATING POINTS POPUP ====================
+    if (!ui_state.menu_open) {
+        u32 hi = max_val(world.score, cfg.high_score);
+        ui.box_framed(0.014f, 0.062f, 0.235f, 0.054f, 0.0025f, 1.0f, 0.82f, 0.24f, 0.92f, 0.04f, 0.06f, 0.14f, 0.80f);
+        if (world.combo_mult >= 2u) {
+            std::snprintf(buf, sizeof(buf), "SCORE %u  [X%u!]", world.score, world.combo_mult);
+            ui.text_fit(0.024f, 0.069f, 0.215f, 0.020f, buf, 1.00f, 0.88f, 0.24f);
+        } else {
+            std::snprintf(buf, sizeof(buf), "SCORE %u", world.score);
+            ui.text_fit(0.024f, 0.069f, 0.215f, 0.020f, buf, 1.00f, 0.95f, 0.62f);
+        }
+        std::snprintf(buf, sizeof(buf), "HIGH SCORE %u", hi);
+        ui.text_fit(0.024f, 0.095f, 0.215f, 0.014f, buf, 0.64f, 0.92f, 1.00f);
+
+        if (world.score_popup_timer > 0.0f && world.score_popup[0]) {
+            f32 pa = clamp_val(world.score_popup_timer, 0.0f, 1.0f);
+            f32 rise = (2.0f - min_val(world.score_popup_timer, 2.0f)) * 0.012f;
+            ui.text_fit(0.018f, 0.125f - rise, 0.26f, 0.019f, world.score_popup, 0.36f, 1.00f, 0.56f, pa);
+        }
+    }
 
     // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
@@ -1593,11 +2064,27 @@ void build_hud_and_menu_ui(
                 ui.dot(sx, sy, 0.0052f, 0.24f, 0.90f, 1.00f, 0.92f);
             }
         }
-        // Exit Gate / North Pole Map Piece Star!
-        Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;
-        f32 gx, gy;
-        to_map(goal.x, goal.z, gx, gy);
-        ui.dot(gx, gy, 0.009f, 0.25f, 1.0f, 0.55f, 1.0f);
+        // Pac-Man Ultra-Secret Candy Dots & Live Chaser Radar OR Campaign Goal Star!
+        if (world.level.is_pacman_secret) {
+            for (const auto& c : world.pac_candies) {
+                if (!c.active) continue;
+                f32 cx, cy;
+                to_map(c.pos.x, c.pos.z, cx, cy);
+                if (c.power) ui.dot(cx, cy, 0.0075f, 1.00f, 0.28f, 0.96f, 1.0f);
+                else         ui.dot(cx, cy, 0.0036f, 1.00f, 0.92f, 0.24f, 0.95f);
+            }
+            for (const auto& ch : world.targets) {
+                f32 tx, ty;
+                to_map(ch.pos.x, ch.pos.z, tx, ty);
+                if (ch.state_timer > 0.0f) ui.dot(tx, ty, 0.0065f, 0.22f, 0.96f, 1.00f, 0.95f);
+                else                       ui.dot(tx, ty, 0.0072f, 1.00f, 0.16f, 0.36f, 1.00f);
+            }
+        } else {
+            Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;
+            f32 gx, gy;
+            to_map(goal.x, goal.z, gx, gy);
+            ui.dot(gx, gy, 0.009f, 0.25f, 1.0f, 0.55f, 1.0f);
+        }
         // Player Position + Facing Direction Dot!
         Vec3 ppos = is_6dof ? world.dof6.pos : world.fps.pos;
         Vec3 pfwd = world.curr_cam_rot.forward();
@@ -1606,7 +2093,9 @@ void build_hud_and_menu_ui(
         to_map(ppos.x + pfwd.x * 14.0f, ppos.z + pfwd.z * 14.0f, fx, fy);
         ui.dot(fx, fy, 0.0045f, 1.0f, 0.96f, 0.30f, 1.0f);
         ui.dot(px, py, 0.0080f, 1.0f, 1.0f, 1.0f, 1.0f);
-        ui.text_centered_fit(mx0 + mw * 0.5f, my0 + mh - 0.022f, mw - 0.016f, 0.012f, "WHT:YOU | GRN:EXIT/TRIP | PNK:DJ | KEYS", 0.78f, 0.90f, 1.0f);
+        ui.text_centered_fit(mx0 + mw * 0.5f, my0 + mh - 0.022f, mw - 0.016f, 0.012f,
+                             world.level.is_pacman_secret ? "WHT:YOU | YEL:CANDY | RED:CHASERS | PNK:POW" : "WHT:YOU | GRN:EXIT/TRIP | PNK:DJ | KEYS",
+                             0.78f, 0.90f, 1.0f);
     }
 
     // ==================== 5. INTERACTIVE PROCEDURAL CONFIG MENU (ESC / F10) ====================

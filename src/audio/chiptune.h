@@ -29,6 +29,9 @@ public:
     void set_track(ChiptuneTrack track);
     void set_volumes(f32 master, f32 music, f32 sfx);
     void trigger_bubble_pop();  // Lock-free: queues a crisp soft soap-bubble *bloop-POP!* chirp!
+    void trigger_crunch();      // Lock-free: crispy gingerbread cookie *CRUNCH!* SFX
+    void trigger_burp();        // Lock-free: hilarious cartoon *BUUUURP!* SFX after eating Ginger!
+    void trigger_oven_ding();   // Lock-free: warm golden bakery oven *DING!* on fresh-baked respawn!
 
     // Pure portable stereo 16-bit PCM synthesis (used by OS audio callbacks AND headless unit tests!).
     void render_stereo_i16(i16* out_interleaved, std::size_t frame_count);
@@ -46,6 +49,9 @@ private:
 
     std::atomic<u8>  track_{0};
     std::atomic<u32> pop_requests_{0};
+    std::atomic<u32> crunch_requests_{0};
+    std::atomic<u32> burp_requests_{0};
+    std::atomic<u32> ding_requests_{0};
     std::atomic<u32> vol_music_q16_{39321};  // ~0.60
     std::atomic<u32> vol_sfx_q16_{49152};    // ~0.75
     std::atomic<bool> running_{false};
@@ -59,6 +65,11 @@ private:
     u32         lfsr_          = 0x7FFFu;
     u32         pop_rng_       = 0x12252026u;
     BubbleVoice pops_[6]{};
+    f32         crunch_t_      = -1.0f;
+    f32         burp_t_        = -1.0f;
+    f32         burp_phase_    = 0.0f;
+    f32         burp_formant_  = 0.0f;
+    f32         ding_t_        = -1.0f;
 
     void* backend_ = nullptr;
 };
