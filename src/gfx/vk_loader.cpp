@@ -1,7 +1,11 @@
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__) || defined(__ANDROID__)
 
 #include "gfx/vk_loader.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace cd {
 
@@ -18,11 +22,20 @@ namespace cd {
     if (!api.fn) return false
 
 bool vk_load_global(VkApi& api) {
+#ifdef _WIN32
     HMODULE mod = LoadLibraryA("vulkan-1.dll");
     if (!mod) return false;
     api.dll_handle = mod;
     api.GetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
         GetProcAddress(mod, "vkGetInstanceProcAddr"));
+#else
+    void* mod = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!mod) mod = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!mod) return false;
+    api.dll_handle = mod;
+    api.GetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        dlsym(mod, "vkGetInstanceProcAddr"));
+#endif
     if (!api.GetInstanceProcAddr) return false;
 
     CD_LOAD_GLOBAL(EnumerateInstanceExtensionProperties);
@@ -45,7 +58,13 @@ bool vk_load_instance(VkApi& api, VkInstance instance) {
     CD_LOAD_INST(GetPhysicalDeviceSurfaceCapabilitiesKHR);
     CD_LOAD_INST(GetPhysicalDeviceSurfaceFormatsKHR);
     CD_LOAD_INST(GetPhysicalDeviceSurfacePresentModesKHR);
+#ifdef _WIN32
     CD_LOAD_INST(CreateWin32SurfaceKHR);
+#elif defined(__ANDROID__)
+    CD_LOAD_INST(CreateAndroidSurfaceKHR);
+#elif defined(__linux__)
+    CD_LOAD_INST(CreateXlibSurfaceKHR);
+#endif
     return true;
 }
 
@@ -125,11 +144,15 @@ bool vk_load_device(VkApi& api, VkDevice device) {
 
 void vk_unload(VkApi& api) {
     if (api.dll_handle) {
+#ifdef _WIN32
         FreeLibrary(static_cast<HMODULE>(api.dll_handle));
+#else
+        dlclose(api.dll_handle);
+#endif
         api.dll_handle = nullptr;
     }
 }
 
 }  // namespace cd
 
-#endif  // _WIN32
+#endif  // _WIN32 || __linux__ || __ANDROID__

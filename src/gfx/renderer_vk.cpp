@@ -1,4 +1,4 @@
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__) || defined(__ANDROID__)
 
 #include "core/lz_unpack.h"
 #include "gfx/m1_shaders_spv.h"  // Auto-generated LZ4-HC packed SPIR-V from shaders/m1_christmas.slang
@@ -107,7 +107,13 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
 
     std::vector<const char*> inst_exts = {
         VK_KHR_SURFACE_EXTENSION_NAME,
+#ifdef _WIN32
         VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+#elif defined(__ANDROID__)
+        VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,
+#elif defined(__linux__)
+        VK_KHR_XLIB_SURFACE_EXTENSION_NAME,
+#endif
     };
     has_colorspace_ext = has_ext(avail_inst_exts, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     if (has_colorspace_ext) inst_exts.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
@@ -118,7 +124,11 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     app.applicationVersion = VK_MAKE_VERSION(0, 2, 0);
     app.pEngineName        = "ChristmasDreamsCore";
     app.engineVersion      = VK_MAKE_VERSION(0, 2, 0);
+#ifdef __ANDROID__
+    app.apiVersion         = VK_API_VERSION_1_1;
+#else
     app.apiVersion         = VK_API_VERSION_1_2;
+#endif
 
     VkInstanceCreateInfo ici{};
     ici.sType                   = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -128,11 +138,24 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
     if (vk.CreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) return fail("vkCreateInstance failed.");
     if (!vk_load_instance(vk, instance)) return fail("Failed to load Vulkan instance functions.");
 
+#ifdef _WIN32
     VkWin32SurfaceCreateInfoKHR sci{};
     sci.sType     = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
     sci.hinstance = static_cast<HINSTANCE>(win.native_instance);
     sci.hwnd      = static_cast<HWND>(win.native_handle);
     if (vk.CreateWin32SurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) return fail("vkCreateWin32SurfaceKHR failed.");
+#elif defined(__ANDROID__)
+    VkAndroidSurfaceCreateInfoKHR sci{};
+    sci.sType  = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
+    sci.window = static_cast<ANativeWindow*>(win.native_handle);
+    if (vk.CreateAndroidSurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) return fail("vkCreateAndroidSurfaceKHR failed.");
+#elif defined(__linux__)
+    VkXlibSurfaceCreateInfoKHR sci{};
+    sci.sType  = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+    sci.dpy    = static_cast<Display*>(win.native_instance);
+    sci.window = static_cast<Window>(reinterpret_cast<std::uintptr_t>(win.native_handle));
+    if (vk.CreateXlibSurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) return fail("vkCreateXlibSurfaceKHR failed.");
+#endif
 
     u32 dev_count = 0;
     vk.EnumeratePhysicalDevices(instance, &dev_count, nullptr);
@@ -578,6 +601,8 @@ bool RendererVk::create_swapchain_and_targets(u32 width, u32 height, const Confi
     }
     if (!matched) matched = pick_fmt(VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 0);
     if (!matched) matched = pick_fmt(VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 0);
+    if (!matched) matched = pick_fmt(VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 3);
+    if (!matched) matched = pick_fmt(VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 3);
     swapchain_format = chosen.format;
     swapchain_cs     = chosen.colorSpace;
 
@@ -608,7 +633,11 @@ bool RendererVk::create_swapchain_and_targets(u32 width, u32 height, const Confi
     swci.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     swci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     swci.preTransform     = caps.currentTransform;
-    swci.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    swci.compositeAlpha   = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+                                ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                                : ((caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+                                       ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+                                       : VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
     swci.presentMode      = present_mode;
     swci.clipped          = VK_TRUE;
     if (vk.CreateSwapchainKHR(device, &swci, nullptr, &swapchain) != VK_SUCCESS) return false;
@@ -1256,4 +1285,4 @@ void RendererVk::shutdown() {
 
 }  // namespace cd
 
-#endif  // _WIN32
+#endif  // _WIN32 || __linux__ || __ANDROID__

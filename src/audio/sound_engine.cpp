@@ -19,6 +19,9 @@
 #include <spatialaudioclient.h>
 #include <mmsystem.h>
 #include <thread>
+#elif defined(__ANDROID__) || defined(__linux__)
+#include <dlfcn.h>
+#include <thread>
 #endif
 
 namespace cd {
@@ -1845,6 +1848,65 @@ void run_win_waveout_fallback(SoundEngine* self, SpatialAudioMode req_mode, std:
 }
 
 }  // namespace
+#elif defined(__ANDROID__)
+namespace {
+
+using AAudioStreamBuilder = void;
+using AAudioStream        = void;
+using AAudioDataCb        = int32_t (*)(AAudioStream*, void*, void*, int32_t);
+using AAudioCreateBldFn   = int32_t (*)(AAudioStreamBuilder**);
+using AAudioSetIntFn      = void (*)(AAudioStreamBuilder*, int32_t);
+using AAudioSetCbFn       = void (*)(AAudioStreamBuilder*, AAudioDataCb, void*);
+using AAudioOpenFn        = int32_t (*)(AAudioStreamBuilder*, AAudioStream**);
+using AAudioDelBldFn      = int32_t (*)(AAudioStreamBuilder*);
+using AAudioStreamFn      = int32_t (*)(AAudioStream*);
+
+struct AndroidAAudioBackend {
+    void*            so       = nullptr;
+    AAudioStream*    stream   = nullptr;
+    AAudioStreamFn   fn_stop  = nullptr;
+    AAudioStreamFn   fn_close = nullptr;
+    SoundEngine*     engine   = nullptr;
+    u32              channels = 2u;
+    SpatialAudioMode mode     = SpatialAudioMode::HrtfHeadphones;
+};
+
+int32_t android_aaudio_cb(AAudioStream*, void* user, void* audio_data, int32_t num_frames) {
+    auto* bk = static_cast<AndroidAAudioBackend*>(user);
+    if (!bk || !bk->engine || !audio_data || num_frames <= 0) return 0;
+    bk->engine->render_interleaved_f32(static_cast<f32*>(audio_data), static_cast<u32>(num_frames), bk->channels, bk->mode);
+    return 0;  // AAUDIO_CALLBACK_RESULT_CONTINUE
+}
+
+}  // namespace
+#elif defined(__linux__)
+namespace {
+
+struct LinuxAlsaBackend {
+    void*            so        = nullptr;
+    void*            pcm       = nullptr;
+    int (*fn_close)(void*)     = nullptr;
+    long (*fn_writei)(void*, const void*, unsigned long) = nullptr;
+    int (*fn_recover)(void*, int, int)                   = nullptr;
+    SoundEngine*     engine    = nullptr;
+    u32              channels  = 2u;
+    SpatialAudioMode mode      = SpatialAudioMode::Stereo;
+    std::atomic<bool> quit{false};
+    std::thread      thr;
+};
+
+void linux_alsa_thread_main(LinuxAlsaBackend* bk) {
+    f32 buf[512 * 8];
+    while (!bk->quit.load(std::memory_order_relaxed)) {
+        bk->engine->render_interleaved_f32(buf, 512u, bk->channels, bk->mode);
+        long rc = bk->fn_writei(bk->pcm, buf, 512ul);
+        if (rc < 0 && bk->fn_recover) {
+            bk->fn_recover(bk->pcm, static_cast<int>(rc), 1);
+        }
+    }
+}
+
+}  // namespace
 #endif
 
 bool SoundEngine::start(SpatialAudioMode mode) {
@@ -1950,6 +2012,95 @@ bool SoundEngine::start(SpatialAudioMode mode) {
     running_.store(true);
     return true;
 
+#elif defined(__ANDROID__)
+    auto* bk = new AndroidAAudioBackend{};
+    bk->engine   = this;
+    bk->mode     = mode;
+    bk->channels = (mode == SpatialAudioMode::Mono) ? 1u : 2u;
+    bk->so       = dlopen("libaaudio.so", RTLD_NOW | RTLD_LOCAL);
+    if (bk->so) {
+        auto fn_create = reinterpret_cast<AAudioCreateBldFn>(dlsym(bk->so, "AAudio_createStreamBuilder"));
+        auto fn_dir    = reinterpret_cast<AAudioSetIntFn>(dlsym(bk->so, "AAudioStreamBuilder_setDirection"));
+        auto fn_rate   = reinterpret_cast<AAudioSetIntFn>(dlsym(bk->so, "AAudioStreamBuilder_setSampleRate"));
+        auto fn_ch     = reinterpret_cast<AAudioSetIntFn>(dlsym(bk->so, "AAudioStreamBuilder_setChannelCount"));
+        auto fn_fmt    = reinterpret_cast<AAudioSetIntFn>(dlsym(bk->so, "AAudioStreamBuilder_setFormat"));
+        auto fn_perf   = reinterpret_cast<AAudioSetIntFn>(dlsym(bk->so, "AAudioStreamBuilder_setPerformanceMode"));
+        auto fn_cb     = reinterpret_cast<AAudioSetCbFn>(dlsym(bk->so, "AAudioStreamBuilder_setDataCallback"));
+        auto fn_open   = reinterpret_cast<AAudioOpenFn>(dlsym(bk->so, "AAudioStreamBuilder_openStream"));
+        auto fn_del    = reinterpret_cast<AAudioDelBldFn>(dlsym(bk->so, "AAudioStreamBuilder_delete"));
+        auto fn_start  = reinterpret_cast<AAudioStreamFn>(dlsym(bk->so, "AAudioStream_requestStart"));
+        bk->fn_stop    = reinterpret_cast<AAudioStreamFn>(dlsym(bk->so, "AAudioStream_requestStop"));
+        bk->fn_close   = reinterpret_cast<AAudioStreamFn>(dlsym(bk->so, "AAudioStream_close"));
+        AAudioStreamBuilder* bld = nullptr;
+        if (fn_create && fn_open && fn_del && fn_start && fn_create(&bld) == 0 && bld) {
+            if (fn_dir)  fn_dir(bld, 0);                                       // OUTPUT
+            if (fn_rate) fn_rate(bld, static_cast<int32_t>(kSampleRate)); // 48000 Hz
+            if (fn_ch)   fn_ch(bld, static_cast<int32_t>(bk->channels));
+            if (fn_fmt)  fn_fmt(bld, 2);                                       // PCM_FLOAT
+            if (fn_perf) fn_perf(bld, 12);                                     // LOW_LATENCY
+            if (fn_cb)   fn_cb(bld, &android_aaudio_cb, bk);
+            if (fn_open(bld, &bk->stream) == 0 && bk->stream) {
+                fn_start(bk->stream);
+                fn_del(bld);
+                backend_ = bk;
+                active_channels_.store(bk->channels, std::memory_order_relaxed);
+                std::snprintf(backend_label_, sizeof(backend_label_), "AAUDIO %uCH 32F", bk->channels);
+                running_.store(true);
+                return true;
+            }
+            fn_del(bld);
+        }
+        dlclose(bk->so);
+    }
+    delete bk;
+    active_channels_.store(2u, std::memory_order_relaxed);
+    std::snprintf(backend_label_, sizeof(backend_label_), "ANDROID SILENT");
+    running_.store(true);
+    return true;
+
+#elif defined(__linux__)
+    void* so = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (so) {
+        using OpenFn    = int (*)(void**, const char*, int, int);
+        using ParamsFn  = int (*)(void*, int, int, unsigned int, unsigned int, int, unsigned int);
+        using WriteiFn  = long (*)(void*, const void*, unsigned long);
+        using RecoverFn = int (*)(void*, int, int);
+        using CloseFn   = int (*)(void*);
+        auto fn_open    = reinterpret_cast<OpenFn>(dlsym(so, "snd_pcm_open"));
+        auto fn_params  = reinterpret_cast<ParamsFn>(dlsym(so, "snd_pcm_set_params"));
+        auto fn_writei  = reinterpret_cast<WriteiFn>(dlsym(so, "snd_pcm_writei"));
+        auto fn_recover = reinterpret_cast<RecoverFn>(dlsym(so, "snd_pcm_recover"));
+        auto fn_close   = reinterpret_cast<CloseFn>(dlsym(so, "snd_pcm_close"));
+        void* pcm = nullptr;
+        u32 ch = (mode == SpatialAudioMode::Mono) ? 1u : 2u;
+        if (fn_open && fn_params && fn_writei && fn_close && fn_open(&pcm, "default", 0, 0) >= 0 && pcm) {
+            if (fn_params(pcm, 14, 3, ch, kSampleRate, 1, 40000u) >= 0) {
+                auto* bk = new LinuxAlsaBackend{};
+                bk->so         = so;
+                bk->pcm        = pcm;
+                bk->fn_close   = fn_close;
+                bk->fn_writei  = fn_writei;
+                bk->fn_recover = fn_recover;
+                bk->engine     = this;
+                bk->channels   = ch;
+                bk->mode       = mode;
+                bk->thr        = std::thread(linux_alsa_thread_main, bk);
+                backend_       = bk;
+                active_channels_.store(ch, std::memory_order_relaxed);
+                std::snprintf(backend_label_, sizeof(backend_label_),
+                              mode == SpatialAudioMode::HrtfHeadphones ? "ALSA HRTF 32F" : "ALSA %uCH 32F", ch);
+                running_.store(true);
+                return true;
+            }
+            fn_close(pcm);
+        }
+        dlclose(so);
+    }
+    active_channels_.store(mode == SpatialAudioMode::Mono ? 1u : (mode == SpatialAudioMode::Spherical ? 12u : 2u), std::memory_order_relaxed);
+    std::snprintf(backend_label_, sizeof(backend_label_), "HEADLESS 48K 32F");
+    running_.store(true);
+    return true;
+
 #else
     active_channels_.store(mode == SpatialAudioMode::Mono ? 1u : (mode == SpatialAudioMode::Spherical ? 12u : 2u), std::memory_order_relaxed);
     std::snprintf(backend_label_, sizeof(backend_label_), "HEADLESS 48K 32F");
@@ -1974,6 +2125,25 @@ void SoundEngine::stop() {
     if (auto* bk = static_cast<WinSpatialBackend*>(backend_)) {
         bk->quit.store(true, std::memory_order_relaxed);
         if (bk->thr.joinable()) bk->thr.join();
+        delete bk;
+        backend_ = nullptr;
+    }
+#elif defined(__ANDROID__)
+    if (auto* bk = static_cast<AndroidAAudioBackend*>(backend_)) {
+        if (bk->stream) {
+            if (bk->fn_stop)  bk->fn_stop(bk->stream);
+            if (bk->fn_close) bk->fn_close(bk->stream);
+        }
+        if (bk->so) dlclose(bk->so);
+        delete bk;
+        backend_ = nullptr;
+    }
+#elif defined(__linux__)
+    if (auto* bk = static_cast<LinuxAlsaBackend*>(backend_)) {
+        bk->quit.store(true, std::memory_order_relaxed);
+        if (bk->thr.joinable()) bk->thr.join();
+        if (bk->pcm && bk->fn_close) bk->fn_close(bk->pcm);
+        if (bk->so) dlclose(bk->so);
         delete bk;
         backend_ = nullptr;
     }

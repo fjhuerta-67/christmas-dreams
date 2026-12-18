@@ -4,10 +4,25 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define VK_USE_PLATFORM_WIN32_KHR
+#elif defined(__ANDROID__)
+#define VK_USE_PLATFORM_ANDROID_KHR
+#elif defined(__linux__)
+#define VK_USE_PLATFORM_XLIB_KHR
 #endif
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#ifdef None
+#undef None
+#endif
+#ifdef Bool
+#undef Bool
+#endif
+#ifdef Status
+#undef Status
+#endif
+#endif
 
 namespace cd {
 
@@ -37,6 +52,10 @@ struct VkApi {
     PFN_vkGetPhysicalDeviceSurfacePresentModesKHR GetPhysicalDeviceSurfacePresentModesKHR = nullptr;
 #ifdef _WIN32
     PFN_vkCreateWin32SurfaceKHR                 CreateWin32SurfaceKHR                 = nullptr;
+#elif defined(__ANDROID__)
+    PFN_vkCreateAndroidSurfaceKHR               CreateAndroidSurfaceKHR               = nullptr;
+#elif defined(__linux__)
+    PFN_vkCreateXlibSurfaceKHR                  CreateXlibSurfaceKHR                  = nullptr;
 #endif
 
     // Device

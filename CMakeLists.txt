@@ -32,6 +32,10 @@ if(APPLE)
     target_link_libraries(cd_core PUBLIC "-framework AudioToolbox")
 elseif(WIN32)
     target_link_libraries(cd_core PUBLIC ole32 winmm ws2_32)
+elseif(ANDROID)
+    target_link_libraries(cd_core PUBLIC dl)
+elseif(UNIX)
+    target_link_libraries(cd_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 if(MSVC)
@@ -53,14 +57,51 @@ else()
 endif()
 
 # Headless deterministic core unit tests (runs on Linux, Windows, and macOS CI)
-add_executable(test_m0_core tests/test_m0_core.cpp)
-target_link_libraries(test_m0_core PRIVATE cd_core)
-if(APPLE)
-    target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
-elseif(MSVC)
-    target_link_options(test_m0_core PRIVATE /STACK:8388608)
-else()
-    target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
+if(NOT ANDROID)
+    add_executable(test_m0_core tests/test_m0_core.cpp)
+    target_link_libraries(test_m0_core PRIVATE cd_core)
+    if(APPLE)
+        target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
+    elseif(MSVC)
+        target_link_options(test_m0_core PRIVATE /STACK:8388608)
+    else()
+        target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
+    endif()
+endif()
+
+# Native Linux / Steam Deck Executable (Thin Xlib + Dynamic Vulkan 1.2 + ALSA + /dev/input/js0 — 0 SDL2 bloat!)
+option(BUILD_LINUX_GAME "Build native Linux / Steam Deck Vulkan executable" OFF)
+if(UNIX AND NOT APPLE AND NOT ANDROID AND BUILD_LINUX_GAME)
+    set(VULKAN_HEADERS_DIR "" CACHE PATH "Path to Khronos Vulkan-Headers include directory")
+    add_executable(ChristmasDreams
+        src/main_linux.cpp
+        src/platform/platform_linux.cpp
+        src/gfx/vk_loader.cpp
+        src/gfx/renderer_vk.cpp
+    )
+    target_link_libraries(ChristmasDreams PRIVATE cd_core X11 ${CMAKE_DL_LIBS})
+    if(VULKAN_HEADERS_DIR)
+        target_include_directories(ChristmasDreams PRIVATE "${VULKAN_HEADERS_DIR}")
+    endif()
+    target_link_options(ChristmasDreams PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
+endif()
+
+# Native Android arm64-v8a Shared Library (Pure C++20 NativeActivity + Dynamic Vulkan 1.2 + AAudio!)
+if(ANDROID)
+    set(VULKAN_HEADERS_DIR "" CACHE PATH "Path to Khronos Vulkan-Headers include directory")
+    add_library(christmasdreams SHARED
+        src/main_android.cpp
+        src/platform/platform_android.cpp
+        src/gfx/vk_loader.cpp
+        src/gfx/renderer_vk.cpp
+    )
+    target_link_libraries(christmasdreams PRIVATE cd_core android log dl)
+    if(VULKAN_HEADERS_DIR)
+        target_include_directories(christmasdreams PRIVATE "${VULKAN_HEADERS_DIR}")
+    endif()
+    target_link_options(christmasdreams PRIVATE
+        $<$<CONFIG:Release>:-Wl,--gc-sections -Wl,--exclude-libs,ALL -s>
+    )
 endif()
 
 # Windows M0 Executable (Thin Win32 + Dynamic Vulkan 1.2 Shell — 0 linked Vulkan libs!)

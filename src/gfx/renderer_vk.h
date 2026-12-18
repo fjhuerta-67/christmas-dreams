@@ -4,8 +4,8 @@
 #include "core/config.h"
 #include "core/math.h"
 #include "gfx/gpu_types.h"
-#include "gfx/vk_loader.h"
 #include "platform/platform.h"
+#include "gfx/vk_loader.h"
 
 namespace cd {
 

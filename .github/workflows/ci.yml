@@ -20,14 +20,14 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target test_m0_core -j
 
-      - name: Run deterministic FPS, 6DoF & M1 PBR/Cast test suite
+      - name: Run deterministic FPS, 6DoF & M1-M7 Core Test Suite
         run: ./build/test_m0_core
 
       - name: Check headless test binary size
         run: python3 tools/check_size.py ./build/test_m0_core 737280
 
   windows-m1-build:
-    name: Windows x64 M2 Build (16P Internet/LAN UDP + Vulkan HDR10 + Atmos + <=720 KB Gate)
+    name: Windows x64 Build (Vulkan HDR10 + SSAO + God-Rays + 16P Net + <=720 KB)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -46,7 +46,7 @@ jobs:
           Expand-Archive -Path slang.zip -DestinationPath deps/slang -Force
           echo "$PWD\deps\slang\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Compile M1 Slang shaders (-O3, 8 entry points) -> LZ4-HC packed SPIR-V & embed
+      - name: Compile Slang shaders (-O3, 8 entry points) -> LZ4-HC packed SPIR-V & embed
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
@@ -70,7 +70,7 @@ jobs:
         shell: pwsh
         run: .\build\Release\test_m0_core.exe
 
-      - name: Enforce M2 Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
+      - name: Enforce Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
         shell: pwsh
         run: python tools/check_size.py build/Release/ChristmasDreams.exe 737280
 
@@ -89,7 +89,7 @@ jobs:
           path: dist_win/
 
   macos-m1-build:
-    name: macOS Apple Silicon M2 Build (16P Internet/LAN UDP + Metal EDR/HDR + <=720 KB Gate)
+    name: macOS Apple Silicon Build (Metal EDR/HDR + SSAO + God-Rays + <=720 KB)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -102,7 +102,7 @@ jobs:
           unzip -q slang.zip -d deps/slang
           echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
 
-      - name: Compile M1 Slang shaders (-O3) -> LZ4-HC packed Metal Shading Language, validate with Apple metal compiler & embed
+      - name: Compile Slang shaders (-O3) -> LZ4-HC packed Metal Shading Language & validate
         run: |
           mkdir -p build
           slangc shaders/m1_christmas.slang -O3 -target metal -matrix-layout-column-major \
@@ -120,7 +120,7 @@ jobs:
       - name: Run macOS deterministic core tests
         run: ./build/test_m0_core
 
-      - name: Enforce M2 Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
+      - name: Enforce Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
         run: python3 tools/check_size.py build/ChristmasDreams 737280
 
       - name: Package native ChristmasDreams.app bundle
@@ -134,9 +134,9 @@ jobs:
           <dict>
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
-            <key>CFBundleIdentifier</key><string>com.christmasdreams.m1</string>
-            <key>CFBundleVersion</key><string>0.2.0</string>
-            <key>CFBundleShortVersionString</key><string>0.2.0</string>
+            <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
+            <key>CFBundleVersion</key><string>0.7.0</string>
+            <key>CFBundleShortVersionString</key><string>0.7.0</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -153,64 +153,175 @@ jobs:
           name: ChristmasDreams-macos-arm64-M1
           path: ChristmasDreams-macos-arm64.zip
 
+  linux-steamdeck-build:
+    name: Linux / Steam Deck x64 Build (Vulkan + X11 + ALSA + Steam Deck Pad + <=720 KB)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install minimal X11 headers (zero SDL2 bloat)
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev
+
+      - name: Fetch header-only Khronos Vulkan-Headers & Slang Linux compiler
+        run: |
+          git clone --depth 1 --branch v1.3.296 https://github.com/KhronosGroup/Vulkan-Headers.git deps/Vulkan-Headers
+          mkdir -p deps/slang
+          curl -sSfL "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-linux-x86_64.tar.gz" -o slang.tar.gz
+          tar -xzf slang.tar.gz -C deps/slang
+          echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
+
+      - name: Compile Slang shaders (-O3, 8 entry points) -> LZ4-HC packed SPIR-V & embed
+        run: |
+          mkdir -p build
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_vs  -stage vertex   -o build/m1_sky_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_fs  -stage fragment -o build/m1_sky_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_vs  -stage vertex   -o build/m1_pbr_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_fs  -stage fragment -o build/m1_pbr_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_vs -stage vertex   -o build/m1_post_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_fs -stage fragment -o build/m1_post_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_vs   -stage vertex   -o build/m1_ui_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_fs   -stage fragment -o build/m1_ui_fs.spv
+          python3 tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build/m1_sky_vs.spv kM1SkyFsSpv build/m1_sky_fs.spv kM1PbrVsSpv build/m1_pbr_vs.spv kM1PbrFsSpv build/m1_pbr_fs.spv kM1PostVsSpv build/m1_post_vs.spv kM1PostFsSpv build/m1_post_fs.spv kM1UiVsSpv build/m1_ui_vs.spv kM1UiFsSpv build/m1_ui_fs.spv
+
+      - name: Configure & build Release Linux / Steam Deck ChristmasDreams
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_LINUX_GAME=ON -DVULKAN_HEADERS_DIR="$PWD/deps/Vulkan-Headers/include"
+          cmake --build build --target ChristmasDreams -j
+
+      - name: Enforce Linux/Steam Deck Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
+        run: python3 tools/check_size.py build/ChristmasDreams 737280
+
+      - name: Package ChristmasDreams-linux-steamdeck-x64.tar.gz
+        run: |
+          mkdir -p dist_linux
+          cp build/ChristmasDreams dist_linux/ChristmasDreams
+          cp README.md dist_linux/README.md
+          chmod +x dist_linux/ChristmasDreams
+          tar -czf ChristmasDreams-linux-steamdeck-x64.tar.gz -C dist_linux ChristmasDreams README.md
+
+      - name: Upload Linux / Steam Deck artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChristmasDreams-linux-steamdeck-x64
+          path: ChristmasDreams-linux-steamdeck-x64.tar.gz
+
+  android-apk-build:
+    name: Android arm64-v8a APK Build (NativeActivity Vulkan + AAudio + Touch/Pad + <=720 KB)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch header-only Khronos Vulkan-Headers & Slang Linux compiler
+        run: |
+          git clone --depth 1 --branch v1.3.296 https://github.com/KhronosGroup/Vulkan-Headers.git deps/Vulkan-Headers
+          mkdir -p deps/slang
+          curl -sSfL "https://github.com/shader-slang/slang/releases/download/v2026.24.1/slang-2026.24.1-linux-x86_64.tar.gz" -o slang.tar.gz
+          tar -xzf slang.tar.gz -C deps/slang
+          echo "$PWD/deps/slang/bin" >> "$GITHUB_PATH"
+
+      - name: Compile Slang shaders (-O3, 8 entry points) -> LZ4-HC packed SPIR-V & embed
+        run: |
+          mkdir -p build_android
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_vs  -stage vertex   -o build_android/m1_sky_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry sky_fs  -stage fragment -o build_android/m1_sky_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_vs  -stage vertex   -o build_android/m1_pbr_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry pbr_fs  -stage fragment -o build_android/m1_pbr_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_vs -stage vertex   -o build_android/m1_post_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry post_fs -stage fragment -o build_android/m1_post_fs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_vs   -stage vertex   -o build_android/m1_ui_vs.spv
+          slangc shaders/m1_christmas.slang -O3 -target spirv -profile spirv_1_3 -matrix-layout-column-major -entry ui_fs   -stage fragment -o build_android/m1_ui_fs.spv
+          python3 tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build_android/m1_sky_vs.spv kM1SkyFsSpv build_android/m1_sky_fs.spv kM1PbrVsSpv build_android/m1_pbr_vs.spv kM1PbrFsSpv build_android/m1_pbr_fs.spv kM1PostVsSpv build_android/m1_post_vs.spv kM1PostFsSpv build_android/m1_post_fs.spv kM1UiVsSpv build_android/m1_ui_vs.spv kM1UiFsSpv build_android/m1_ui_fs.spv
+
+      - name: Build arm64-v8a libchristmasdreams.so & package signed APK
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$(ls -d ${ANDROID_HOME}/ndk/* 2>/dev/null | sort -V | tail -n1)}}"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          BT="$(ls -d ${SDK}/build-tools/* | sort -V | tail -n1)"
+          AJAR="$(ls ${SDK}/platforms/android-*/android.jar | sort -V | tail -n1)"
+          echo "Using NDK=$NDK | BuildTools=$BT | AndroidJar=$AJAR"
+
+          cmake -B build_android \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS_RELEASE="-Oz -DNDEBUG -ffunction-sections -fdata-sections" \
+            -DVULKAN_HEADERS_DIR="$PWD/deps/Vulkan-Headers/include"
+          cmake --build build_android --target christmasdreams -j
+
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded build_android/libchristmasdreams.so
+          python3 tools/check_size.py build_android/libchristmasdreams.so 737280
+
+          mkdir -p apk_stage/lib/arm64-v8a
+          cp build_android/libchristmasdreams.so apk_stage/lib/arm64-v8a/libchristmasdreams.so
+          "$BT/aapt2" link -o build_android/base.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 34
+          cp build_android/base.apk apk_stage/unsigned.apk
+          (cd apk_stage && zip -q -0 unsigned.apk lib/arm64-v8a/libchristmasdreams.so)
+          "$BT/zipalign" -f -p 4 apk_stage/unsigned.apk build_android/aligned.apk
+          keytool -genkeypair -keystore build_android/cdi_debug.jks -storepass cdi2026 -keypass cdi2026 -alias cdi -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CDInteractive,O=ChristmasDreams"
+          "$BT/apksigner" sign --ks build_android/cdi_debug.jks --ks-pass pass:cdi2026 --key-pass pass:cdi2026 --out ChristmasDreams-android-arm64.apk build_android/aligned.apk
+          "$BT/apksigner" verify ChristmasDreams-android-arm64.apk
+          python3 tools/check_size.py ChristmasDreams-android-arm64.apk 1048576
+
+      - name: Upload Android arm64 APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChristmasDreams-android-arm64
+          path: ChristmasDreams-android-arm64.apk
+
   publish-release:
-    name: Publish Windows & macOS M1 Builds to Front Page Releases
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.linux-core-tests.result == 'success' && (needs.windows-m1-build.result == 'success' || needs.macos-m1-build.result == 'success')
-    needs: [ linux-core-tests, windows-m1-build, macos-m1-build ]
+    name: Publish All 4 Platform Builds (Win, macOS, Linux/Steam Deck, Android APK)
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.linux-core-tests.result == 'success' && (needs.windows-m1-build.result == 'success' || needs.macos-m1-build.result == 'success' || needs.linux-steamdeck-build.result == 'success' || needs.android-apk-build.result == 'success')
+    needs: [ linux-core-tests, windows-m1-build, macos-m1-build, linux-steamdeck-build, android-apk-build ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download Windows & macOS artifacts
+      - name: Download all 4 platform artifacts
         uses: actions/download-artifact@v4
         with:
           path: release_assets
 
-      - name: Update latest GitHub Release with ChristmasDreams.exe & ChristmasDreams-macos-arm64.zip
+      - name: Update latest GitHub Release with Win64, macOS arm64, Linux/Steam Deck & Android APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           WIN_EXE="release_assets/ChristmasDreams-win64-M1/ChristmasDreams.exe"
           MAC_ZIP="release_assets/ChristmasDreams-macos-arm64-M1/ChristmasDreams-macos-arm64.zip"
+          LIN_TGZ="release_assets/ChristmasDreams-linux-steamdeck-x64/ChristmasDreams-linux-steamdeck-x64.tar.gz"
+          AND_APK="release_assets/ChristmasDreams-android-arm64/ChristmasDreams-android-arm64.apk"
           ASSETS=()
-          WIN_KB="pending"
-          MAC_KB="pending"
-          if [ -f "$WIN_EXE" ]; then
-            WIN_SZ=$(stat -c%s "$WIN_EXE")
-            WIN_KB=$(python3 -c "print(f'{$WIN_SZ/1024:.1f} KB')")
-            ASSETS+=("$WIN_EXE")
-          fi
-          if [ -f "$MAC_ZIP" ]; then
-            MAC_SZ=$(stat -c%s "$MAC_ZIP")
-            MAC_KB=$(python3 -c "print(f'{$MAC_SZ/1024:.1f} KB')")
-            ASSETS+=("$MAC_ZIP")
-          fi
+          WIN_KB="pending"; MAC_KB="pending"; LIN_KB="pending"; AND_KB="pending"
+          if [ -f "$WIN_EXE" ]; then WIN_SZ=$(stat -c%s "$WIN_EXE"); WIN_KB=$(python3 -c "print(f'{$WIN_SZ/1024:.1f} KB')"); ASSETS+=("$WIN_EXE"); fi
+          if [ -f "$MAC_ZIP" ]; then MAC_SZ=$(stat -c%s "$MAC_ZIP"); MAC_KB=$(python3 -c "print(f'{$MAC_SZ/1024:.1f} KB')"); ASSETS+=("$MAC_ZIP"); fi
+          if [ -f "$LIN_TGZ" ]; then LIN_SZ=$(stat -c%s "$LIN_TGZ"); LIN_KB=$(python3 -c "print(f'{$LIN_SZ/1024:.1f} KB')"); ASSETS+=("$LIN_TGZ"); fi
+          if [ -f "$AND_APK" ]; then AND_SZ=$(stat -c%s "$AND_APK"); AND_KB=$(python3 -c "print(f'{$AND_SZ/1024:.1f} KB')"); ASSETS+=("$AND_APK"); fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **CDInteractive — Christmas Dreams Milestone 2 ("Real 16-Player Internet & LAN UDP PartyMatch": Cross-Play Mac ↔ PC, Google STUN Public IP + Simultaneous UDP NAT Hole-Punching, LAN Auto-Discovery, Built-In \`--dedicated\` Cloud Server & 15 Smart AI Gingerbread Bots!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **CDInteractive — Christmas Dreams (Full Multi-Platform Release: Windows, macOS, Linux/Steam Deck & Android APK — All < 1 MB!)** builds (commit \`$SHORT_SHA\`):
 
-          * **Windows x64 (16P Internet/LAN UDP + Vulkan HDR10 PQ + 16× Aniso + SSAA/FXAA/RCAS + Dolby Atmos 7.1.4):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
-          * **macOS Apple Silicon (16P Internet/LAN UDP + Metal EDR/HDR + 16× Aniso + SSAA/FXAA/RCAS + CoreAudio 32f):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
+          * **Windows x64 (Vulkan HDR10 + SSAO + God-Rays + Dolby Atmos 7.1.4 + XInput Rumble):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
+          * **macOS Apple Silicon (Metal EDR/HDR + SSAO + God-Rays + CoreAudio 32f + Haptics):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
+          * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
+          * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + Touch Twin-Stick & Bluetooth Pad):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** signed \`.apk\`!)
 
-          **What's New in Milestone 2 (Real 16-Player Internet & LAN Multiplayer):**
-          * **Play Over the Internet OR Same Wi-Fi (Mac ↔ PC Cross-Play!):** Open \`Esc → 4. PartyMatch Setup\`!
-            * **LAN / Same Wi-Fi:** One player clicks **HOST 16P PARTYMATCH**, friends automatically see the host in **JOIN LAN** via UDP broadcast (\`27125\`) — zero typing!
-            * **Over the Internet (Zero Port-Forwarding via STUN + NAT Hole-Punch):** Built-in **RFC-5389 STUN** (\`stun.l.google.com:19302\`) automatically discovers & displays your Public Internet \`IP:PORT\` right inside the PartyMatch menu and \`Tab\` scoreboard! Both friends exchange STUN IPs or connect to a port-forwarded / \`--dedicated\` cloud host!
-            * **Built-In Headless Dedicated Server (\`--dedicated\`):** Run \`ChristmasDreams --dedicated --level 1 --port 27125 --bots 7\` on any VPS, home PC, or Mac with zero window/GPU needed!
-          * **Ultra-Frugal Slow-Network Protocol (\`< 10–15 KB/s\` Even at 16 Players!):** Custom BitStream codec with **29-bit Smallest-Three Quaternions** for 360° 6DoF Pterodactyl dogfights, 4× redundant client input packets, adaptive \`30 Hz → 20 Hz\` delta-compressed snapshots, and client-side prediction — verified playable at **200 ms ping & 5% packet loss**!
-          * **Two Wholesome PartyMatch Modes + Up to 15 Smart AI Bots:** **Timed Joy-Tag** (3s joyful laugh/dance + \`+1 Friend Pt\`, *"Everyone Wins!"* Podium) and **Last Serious Cookie** (Cheer Squad confetti mode), playable across unlocked FPS & 6DoF mega-maps with \`Tab\` Live 16-Player Scoreboard!
-          * **Sealed Exit Sanctums, L1 3-Key Progression Chain & Active Pursuit AI:** ZERO open-air speedrun exits! Every level (including **L1: Peppermint Outpost**) now features a **Red → Blue → Gold Key Succession Chain**, a **roofed Sealed Exit Sanctum** behind locked doors + Exit Sanctum Guardians (and Boss locks on L2/L10), plus rooftop snipers & sprint-footstep pursuit AI!
-          * **True Campaign Progression + Secret Dev Mode Gate:** Levels unlock progressively as you clear each Exit Gate/Map Piece (saved to \`config.ini\`), with password-protected **Dev Mode** in \`Esc → Main Menu\` for instant access to all 10 worlds & debug shortcuts!
-          * **New 6-Scene Cartoon Ending + Special Thanks:** Added a brand-new animated ending scene where **Gingerbread Man flies across the starry polar sky riding Santa's glowing Red-Nosed Reindeer**, plus **"Special Thanks to: Arturo Garza"** in both the Cartoon Finale & Secret Hall of Fame credits!
+          **Highlights (Milestones 2–7 Complete!):**
+          * **Duke-3D World Toys & Dedicated Mid-Bosses (M5):** Interactive **Gumdrop Jump-Pads**, **Moving Candy-Cane Elevators**, **Slippery Glacial Ice Skating Rinks**, **Blastable Cracked Secret Walls**, dedicated 6DoF Mid-Bosses (**L5 Clockwork Nutcracker Mech** & **L8 Queen Frost-Owl**), **Gamepad Rumble/Haptics**, crisp crosshair **Hit-Markers & Joy Streaks**, and Doom-style **End-of-Level \`S/A/B/C\` Rank Tally** saved to \`config.ini\`!
+          * **Pixar-Crisp Visuals (M6):** Analytic **Contact SSAO** under houses, stairs, snowmen & props, subtle **Volumetric Aurora / Polar Moon God-Rays**, and ring-buffered **3D Snow / Confetti / Whipped-Cream Splat Decals**!
+          * **Real 16-Player Internet & LAN Cross-Play PartyMatch (M2):** Play over the Internet via **RFC-5389 STUN + UDP NAT Hole-Punching**, auto-discovered **LAN**, or built-in \`--dedicated\` cloud server mode (\`< 15 KB/s\` at 16 players, up to 15 AI bots)!
+          * **Sealed Exit Sanctums, L1–L10 Key Chains, Dev Mode Gate & 6-Scene Cartoon Ending:** Roofed Sealed Exit Sanctums, **Gingerbread Man Flying on Santa's Reindeer** finale scene, and **"Special Thanks to: Arturo Garza"**!
 
-          **Controls:** \`Tab\` (in PartyMatch) Live 16P Scoreboard • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Switch Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`F4\` Cycle 7 FX Modes • \`Q\` / \`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1st/3rd Person • \`M\` Automap • \`Esc\` Config & PartyMatch
+          **Controls:** \`Tab\` (PartyMatch Scoreboard) • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`Q\`/\`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1P/3P Cam • \`M\` Automap • \`Esc\` Config
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M2 Real 16P Internet & LAN PartyMatch Multiplayer (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — Win $WIN_KB | macOS $MAC_KB | Linux/Deck $LIN_KB | Android $AND_KB" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — M2 Real 16P Internet & LAN PartyMatch Multiplayer (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "CDInteractive Christmas Dreams — Win $WIN_KB | macOS $MAC_KB | Linux/Deck $LIN_KB | Android $AND_KB" --notes "$NOTES" --latest
           fi
