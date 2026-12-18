@@ -57,7 +57,9 @@ add_executable(test_m0_core tests/test_m0_core.cpp)
 target_link_libraries(test_m0_core PRIVATE cd_core)
 if(APPLE)
     target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
-elseif(NOT MSVC)
+elseif(MSVC)
+    target_link_options(test_m0_core PRIVATE /STACK:8388608)
+else()
     target_link_options(test_m0_core PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
 endif()
 
@@ -81,7 +83,7 @@ if(WIN32)
 
     if(MSVC)
         target_link_options(ChristmasDreams PRIVATE
-            /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+            /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /STACK:8388608
             $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF=8 /DEBUG:NONE /INCREMENTAL:NO>
         )
     endif()

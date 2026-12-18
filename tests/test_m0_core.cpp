@@ -22,6 +22,7 @@ int g_failed = 0;
 void check(bool cond, const char* msg, int line) {
     if (!cond) {
         std::printf("FAIL [line %d]: %s\n", line, msg);
+        std::fflush(stdout);
         ++g_failed;
     }
 }
@@ -1794,6 +1795,13 @@ void test_dashboard_config_menu_and_treat_jar() {
         build_hud_and_menu_ui(sw, m42, aui, 1.777f, 120.0f, "HDR10", av);
         CHECK(av.size() > 1000u);
     }
+}
+
+void test_m2_partymatch_and_campaign_locks() {
+    using namespace cd;
+    Config cfg{};
+    UnifiedInput idle{};
+    (void)cfg;
 
     // ==================== 21. M2 REAL 16P INTERNET/LAN UDP + STUN + SEALED EXITS + DEV MODE + REINDEER ENDING ====================
     {
@@ -1964,12 +1972,12 @@ void test_dashboard_config_menu_and_treat_jar() {
         // Render Scene 4 (Gingerbread Man Flying on Santa's Reindeer!) & Scene 6 (Credits w/ Arturo Garza!)
         dui.start_cartoon_ending();
         dui.cutscene_time = 20.5f;  // Scene 4: Flying on Santa's Reindeer!
-        std::vector<UiVertex> rv;
-        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rv);
-        CHECK(rv.size() > 1500u);
+        std::vector<UiVertex> rein_v;
+        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rein_v);
+        CHECK(rein_v.size() > 1500u);
         dui.cutscene_time = 32.0f;  // Scene 6: Scrolling Credits w/ Special Thanks to Arturo Garza!
-        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rv);
-        CHECK(rv.size() > 1200u);
+        build_hud_and_menu_ui(host_w, dev_cfg, dui, 1.777f, 60.0f, "HDR", rein_v);
+        CHECK(rein_v.size() > 1200u);
     }
 }
 
@@ -1984,6 +1992,7 @@ int main() {
     test_friendship_conversion_and_rare_bleep();
     test_multithreaded_procedural_atlas();
     test_dashboard_config_menu_and_treat_jar();
+    test_m2_partymatch_and_campaign_locks();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");
