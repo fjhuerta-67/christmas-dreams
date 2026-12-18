@@ -36,7 +36,7 @@ if(MSVC)
     target_compile_definitions(cd_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     target_compile_options(cd_core PUBLIC
         /W4 /GR- /EHs-c-
-        $<$<CONFIG:Release>:/O1 /Os /Ob1 /GF /GL /Gw /Gy>
+        $<$<CONFIG:Release>:/O1 /Os /Ob1 /GF /GL /Gw /Gy /Zc:inline /GS->
     )
 elseif(APPLE)
     target_compile_options(cd_core PUBLIC

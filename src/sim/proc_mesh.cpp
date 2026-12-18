@@ -36,8 +36,9 @@ void emit_parts(
     const SculptPart* parts,
     std::size_t count,
     f32 em_add = 0.0f,
-    f32 scale = 1.0f) {
-    const Vec3 u{0.0f, 1.0f, 0.0f};
+    f32 scale = 1.0f,
+    const Vec3* up_override = nullptr) {
+    const Vec3 u = up_override ? *up_override : Vec3{0.0f, 1.0f, 0.0f};
     const Vec3 bk = -fwd;
     const f32 ps = 0.01f * scale;
     const f32 rs = 0.001f * scale;
@@ -748,7 +749,6 @@ void prop_add_gingerbread_house(
     const Vec3 col_cookie  = {0.62f, 0.31f, 0.13f};
     const Vec3 col_icing   = {0.98f, 0.96f, 0.95f};
     const Vec3 col_roof    = {0.92f, 0.96f, 1.00f};
-    const Vec3 col_window  = {1.00f, 0.78f, 0.28f};
     const Vec3 col_ribbon  = {0.92f, 0.08f, 0.16f};
     const Vec3 col_door    = {0.42f, 0.16f, 0.08f};
     const Vec3 col_bulbs[4] = {
@@ -797,14 +797,16 @@ void prop_add_gingerbread_house(
     mesh_add_sphere(verts, indices, door_c + b * 0.20f + u * 0.56f, {0.14f, 0.10f, 0.08f}, 6, 4, col_ribbon, MAT_VELVET_WOOL, 0.4f);
 
     // Glowing warm golden cottage windows with crimson shutters!
+    static constexpr SculptPart kWin[] = {
+        {2, MAT_ICING_CREAM, 0, 0, 0,  0, {  0, 0,   0}, {68, 68, 10}, 0, 0, 0xFAF5F2u},
+        {2, MAT_TOY_ENAMEL,  0, 0, 0, 52, {  0, 0,  -5}, {54, 54,  8}, 0, 0, 0xFFC747u},
+        {2, MAT_GINGERBREAD, 0, 0, 0,  0, {  0, 0, -11}, {54,  5,  4}, 0, 0, 0x6B2914u},
+        {2, MAT_GINGERBREAD, 0, 0, 0,  0, {  0, 0, -11}, { 5, 54,  4}, 0, 0, 0x6B2914u},
+        {2, MAT_VELVET_WOOL, 0, 0, 0,  0, {-86, 0,  -4}, {20, 68,  8}, 0, 0, 0xEB1429u},
+        {2, MAT_VELVET_WOOL, 0, 0, 0,  0, { 86, 0,  -4}, {20, 68,  8}, 0, 0, 0xEB1429u},
+    };
     auto add_window = [&](const Vec3& wc, const Vec3& wr, const Vec3& wb) {
-        mesh_add_oriented_box(verts, indices, wc, wr, u, wb, {0.68f, 0.68f, 0.10f}, col_icing, MAT_ICING_CREAM);
-        mesh_add_oriented_box(verts, indices, wc + wb * 0.05f, wr, u, wb, {0.54f, 0.54f, 0.08f}, col_window, MAT_TOY_ENAMEL, 5.2f);
-        // Dark crisp window cross-mullions + cheerful red velvet shutters
-        mesh_add_oriented_box(verts, indices, wc + wb * 0.11f, wr, u, wb, {0.54f, 0.05f, 0.04f}, col_door, MAT_GINGERBREAD);
-        mesh_add_oriented_box(verts, indices, wc + wb * 0.11f, wr, u, wb, {0.05f, 0.54f, 0.04f}, col_door, MAT_GINGERBREAD);
-        mesh_add_oriented_box(verts, indices, wc - wr * 0.86f + wb * 0.04f, wr, u, wb, {0.20f, 0.68f, 0.08f}, col_ribbon, MAT_VELVET_WOOL);
-        mesh_add_oriented_box(verts, indices, wc + wr * 0.86f + wb * 0.04f, wr, u, wb, {0.20f, 0.68f, 0.08f}, col_ribbon, MAT_VELVET_WOOL);
+        emit_parts(verts, indices, wc, wr, -wb, kWin, 6);
     };
     f32 wy = wall_h * 0.55f;
     if (width >= 5.0f) {
@@ -1682,7 +1684,6 @@ void sculpt_gingerbread_hero(
     const Vec3 cookie{0.70f, 0.35f, 0.14f};
     const Vec3 icing{0.99f, 0.98f, 0.96f};
     const Vec3 red{0.94f, 0.08f, 0.16f};
-    const Vec3 green{0.14f, 0.86f, 0.36f};
     const Vec3 gold{1.00f, 0.82f, 0.20f};
 
     f32 move_f  = clamp_val(speed / 10.0f, 0.0f, 1.0f);
@@ -1704,31 +1705,29 @@ void sculpt_gingerbread_hero(
         mesh_add_torus_ring(verts, indices, lerp(foot, hip, 0.30f), right, back, 0.125f, 0.028f, 9, 4, icing, MAT_ICING_CREAM, 0.15f);
     }
 
-    // Baked Cookie Torso + Festive Red Bow Tie + 3 Glowing Gumdrop Buttons!
+    // Baked Cookie Torso + Frosted Sash + 3 Gumdrops + Scarf + Head + Santa Hat (compact SculptPart table!)
     Vec3 torso_c = feet_pos + u * (0.86f - duck_y * 0.82f + bounce) + fwd * lean_f;
-    mesh_add_sphere(verts, indices, torso_c, {0.32f, 0.36f, 0.20f}, 11, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
-    // Frosted Royal Icing Waist Sash (looks super sharp from behind in 3rd-person!)
-    mesh_add_torus_ring(verts, indices, torso_c - u * 0.14f, right, back, 0.28f, 0.036f, 12, 4, icing, MAT_ICING_CREAM, 0.18f);
-    // Cute Candy Gumdrop Buttons on front & little frosted Santa backpack/sash star on back!
-    const Vec3 gums[3] = {red, green, gold};
-    for (int g = 0; g < 3; ++g) {
-        Vec3 gp = torso_c + u * (0.14f - static_cast<f32>(g) * 0.13f) + fwd * 0.18f;
-        mesh_add_sphere(verts, indices, gp, {0.055f, 0.055f, 0.045f}, 6, 4, gums[g], MAT_TOY_ENAMEL, 0.6f, -2.0f);
-    }
-    // Festive Red Velvet Cape/Scarf Tail fluttering behind his shoulders!
+    static constexpr SculptPart kHeroBody[] = {
+        {0, MAT_GINGERBREAD, 11, 8, -1, 0, { 0,   0,   0}, {32, 36, 20},   0,  0, 0xB35924u},
+        {4, MAT_ICING_CREAM, 12, 4,  0, 2, { 0, -14,   0}, { 0,  0,  0}, 280, 36, 0xFCFAF5u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 6, { 0,  14,  18}, { 6,  6,  5},   0,  0, 0xF01429u},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 6, { 0,   1,  18}, { 6,  6,  5},   0,  0, 0x24DB5Cu},
+        {0, MAT_TOY_ENAMEL,   6, 4, -2, 6, { 0, -12,  18}, { 6,  6,  5},   0,  0, 0xFFD133u},
+        {4, MAT_VELVET_WOOL, 12, 5,  0, 2, { 0,  28,   0}, { 0,  0,  0}, 220, 52, 0xF01429u},
+    };
+    emit_parts(verts, indices, torso_c, right, fwd, kHeroBody, 6, inv_em);
     f32 flutter = std::sin(sim_time * 8.0f + stride_phase) * (0.04f + 0.06f * move_f);
-    Vec3 collar = torso_c + u * 0.28f;
-    mesh_add_torus_ring(verts, indices, collar, right, back, 0.22f, 0.052f, 12, 5, red, MAT_VELVET_WOOL, 0.20f);
-    mesh_add_oriented_box(verts, indices, collar + back * (0.20f + flutter * 0.5f) - u * 0.16f,
+    mesh_add_oriented_box(verts, indices, torso_c + u * 0.12f + back * (0.20f + flutter * 0.5f),
                           right, u, back, {0.11f, 0.20f, 0.03f}, red, MAT_VELVET_WOOL, 0.22f, -1.0f);
 
-    // Expressive Baked Gingerbread Head + Scalloped Royal-Icing Hairline + Glossy Pixar Eyes & Rosy Cheeks!
     Vec3 head_c = torso_c + u * 0.54f + fwd * (lean_f * 0.4f);
-    mesh_add_sphere(verts, indices, head_c, {0.29f, 0.28f, 0.24f}, 11, 8, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
-    mesh_add_torus_ring(verts, indices, head_c + u * 0.17f, right, back, 0.22f, 0.040f, 12, 5, icing, MAT_ICING_CREAM, 0.25f);
-    // Jaunty little festive Holiday Elf/Santa pom-pom beret tilted on his head!
-    mesh_add_cylinder(verts, indices, head_c + u * 0.22f, head_c + u * 0.48f + back * 0.10f - right * 0.06f, 0.22f, 0.04f, 9, red, MAT_VELVET_WOOL, 0.20f, -1.0f);
-    mesh_add_sphere(verts, indices, head_c + u * 0.50f + back * 0.12f - right * 0.06f, {0.075f, 0.075f, 0.075f}, 7, 5, icing, MAT_POWDER_SNOW, 0.8f, -1.0f);
+    static constexpr SculptPart kHeroHead[] = {
+        {0, MAT_GINGERBREAD, 11, 8, -1, 0, { 0,  0,   0}, {29, 28, 24},   0,  0, 0xB35924u},
+        {4, MAT_ICING_CREAM, 12, 5,  0, 3, { 0, 17,   0}, { 0,  0,  0}, 220, 40, 0xFCFAF5u},
+        {1, MAT_VELVET_WOOL,  9, 0, -1, 2, { 0, 22,   0}, {-6, 48, -10}, 220, 40, 0xF01429u},
+        {0, MAT_POWDER_SNOW,  7, 5, -1, 8, {-6, 50, -12}, { 8,  8,  8},   0,  0, 0xFCFAF5u},
+    };
+    emit_parts(verts, indices, head_c, right, fwd, kHeroHead, 4, inv_em);
     add_toy_eyes(verts, indices, head_c + fwd * 0.21f + u * 0.02f, fwd, right, 0.10f, 0.055f, false);
 
     // Left Swinging Cookie Arm + Right Aiming Arm Holding Equipped Friendship Weapon!
@@ -1749,31 +1748,30 @@ void sculpt_gingerbread_hero(
     // Optional Findable Colorful Bubble-Blower Jetpack strapped right onto the Gingerbread Man's back!
     if (has_jetpack) {
         Vec3 pack_c = torso_c + back * 0.24f + u * 0.04f;
-        const Vec3 j_cyan{0.18f, 0.92f, 1.00f};
-        const Vec3 j_pink{1.00f, 0.28f, 0.86f};
         f32 glow = jetpack_active ? (2.6f + 1.4f * std::sin(sim_time * 18.0f)) : 0.75f;
-        // Crimson & gold harness straps wrapping over both gingerbread shoulders!
-        for (f32 s : {-1.0f, 1.0f}) {
-            Vec3 strap_top = torso_c + right * (s * 0.18f) + u * 0.26f;
-            mesh_add_oriented_box(verts, indices, strap_top + back * 0.06f, right, u, back, {0.045f, 0.045f, 0.22f}, gold, MAT_ORNAMENT_BRASS, 0.8f);
-            // Twin glossy Cyan (left) & Magenta (right) Soap-Bubble Tanks!
-            Vec3 tc = pack_c + right * (s * 0.15f);
-            Vec3 tcol = (s < 0.0f) ? j_cyan : j_pink;
-            mesh_add_cylinder(verts, indices, tc - u * 0.22f, tc + u * 0.20f, 0.105f, 0.105f, 9, tcol, MAT_GLACIAL_ICE, glow * 0.55f, -2.0f);
-            mesh_add_sphere(verts, indices, tc + u * 0.21f, {0.105f, 0.07f, 0.105f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.1f, -2.0f);
-            mesh_add_sphere(verts, indices, tc - u * 0.22f, {0.095f, 0.06f, 0.095f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 0.9f, -2.0f);
-            // Angled Bubble-Blower Nozzle + Golden Circular Bubble Wand with shimmering rainbow soap film!
-            Vec3 wand_c = tc - u * 0.30f + back * 0.08f;
-            mesh_add_cylinder(verts, indices, tc - u * 0.20f, wand_c, 0.045f, 0.032f, 7, gold, MAT_ORNAMENT_BRASS, 1.2f, -2.0f);
-            mesh_add_torus_ring(verts, indices, wand_c, right, back, 0.095f, 0.022f, 10, 4, gold, MAT_ORNAMENT_BRASS, jetpack_active ? 4.8f : 1.8f);
-            if (jetpack_active) {
+        static constexpr SculptPart kJet[] = {
+            {2, MAT_ORNAMENT_BRASS,  0, 0,  0,  8, {-18,  22,  18}, {  5,   5,  22},   0,   0, 0xFFD133u},
+            {2, MAT_ORNAMENT_BRASS,  0, 0,  0,  8, { 18,  22,  18}, {  5,   5,  22},   0,   0, 0xFFD133u},
+            {1, MAT_GLACIAL_ICE,     9, 0, -2,  6, {-15, -22,   0}, {-15,  20,   0}, 105, 105, 0x2EEBFFu},
+            {1, MAT_GLACIAL_ICE,     9, 0, -2,  6, { 15, -22,   0}, { 15,  20,   0}, 105, 105, 0xFF47DBu},
+            {0, MAT_ORNAMENT_BRASS,  7, 5, -2, 11, {-15,  21,   0}, { 11,   7,  11},   0,   0, 0xFFD133u},
+            {0, MAT_ORNAMENT_BRASS,  7, 5, -2, 11, { 15,  21,   0}, { 11,   7,  11},   0,   0, 0xFFD133u},
+            {0, MAT_ORNAMENT_BRASS,  7, 5, -2,  9, {-15, -22,   0}, { 10,   6,  10},   0,   0, 0xFFD133u},
+            {0, MAT_ORNAMENT_BRASS,  7, 5, -2,  9, { 15, -22,   0}, { 10,   6,  10},   0,   0, 0xFFD133u},
+            {1, MAT_ORNAMENT_BRASS,  7, 0, -2, 12, {-15, -20,   0}, {-15, -30,  -8},  45,  32, 0xFFD133u},
+            {1, MAT_ORNAMENT_BRASS,  7, 0, -2, 12, { 15, -20,   0}, { 15, -30,  -8},  45,  32, 0xFFD133u},
+            {4, MAT_ORNAMENT_BRASS, 10, 4,  0, 18, {-15, -30,  -8}, {  0,   0,   0},  95,  22, 0xFFD133u},
+            {4, MAT_ORNAMENT_BRASS, 10, 4,  0, 18, { 15, -30,  -8}, {  0,   0,   0},  95,  22, 0xFFD133u},
+            {1, MAT_CANDY_CANE,      7, 0,  0,  6, {-22,   2,   0}, { 22,   2,   0},  45,  45, 0xFFF5F5u},
+        };
+        emit_parts(verts, indices, pack_c, right, fwd, kJet, 13, jetpack_active ? glow * 0.5f : 0.0f);
+        if (jetpack_active) {
+            for (f32 s : {-1.0f, 1.0f}) {
                 f32 ph = sim_time * 9.0f + s * 1.5f;
                 Vec3 film{0.55f + 0.45f * std::sin(ph), 0.55f + 0.45f * std::sin(ph + 2.1f), 0.55f + 0.45f * std::sin(ph + 4.2f)};
-                mesh_add_sphere(verts, indices, wand_c - u * 0.05f, {0.085f, 0.06f, 0.085f}, 6, 4, film, MAT_GLACIAL_ICE, 5.2f, -2.0f);
+                mesh_add_sphere(verts, indices, pack_c + right * (s * 0.15f) - u * 0.35f + back * 0.08f, {0.085f, 0.06f, 0.085f}, 6, 4, film, MAT_GLACIAL_ICE, 5.2f, -2.0f);
             }
         }
-        // Candy-cane pressure crossbar connecting the twin soap tanks!
-        mesh_add_cylinder(verts, indices, pack_c - right * 0.22f + u * 0.02f, pack_c + right * 0.22f + u * 0.02f, 0.045f, 0.045f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.55f);
     }
 
     // Ultimate Christmas Treat Jar Shimmering Rainbow Invincibility Aura Rings!
@@ -1838,22 +1836,27 @@ void sculpt_pterodactyl_rider(
     const Vec3 teal{0.12f, 0.74f, 0.84f};
     const Vec3 coral{0.95f, 0.24f, 0.36f};
     const Vec3 gold{1.00f, 0.82f, 0.22f};
-    const Vec3 cookie{0.70f, 0.35f, 0.14f};
-    const Vec3 icing{0.99f, 0.98f, 0.96f};
-    const Vec3 red{0.92f, 0.08f, 0.16f};
 
     f32 flap_freq = 3.6f + clamp_val(speed * 0.10f, 0.0f, 4.0f);
     f32 flap = std::sin(sim_time * flap_freq) * 0.95f;
     f32 boost_em = (speed > 26.0f ? 1.8f : 0.35f) + (invincible ? 1.2f : 0.0f);
 
-    // Full 360-deg Oriented Toy-Story Giant Friendly Pterodactyl Body, Tail, Crest & Beak!
-    mesh_add_oriented_box(verts, indices, center_pos, r, u, b, {0.58f, 0.44f, 1.35f}, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
-    mesh_add_cylinder(verts, indices, center_pos - f * 1.15f, center_pos - f * 2.55f + u * 0.18f, 0.28f, 0.05f, 8, coral, MAT_TOY_ENAMEL, 0.22f, -2.0f);
-    Vec3 head = center_pos + f * 1.85f + u * 0.32f;
-    mesh_add_cylinder(verts, indices, center_pos + f * 1.05f, head, 0.28f, 0.22f, 8, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
-    mesh_add_sphere(verts, indices, head, {0.34f, 0.30f, 0.46f}, 9, 6, teal, MAT_TOY_ENAMEL, 0.18f, -2.0f);
-    mesh_add_cylinder(verts, indices, head + f * 0.32f, head + f * 1.35f - u * 0.10f, 0.18f, 0.03f, 8, gold, MAT_ORNAMENT_BRASS, 0.65f, -2.0f);
-    mesh_add_cylinder(verts, indices, head - f * 0.12f + u * 0.15f, head - f * 1.15f + u * 0.56f, 0.18f, 0.03f, 7, coral, MAT_TOY_ENAMEL, 0.45f, -2.0f);
+    // Full 360-deg Oriented Toy-Story Giant Friendly Pterodactyl Body + Saddle + Gingerbread Rider!
+    static constexpr SculptPart kPteroRider[] = {
+        {2, MAT_TOY_ENAMEL,     0, 0, -2, 2, {0,   0,    0}, {58,  44, 135},   0,   0, 0x1FBDD6u},
+        {1, MAT_TOY_ENAMEL,     8, 0, -2, 2, {0,   0, -115}, { 0,  18, -255}, 280,  50, 0xF23D5Cu},
+        {1, MAT_TOY_ENAMEL,     8, 0, -2, 2, {0,   0,  105}, { 0,  32,  185}, 280, 220, 0x1FBDD6u},
+        {0, MAT_TOY_ENAMEL,     9, 6, -2, 2, {0,  32,  185}, {34,  30,  46},   0,   0, 0x1FBDD6u},
+        {1, MAT_ORNAMENT_BRASS, 8, 0, -2, 7, {0,  32,  217}, { 0,  22,  320}, 180,  30, 0xFFD138u},
+        {1, MAT_TOY_ENAMEL,     7, 0, -2, 5, {0,  47,  173}, { 0,  88,   70}, 180,  30, 0xF23D5Cu},
+        {2, MAT_VELVET_WOOL,    0, 0, -1, 3, {0,  50,   10}, {42,  14,  52},   0,   0, 0xEB1429u},
+        {0, MAT_GINGERBREAD,    9, 6, -1, 2, {0,  98,   10}, {26,  30,  20},   0,   0, 0xB35924u},
+        {4, MAT_VELVET_WOOL,   10, 4,  0, 4, {0, 120,   10}, { 0,   0,   0}, 200,  45, 0xEB1429u},
+        {0, MAT_GINGERBREAD,    9, 6, -1, 2, {0, 144,   10}, {24,  24,  22},   0,   0, 0xB35924u},
+        {4, MAT_ICING_CREAM,   10, 4,  0, 4, {0, 158,   10}, { 0,   0,   0}, 180,  35, 0xFCFAF5u},
+        {1, MAT_VELVET_WOOL,    8, 0, -1, 3, {0, 162,   10}, { 0, 186,   -4}, 180,  30, 0xEB1429u},
+    };
+    emit_parts(verts, indices, center_pos, r, f, kPteroRider, 12, 0.0f, 1.0f, &u);
 
     // Sweeping Articulated 6m Wings flapping smoothly with velocity + Blazing Wingtip Star Trails!
     for (f32 s : {-1.0f, 1.0f}) {
@@ -1863,18 +1866,7 @@ void sculpt_pterodactyl_rider(
         mesh_add_oriented_box(verts, indices, w2, r, u, b, {0.86f, 0.06f, 0.48f}, teal,  MAT_TOY_ENAMEL, 0.28f, -2.0f);
         mesh_add_sphere(verts, indices, w2 + r * (s * 0.85f), {0.16f, 0.16f, 0.16f}, 6, 4, gold, MAT_ORNAMENT_BRASS, 3.2f + boost_em, -2.0f);
     }
-
-    // Crimson & Gold Saddle + Adorable Little Gingerbread Man Rider perched proudly on top!
-    Vec3 sad = center_pos + u * 0.50f + f * 0.10f;
-    mesh_add_oriented_box(verts, indices, sad, r, u, b, {0.42f, 0.14f, 0.52f}, red, MAT_VELVET_WOOL, 0.25f, -1.0f);
-    Vec3 g_torso = sad + u * 0.48f;
-    mesh_add_sphere(verts, indices, g_torso, {0.26f, 0.30f, 0.20f}, 9, 6, cookie, MAT_GINGERBREAD, 0.15f, -1.0f);
-    mesh_add_torus_ring(verts, indices, g_torso + u * 0.22f, r, f, 0.20f, 0.045f, 10, 4, red, MAT_VELVET_WOOL, 0.35f);
-    Vec3 g_head = g_torso + u * 0.46f;
-    mesh_add_sphere(verts, indices, g_head, {0.24f, 0.24f, 0.22f}, 9, 6, cookie, MAT_GINGERBREAD, 0.15f, -1.0f);
-    mesh_add_torus_ring(verts, indices, g_head + u * 0.14f, r, f, 0.18f, 0.035f, 10, 4, icing, MAT_ICING_CREAM, 0.35f);
-    mesh_add_cylinder(verts, indices, g_head + u * 0.18f, g_head + u * 0.42f - f * 0.14f, 0.18f, 0.03f, 8, red, MAT_VELVET_WOOL, 0.30f, -1.0f);
-    add_held_weapon_3p(verts, indices, weapon, g_torso + r * 0.30f + f * 0.26f, f, r, u, recoil);
+    add_held_weapon_3p(verts, indices, weapon, center_pos + u * 0.98f + r * 0.30f + f * 0.36f, f, r, u, recoil);
 
     if (invincible) {
         mesh_add_torus_ring(verts, indices, center_pos, r, u, 2.6f, 0.10f, 18, 5, gold, MAT_ORNAMENT_BRASS, 5.5f);
