@@ -12,9 +12,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <objbase.h>
 #include <mmreg.h>
-#include <ks.h>
-#include <ksmedia.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <spatialaudioclient.h>
@@ -1443,14 +1442,18 @@ bool run_win_wasapi_loop(SoundEngine* self, IMMDevice* device, SpatialAudioMode 
     u32 hw_ch = mix->nChannels;
     CoTaskMemFree(mix);
 
+    constexpr DWORD kMaskMono   = 0x0004u;  // SPEAKER_FRONT_CENTER
+    constexpr DWORD kMaskStereo = 0x0003u;  // FL | FR
+    constexpr DWORD kMask51     = 0x003Fu;  // FL | FR | FC | LFE | BL | BR
+    constexpr DWORD kMask71Surr = 0x063Fu;  // FL | FR | FC | LFE | BL | BR | SL | SR
     u32 ch = 2u;
-    DWORD ch_mask = KSAUDIO_SPEAKER_STEREO;
+    DWORD ch_mask = kMaskStereo;
     if (req_mode == SpatialAudioMode::Mono) {
-        ch = 1u; ch_mask = SPEAKER_FRONT_CENTER;
+        ch = 1u; ch_mask = kMaskMono;
     } else if (req_mode == SpatialAudioMode::Spherical && hw_ch >= 8u) {
-        ch = 8u; ch_mask = KSAUDIO_SPEAKER_7POINT1_SURROUND;
+        ch = 8u; ch_mask = kMask71Surr;
     } else if (req_mode == SpatialAudioMode::Spherical && hw_ch >= 6u) {
-        ch = 6u; ch_mask = KSAUDIO_SPEAKER_5POINT1;
+        ch = 6u; ch_mask = kMask51;
     }
 
     auto try_init = [&](u32 want_ch, DWORD want_mask) -> bool {
@@ -1471,7 +1474,7 @@ bool run_win_wasapi_loop(SoundEngine* self, IMMDevice* device, SpatialAudioMode 
     };
 
     if (!try_init(ch, ch_mask)) {
-        ch = 2u; ch_mask = KSAUDIO_SPEAKER_STEREO;
+        ch = 2u; ch_mask = kMaskStereo;
         if (!try_init(ch, ch_mask)) {
             client->Release();
             return false;
