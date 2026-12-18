@@ -115,6 +115,17 @@ struct CrumbParticle {
     u32  rgb     = 0xB35C26u;  // Baked gingerbread, icing white, or gumdrop red/green/gold!
 };
 
+// M6 Ring-Buffered 3D Surface Splat Decals (Flute Star, Candy Glaze, Confetti Ring, Whipped Cream BFG, Frost Crater!)
+struct SplatDecal {
+    Vec3 pos;
+    Vec3 normal;
+    f32  radius  = 0.45f;
+    f32  age     = 0.0f;
+    f32  max_age = 18.0f;
+    u8   kind    = 0u;
+    u32  seed    = 1u;
+};
+
 struct PacCandyEntity {
     Vec3 pos;
     bool active = true;
@@ -138,6 +149,8 @@ struct GameWorld {
     std::vector<BubbleParticle>   bubbles;
     std::vector<ConfettiBurst>    confetti_bursts;
     std::vector<CrumbParticle>    eaten_crumbs;
+    std::vector<SplatDecal>       decals;
+    u32                           decal_write_idx = 0u;
     std::vector<PacCandyEntity>   pac_candies;
     std::vector<SoundEvent>       pending_sfx;
     std::vector<bool>             secret_found;
@@ -318,6 +331,7 @@ struct GameWorld {
     void trigger_hitmarker(bool crit, bool immune);
     char compute_level_rank(f32* out_par_sec = nullptr) const;
     bool damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos);
+    void spawn_decal(const Vec3& pos, const Vec3& normal, f32 radius, u8 kind);
 
     u32         allies_count() const;
     u32         secrets_found_count() const;

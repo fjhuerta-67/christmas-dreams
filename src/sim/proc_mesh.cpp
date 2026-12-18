@@ -2353,4 +2353,54 @@ void sculpt_crack_wall(
                           {ext.z * 0.80f, 0.09f + damage_ratio * 0.07f, ext.x + 0.05f}, crack_c, MAT_ORNAMENT_BRASS, em, -2.0f);
 }
 
+void sculpt_splat_decal(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    const Vec3& normal,
+    f32 radius,
+    u8 kind,
+    u32 seed,
+    f32 fade_alpha) {
+    if (fade_alpha <= 0.02f || radius <= 0.02f) return;
+    Vec3 n = normalize_or(normal, {0.0f, 1.0f, 0.0f});
+    Vec3 ref = (std::fabs(n.y) < 0.90f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+    Vec3 tr = normalize_or(cross(ref, n));
+    Vec3 tu = cross(n, tr);
+    f32 r = radius * (0.45f + 0.55f * fade_alpha);
+
+    // Choose festive surface splat palette & material:
+    // 0=Flute Gold Star, 1=Candy Glaze, 2=Confetti Ring, 3=Whipped Cream BFG, 4=Frost Crater
+    Vec3 main_col{1.0f, 0.96f, 0.86f};
+    Vec3 core_col{1.0f, 0.14f, 0.30f};
+    MaterialId mat = MAT_ICING_CREAM;
+    f32 em = 1.4f * fade_alpha;
+    if (kind == 0u)      { main_col = {1.00f, 0.82f, 0.22f}; core_col = {0.22f, 0.96f, 1.00f}; mat = MAT_ORNAMENT_BRASS; em = 3.2f * fade_alpha; }
+    else if (kind == 1u) { main_col = {0.98f, 0.10f, 0.26f}; core_col = {1.00f, 0.98f, 0.96f}; mat = MAT_CANDY_CANE;     em = 1.6f * fade_alpha; }
+    else if (kind == 2u) { main_col = {0.98f, 0.22f, 0.86f}; core_col = {1.00f, 0.86f, 0.18f}; mat = MAT_TOY_ENAMEL;     em = 2.6f * fade_alpha; }
+    else if (kind == 3u) { main_col = {1.00f, 0.97f, 0.90f}; core_col = {0.96f, 0.10f, 0.20f}; mat = MAT_ICING_CREAM;    em = 1.8f * fade_alpha; }
+    else                 { main_col = {0.52f, 0.92f, 1.00f}; core_col = {0.94f, 0.99f, 1.00f}; mat = MAT_GLACIAL_ICE;    em = 2.0f * fade_alpha; }
+
+    // Offset slightly along outward surface normal (0.035m) -> ZERO Z-fighting on snow/walls!
+    Vec3 org = pos + n * 0.035f;
+    constexpr int kSegs = 8;
+    u32 base = static_cast<u32>(verts.size());
+    f32 mf = static_cast<f32>(mat);
+    verts.push_back({org.x, org.y, org.z, mf, n.x, n.y, n.z, em, core_col.x, core_col.y, core_col.z, -2.0f});
+    for (int k = 0; k < kSegs; ++k) {
+        f32 ang = static_cast<f32>(k) * (kTwoPi / static_cast<f32>(kSegs)) + static_cast<f32>(seed % 17u) * 0.37f;
+        // Organic scalloped splat edge for Whipped Cream / Candy / Confetti!
+        f32 lobe = (kind == 3u || kind == 2u) ? (0.76f + 0.32f * ((k & 1) ? 1.0f : 0.2f)) : 1.0f;
+        Vec3 pt = org + (tr * std::cos(ang) + tu * std::sin(ang)) * (r * lobe);
+        verts.push_back({pt.x, pt.y, pt.z, mf, n.x, n.y, n.z, em * 0.72f, main_col.x, main_col.y, main_col.z, -2.0f});
+    }
+    for (int k = 0; k < kSegs; ++k) {
+        u32 a = base + 1u + static_cast<u32>(k);
+        u32 b = base + 1u + static_cast<u32>((k + 1) % kSegs);
+        indices.push_back(base);
+        indices.push_back(a);
+        indices.push_back(b);
+    }
+}
+
 }  // namespace cd

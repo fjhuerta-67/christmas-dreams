@@ -386,6 +386,31 @@ float3 safe_inv_rd(float3 rd) {
     );
 }
 
+// M6 Analytic Pixar-Style Contact Ambient Occlusion (zero flicker, evaluates exact proximity to 24 nearest AABBs + ground contact!)
+float eval_contact_ao(float3 P, float3 N_geom, bool is_6dof) {
+    uint count = min(u.counts.y, 24u);
+    float occ = 0.0;
+    for (uint i = 0u; i < count; ++i) {
+        float3 c = u.sdf_center_mat[i].xyz;
+        float3 h = u.sdf_halfext_pad[i].xyz;
+        float3 q = abs(P - c) - h;
+        float outside_d = length(max(q, float3(0.0, 0.0, 0.0)));
+        // Skip the box we are standing directly on/inside (< 0.03m) so surfaces never self-darken!
+        if (outside_d < 0.03 || outside_d > 2.2) continue;
+        float3 closest = clamp(P, c - h, c + h);
+        float3 to_occ = normalize(closest - P);
+        float facing = saturate(dot(N_geom, to_occ) * 0.75 + 0.25);
+        float fall = saturate(1.0 - outside_d / 2.2);
+        occ = max(occ, fall * fall * facing * 0.56);
+    }
+    // Soft floor-wall crevice darkening where walls/props meet the snow floor at y = 0!
+    if (!is_6dof && abs(N_geom.y) < 0.5 && P.y >= -0.15 && P.y < 1.35) {
+        float f_ao = saturate(1.0 - max(P.y, 0.0) / 1.35);
+        occ = max(occ, f_ao * f_ao * 0.34);
+    }
+    return saturate(1.0 - occ);
+}
+
 float trace_shadow_fast(float3 ro, float3 rd) {
     uint count = min(u.counts.y, 24u);
     if (count == 0u) return 1.0;
@@ -647,8 +672,13 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
                              : float3(1.18, 0.92, 0.64);
 
     float shadow = 1.0;
+    float contact_ao = 1.0;
     if (rt_on && i.emissive < 0.5 && dist < 50.0) {
         shadow = trace_shadow_fast(P + N_geom * 0.14, sun_dir);
+    }
+    if (quality >= 1u && i.emissive < 0.5 && dist < 56.0) {
+        float ao_raw = eval_contact_ao(P, N_geom, is_6dof);
+        contact_ao = lerp(1.0, ao_raw, smoothstep(56.0, 32.0, dist));
     }
 
     float ndl = max(dot(N, sun_dir), 0.0);
@@ -668,8 +698,8 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
         Lo += float3(1.0, 1.0, 1.0) * (D_GGX(ndh, 0.045) * 0.28 * clearcoat) * sun_col * ndl * shadow;
     }
 
-    // 4. Add Silky Hardware-Interpolated Gouraud Lighting from ALL 24 Fairy/Lamp/House/Igloo Lights!
-    Lo += albedo * (1.0 - metallic * 0.65) * i.gouraud_light;
+    // 4. Add Silky Hardware-Interpolated Gouraud Lighting modulated by Analytic Contact AO!
+    Lo += albedo * (1.0 - metallic * 0.65) * i.gouraud_light * contact_ao;
 
     // 5. Crisp Per-Pixel Specular ONLY for Live Dynamic Lights (Weapon Shots / Ally Bursts: typically 0-2 lights!)
     uint total_lights = min(u.counts.x, 24u);
@@ -733,7 +763,7 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float fresnel_coat = (0.04 + 0.96 * pow(saturate(1.0 - ndv), 5.0)) * clearcoat * 0.42;
     float3 refl_weight = (metallic > 0.5) ? (F_env * (1.0 - roughness * 0.65))
                                           : (float3(fresnel_coat, fresnel_coat, fresnel_coat) * (1.0 - roughness * 0.55));
-    float3 refl_col = env_refl * refl_weight;
+    float3 refl_col = env_refl * refl_weight * lerp(0.55, 1.0, contact_ao);
 
     // Plush Velvet Grazing Sheen Rim!
     if (sheen > 0.05) {
@@ -1102,7 +1132,39 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         }
     }
 
-    float3 final_hdr = hdr + bloom * (1.0 - fx_2d * 0.85) + flare * (1.0 - fx_2d * 0.95);
+    // 2B. M6 Subtle Volumetric Aurora / Polar Moon God-Rays (6-tap radial sky-shaft march, 0 extra passes!)
+    float3 god_rays = float3(0.0, 0.0, 0.0);
+    if (quality >= 1u && fx_8bit < 0.5 && fx_2d < 0.5) {
+        bool vk_uv = (u.flags_pad.x & (1u << 18u)) != 0u;
+        float3 sky_light_dir = is_6dof ? normalize(float3(0.28, 0.62, -0.73))
+                                       : normalize(float3(-0.45, 0.72, -0.52));
+        float4 l_clip = mul(u.view_proj, float4(u.cam_pos_time.xyz + sky_light_dir * 80.0, 1.0));
+        if (l_clip.w > 0.05) {
+            float2 l_ndc = l_clip.xy / l_clip.w;
+            float2 l_uv  = float2(l_ndc.x * 0.5 + 0.5, vk_uv ? (l_ndc.y * 0.5 + 0.5) : (0.5 - l_ndc.y * 0.5));
+            float2 to_l  = l_uv - sample_uv;
+            float  dist_l = length(to_l);
+            float  on_scr = smoothstep(1.45, 0.35, length(l_ndc));
+            if (on_scr > 0.01 && dist_l < 0.95) {
+                float2 step_uv = to_l * (0.48 / 6.0);
+                float2 march   = sample_uv;
+                float  decay   = 1.0;
+                float3 acc     = float3(0.0, 0.0, 0.0);
+                float  g_thresh = is_6dof ? 1.15 : 0.95;
+                for (int r = 0; r < 6; ++r) {
+                    march += step_uv;
+                    float3 sc = hdr_scene.Sample(linear_samp, saturate(march)).rgb;
+                    acc += extract_bright(sc, g_thresh) * decay;
+                    decay *= 0.80;
+                }
+                float3 ray_tint = is_6dof ? float3(0.55, 0.86, 1.25) : float3(0.32, 1.05, 0.88);
+                float  g_mul    = (quality >= 3u) ? 0.036 : (quality == 2u ? 0.026 : 0.016);
+                god_rays = min(acc * (g_mul * on_scr * smoothstep(0.95, 0.08, dist_l)) * ray_tint, float3(0.32, 0.32, 0.32));
+            }
+        }
+    }
+
+    float3 final_hdr = hdr + bloom * (1.0 - fx_2d * 0.85) + flare * (1.0 - fx_2d * 0.95) + god_rays;
     float2 centered = sample_uv - float2(0.5, 0.5);
     final_hdr *= (1.0 - dot(centered, centered) * 0.24);
 

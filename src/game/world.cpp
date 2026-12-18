@@ -154,6 +154,8 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     bubbles.clear();
     confetti_bursts.clear();
     eaten_crumbs.clear();
+    decals.clear();
+    decal_write_idx = 0u;
     pending_sfx.clear();
     voice_chatter_cd   = 0.8f;
     prev_wing_phase    = 0.0f;
@@ -341,6 +343,8 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     bubbles.clear();
     confetti_bursts.clear();
     eaten_crumbs.clear();
+    decals.clear();
+    decal_write_idx = 0u;
     pending_sfx.clear();
     voice_chatter_cd    = 0.8f;
     ambush_spike_timer  = 0.0f;
@@ -1886,6 +1890,17 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         voice_chatter_cd = 1.9f + static_cast<f32>(tick_count % 4u) * 0.45f;
     }
 
+    // Step 3D Surface Splat Decals (smoothly age & retire after 18s!)
+    for (std::size_t di = 0; di < decals.size(); ) {
+        decals[di].age += kSimDt;
+        if (decals[di].age >= decals[di].max_age) {
+            decals[di] = decals.back();
+            decals.pop_back();
+        } else {
+            ++di;
+        }
+    }
+
     // Step 3D Confetti Grenade Burst Clouds!
     for (std::size_t ci = 0; ci < confetti_bursts.size(); ) {
         confetti_bursts[ci].age += kSimDt;
@@ -1924,6 +1939,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         if (confetti_bursts.size() < 10u) {
             confetti_bursts.push_back({pos, 0.0f, 0.72f, static_cast<u32>(tick_count * 73u + 17u)});
         }
+        // Paint a vibrant Rainbow Confetti Splat Decal right onto the nearest floor/surface!
+        spawn_decal(is_6dof_lvl ? pos : Vec3{pos.x, max_val(0.0f, pos.y - 0.35f), pos.z}, {0.0f, 1.0f, 0.0f}, 1.55f, 2u);
         // Confetti Grenade AoE shatters nearby Duke-3D Crackable Secret Walls immediately!
         for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
             if (crack_broken[cw]) continue;
@@ -1958,6 +1975,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     } else if (pr.kind == ProjectileKind::GiftBomb && pr.ttl > 1.2f) {
                         pr.vel = pr.vel - n * (2.0f * dot(pr.vel, n));
                     } else {
+                        if (pr.kind == ProjectileKind::Snowball || pr.kind == ProjectileKind::SnowBoulder || pr.kind == ProjectileKind::IceDart) {
+                            spawn_decal(pr.pos, n, pr.kind == ProjectileKind::SnowBoulder ? 0.92f : 0.52f, 4u);
+                        }
                         remove = true;
                     }
                     break;
@@ -2061,9 +2081,13 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             Vec3 origin  = cam_eye + dir * skip_t;
             f32 best_t   = (zoom_mag > 1.35f) ? 240.0f : 150.0f;
 
-            for (const auto& box : active_colliders) {
+            i32 wall_box_idx = -1;
+            for (std::size_t bi = 0; bi < active_colliders.size(); ++bi) {
                 f32 t = 0.0f;
-                if (ray_vs_aabb(origin, dir, best_t, box, t)) best_t = t;
+                if (ray_vs_aabb(origin, dir, best_t, active_colliders[bi], t)) {
+                    best_t       = t;
+                    wall_box_idx = static_cast<i32>(bi);
+                }
             }
 
             i32 hit_idx = -1;
@@ -2071,12 +2095,33 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 if (targets[i].is_ally) continue;
                 f32 t = 0.0f;
                 if (ray_vs_sphere(origin, dir, best_t, targets[i].pos, targets[i].radius * 1.25f, t)) {
-                    best_t  = t;
-                    hit_idx = static_cast<i32>(i);
+                    best_t       = t;
+                    hit_idx      = static_cast<i32>(i);
+                    wall_box_idx = -1;
                 }
             }
 
             Vec3 impact = origin + dir * best_t;
+            // Paint persistent 3D Holiday Surface Splat Decal whenever a weapon ray strikes a wall, house or snow floor!
+            if (wall_box_idx >= 0 && static_cast<std::size_t>(wall_box_idx) < active_colliders.size()) {
+                const Aabb& hb = active_colliders[static_cast<std::size_t>(wall_box_idx)];
+                f32 dx0 = std::fabs(impact.x - hb.min.x), dx1 = std::fabs(impact.x - hb.max.x);
+                f32 dy0 = std::fabs(impact.y - hb.min.y), dy1 = std::fabs(impact.y - hb.max.y);
+                f32 dz0 = std::fabs(impact.z - hb.min.z), dz1 = std::fabs(impact.z - hb.max.z);
+                f32 mn = dx0; Vec3 wn{-1.0f, 0.0f, 0.0f};
+                if (dx1 < mn) { mn = dx1; wn = { 1.0f, 0.0f, 0.0f}; }
+                if (dy0 < mn) { mn = dy0; wn = { 0.0f,-1.0f, 0.0f}; }
+                if (dy1 < mn) { mn = dy1; wn = { 0.0f, 1.0f, 0.0f}; }
+                if (dz0 < mn) { mn = dz0; wn = { 0.0f, 0.0f,-1.0f}; }
+                if (dz1 < mn) { wn = { 0.0f, 0.0f, 1.0f}; }
+                u8  dk = (active_weapon == WeaponSlot::ChristmasFlute)       ? 0u
+                       : (active_weapon == WeaponSlot::CandyThrower)         ? 1u
+                       : (active_weapon == WeaponSlot::PartyPopper)          ? 2u : 3u;
+                f32 dr = (active_weapon == WeaponSlot::WhippedCreamLauncher) ? 1.35f
+                       : (active_weapon == WeaponSlot::PartyPopper)          ? 0.88f
+                       : (active_weapon == WeaponSlot::CandyThrower)         ? 0.44f : 0.34f;
+                spawn_decal(impact, wn, dr, dk);
+            }
             bool any_hit = false;
             // Direct-hit & BFG/Popper blast damage on Duke-3D Crackable Secret Walls!
             for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
@@ -2278,6 +2323,24 @@ void GameWorld::trigger_hitmarker(bool crit, bool immune) {
     hitmarker_timer  = crit ? 0.28f : 0.16f;
     hitmarker_crit   = crit;
     hitmarker_immune = immune;
+}
+
+void GameWorld::spawn_decal(const Vec3& pos, const Vec3& normal, f32 radius, u8 kind) {
+    constexpr std::size_t kMaxDecals = 64u;
+    SplatDecal d{};
+    d.pos     = pos;
+    d.normal  = normalize_or(normal, {0.0f, 1.0f, 0.0f});
+    d.radius  = clamp_val(radius, 0.15f, 2.2f);
+    d.age     = 0.0f;
+    d.max_age = 18.0f;
+    d.kind    = kind;
+    d.seed    = static_cast<u32>(tick_count * 31u + decal_write_idx * 17u + 7u);
+    if (decals.size() < kMaxDecals) {
+        decals.push_back(d);
+    } else {
+        decals[decal_write_idx % kMaxDecals] = d;
+    }
+    ++decal_write_idx;
 }
 
 bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos) {
@@ -2834,6 +2897,15 @@ void GameWorld::build_dynamic_mesh(
         };
         f32 r = cp.radius * (0.45f + 0.55f * fade);
         mesh_add_sphere(verts, indices, cp.pos, {r, r * 0.85f, r}, 6, 4, col, MAT_GINGERBREAD, 0.35f * fade, -1.0f);
+    }
+
+    // 2C-2. M6 Persistent 3D Snow / Confetti / Whipped-Cream Splat Decals (ring-buffered, zero Z-fighting!)
+    for (const auto& dc : decals) {
+        f32 dist = 0.0f;
+        if (!in_view(dc.pos, dc.radius + 0.35f, 95.0f, dist)) continue;
+        f32 rem = dc.max_age - dc.age;
+        f32 fade = clamp_val(rem / 2.5f, 0.0f, 1.0f);
+        sculpt_splat_decal(verts, indices, dc.pos, dc.normal, dc.radius, dc.kind, dc.seed, fade);
     }
 
     // 2D. Live M2 16-Player PartyMatch Remote Gingerbreads & 6DoF Pterodactyl Riders!

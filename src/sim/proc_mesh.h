@@ -197,6 +197,17 @@ void sculpt_crack_wall(
     f32 damage_ratio,
     f32 sim_time);
 
+// M6 Dynamic 3D Surface Splat Decals (Confetti rings, Whipped Cream BFG splats, Candy glaze & Frost craters!)
+void sculpt_splat_decal(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    const Vec3& normal,
+    f32 radius,
+    u8 kind,
+    u32 seed,
+    f32 fade_alpha);
+
 void sculpt_special_prop(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,

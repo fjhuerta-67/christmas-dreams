@@ -2083,6 +2083,41 @@ void test_m5_toys_bosses_and_ranks() {
     CHECK(loaded.level_ranks[0] == 'S' && loaded.level_ranks[4] == 'A' && loaded.level_ranks[7] == 'B');
 }
 
+// ==================== 23. M6 DYNAMIC 3D SPLAT DECALS, RING BUFFER & CONTACT AO UNIFORMS ====================
+void test_m6_decals_and_visuals() {
+    using namespace cd;
+    Config cfg{};
+    GameWorld w{};
+    w.load_level_index(1u, 60601ULL);
+    w.weapons_owned_mask = 0x1Fu;
+    w.ammo_cream         = 8;
+    w.active_weapon      = WeaponSlot::WhippedCreamLauncher;
+    w.fps.reset({0.0f, 1.3f, 22.0f}, 0.0f);
+    w.fps.pitch = -0.55f;  // Aim straight down at the snow floor!
+    UnifiedInput fire{}; fire.fire_pulse = true;
+    w.step(fire, cfg);
+    CHECK(w.decals.size() >= 1u);
+    CHECK(w.decals.back().kind == 3u);  // Whipped-Cream BFG splat decal!
+    CHECK(w.decals.back().normal.y > 0.8f);
+
+    // Verify ring-buffer hard cap at 64 decals & clean mesh emission!
+    for (int i = 0; i < 80; ++i) {
+        w.spawn_decal({static_cast<f32>(i % 8) - 4.0f, 0.0f, 18.0f}, {0.0f, 1.0f, 0.0f}, 0.65f, static_cast<u8>(i % 5));
+    }
+    CHECK(w.decals.size() == 64u);
+    std::vector<PbrVertex> dv;
+    std::vector<u32> di;
+    w.build_dynamic_mesh(w.curr_cam_pos, w.curr_cam_rot, dv, di, 1.0f);
+    CHECK(dv.size() > 500u && di.size() > 500u);
+
+    // Verify quality flag bits for Analytic Contact AO + Volumetric Aurora/Moon God-Rays pack cleanly!
+    SceneUniforms u{};
+    cfg.graphics_quality = GraphicsQuality::High;
+    w.fill_scene_uniforms(cfg, w.curr_cam_pos, w.curr_cam_rot, 1.777f, true, 0u, u);
+    CHECK(((u.flags_pad[0] >> 19u) & 3u) == 2u);
+    CHECK(u.counts[1] > 0u);  // Nearest 24 AABB occluders populated for analytic contact SSAO!
+}
+
 }  // namespace
 
 int main() {
@@ -2096,6 +2131,7 @@ int main() {
     test_dashboard_config_menu_and_treat_jar();
     test_m2_partymatch_and_campaign_locks();
     test_m5_toys_bosses_and_ranks();
+    test_m6_decals_and_visuals();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");
