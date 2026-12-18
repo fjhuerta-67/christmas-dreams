@@ -90,7 +90,7 @@ jobs:
 
   macos-m1-build:
     name: macOS Apple Silicon M4 Build (Metal EDR/HDR + CoreAudio 32f Spatial + <=620 KB Gate)
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
