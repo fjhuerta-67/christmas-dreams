@@ -39,6 +39,7 @@
 
 ## License, Privacy & Code Signing
 * **License:** Released as free, open-source software under the **[Apache License 2.0](LICENSE)** (see [`NOTICE`](NOTICE)).
-* **Privacy & Security:** Zero telemetry, zero analytics, and zero network connections during single-player play. See [`SECURITY.md`](SECURITY.md).
-* **Code Signing:** All release binaries are built transparently on GitHub-hosted CI runners. See our **[Code Signing Policy](docs/CODE_SIGNING_POLICY.md)** and **[Code Signing Setup Guide](docs/CODE_SIGNING.md)** (ready for free open-source Windows signing via [SignPath Foundation](https://signpath.org/) and persistent Android release keystores).
+* **Privacy Policy:** Zero telemetry, zero analytics, and zero background network activity — see **[`PRIVACY.md`](PRIVACY.md)** and **[`SECURITY.md`](SECURITY.md)**.
+* **Code Signing:** **Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).**  
+  All official release binaries are built transparently from this public repository on GitHub-hosted CI runners. See our **[Code Signing Policy](docs/CODE_SIGNING_POLICY.md)** and **[Code Signing Setup Guide](docs/CODE_SIGNING.md)**.
 
