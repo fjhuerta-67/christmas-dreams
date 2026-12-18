@@ -150,6 +150,7 @@ int main() {
                     if (!cfg.fullscreen) {
                         platform_resize_window(win, cfg.window_width, cfg.window_height);
                     }
+                    win.resized = true;
                 }
                 if (mact.play_ending_now) {
                     ui_state.start_cartoon_ending();
@@ -290,9 +291,11 @@ int main() {
                 char title[256];
                 std::snprintf(
                     title, sizeof(title),
-                    "Christmas Dreams [%s] | %.0f FPS | %s | %llu KB | [[ / ] Next Level L1-L10 | Esc: Config & PartyMatch]",
+                    "Christmas Dreams [%s] | %.0f FPS | %ux%u | %s | %llu KB | [1-5] Arsenal | Esc: Config",
                     level_name_short(world.level.level_index),
                     fps,
+                    clamp_val(cfg.window_width, 640u, 5120u),
+                    clamp_val(cfg.window_height, 360u, 2880u),
                     renderer.output_mode_label(),
                     static_cast<unsigned long long>(exe_kb));
                 platform_set_title(win, title);

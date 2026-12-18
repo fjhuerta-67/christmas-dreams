@@ -61,11 +61,60 @@ float fbm2(float3 p) {
     return noise3(p) * 0.65 + noise3(p * 2.13 + float3(7.3, 13.1, 5.7)) * 0.35;
 }
 
-// ==================== COMMODORE 64 / AMIGA 10-LEVEL DEMOSCENE SKY SUITE ====================
+// ==================== COMMODORE 64 / AMIGA "NEXT LEVEL" (2023) VIC-II DEMOSCENE SKY SUITE ====================
 
 // Classic C64 / Amiga cosine rainbow palette cycling!
 float3 c64_palette(float t) {
     return 0.52 + 0.48 * cos(6.28318 * (t + float3(0.00, 0.33, 0.67)));
+}
+
+// 1. Metallic Specular C64/Amiga RASTER BARS (crossing cylindrical copper bars with crisp white cores!)
+float3 vic2_raster_bars(float y, float az, float t, float amp, float3 tint, bool rainbow) {
+    float3 col = float3(0.0, 0.0, 0.0);
+    for (int b = 0; b < 4; ++b) {
+        float fb = float(b);
+        float by = 0.10 + fb * 0.042 + sin(t * (1.85 + fb * 0.38) + fb * 1.65 + az * 1.2) * 0.068;
+        float dy = abs(y - by);
+        float body = exp(-dy * 46.0);
+        float spec = exp(-dy * 145.0);
+        float3 bc = rainbow ? c64_palette(fb * 0.23 + t * 0.22 + az * 0.08)
+                            : lerp(tint, float3(1.0, 0.88, 0.34), fb / 3.0);
+        col += (bc * body + float3(1.15, 1.15, 1.25) * spec * 0.65) * amp;
+    }
+    return col;
+}
+
+// 2. FLD (Flexible Line Distance): authentic VIC-II vertical accordion scanline stretch/bounce distortion!
+float vic2_fld_y(float y, float az, float t, float strength) {
+    float bounce = sin(t * 2.25 + az * 1.5) * 0.5 + 0.5;
+    float gap = sin(y * 34.0 - t * 3.1) * (0.018 + 0.024 * bounce) * strength;
+    return y + gap;
+}
+
+// 3. TECH-TECH: classic per-scanline horizontal sinusoidal pixel-shearing twisting glowing sky ribbons!
+float vic2_techtech_az(float az, float y, float t, float strength) {
+    float scan = floor(y * 120.0) / 120.0;
+    return az + sin(scan * 28.0 + t * 4.2 + sin(scan * 11.0 - t * 2.5) * 2.2) * 0.16 * strength;
+}
+
+// 4. FLI (Flexible Line Interpretation): per-scanline 8px attribute-cell crisp multicolor shimmer bands!
+float3 vic2_fli_bands(float az, float y, float t, float strength) {
+    float scan = floor(y * 96.0);
+    float cell = floor(az * 24.0 + sin(scan * 0.18 + t * 2.8) * 3.0);
+    float fli_idx = frac(scan * 0.0625 + cell * 0.125 + t * 0.18);
+    float scan_mask = 0.72 + 0.28 * step(0.5, frac(scan * 0.5));
+    float env = smoothstep(0.04, 0.22, y) * smoothstep(0.88, 0.28, y);
+    return c64_palette(fli_idx) * scan_mask * env * 0.42 * strength;
+}
+
+// 5. VSP (Variable Screen Positioning): hardware-scrolled floating parallax wave-checker & star-ribbon plane!
+float3 vic2_vsp_scroll(float az, float y, float t, float strength) {
+    float vsp_x = az * 8.0 + sin(t * 1.35) * 3.8 + t * 0.95;
+    float vsp_y = (y * 18.0) + cos(t * 1.10 + az * 2.0) * 1.6;
+    float ch = sin(vsp_x * 2.2) * sin(vsp_y * 2.2);
+    float edge = smoothstep(0.25, 0.92, abs(ch));
+    float env = smoothstep(0.06, 0.26, y) * smoothstep(0.82, 0.30, y);
+    return c64_palette(vsp_x * 0.08 + vsp_y * 0.06 - t * 0.15) * edge * env * 0.48 * strength;
 }
 
 float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
@@ -75,7 +124,16 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
 
     uint lvl     = max(u.counts.w & 0xFu, 1u);
     uint demo_fx = (u.counts.w >> 4u) & 3u;  // 0=Subtle, 1=ClassicC64, 2=FullPsychedelic
-    float fx     = (demo_fx == 0u) ? 0.22 : (demo_fx == 2u ? 1.45 : 0.85);
+    float fx     = (demo_fx == 0u) ? 0.24 : (demo_fx == 2u ? 1.48 : 0.92);
+    // Live Hallucination & Elf DJ Disco surges crank VIC-II Next Level sky tricks into overdrive!
+    float surge  = saturate(u.fx_weights.z * 0.95 + u.fx_weights.w * 0.85);
+    float fx_eff = fx + surge * 0.85;
+
+    // Apply subtle live Tech-Tech horizontal scanline twist + FLD vertical stretch on dedicated levels or during surges!
+    float tt_amt = ((lvl == 3u || lvl == 5u || lvl == 6u) ? 0.55 : 0.0) * fx + surge * 0.95;
+    float fld_amt = ((lvl == 2u || lvl == 7u || lvl == 9u) ? 0.60 : 0.0) * fx + surge * 0.75;
+    float az_d = (!fast_refl && tt_amt > 0.02) ? vic2_techtech_az(az, y, sim_time, tt_amt) : az;
+    float y_d  = (!fast_refl && fld_amt > 0.02) ? vic2_fld_y(y, az, sim_time, fld_amt) : y;
 
     float3 star_col = float3(0.0, 0.0, 0.0);
     if (!fast_refl) {
@@ -86,48 +144,47 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         star_col = float3(0.85, 0.94, 1.0) * star * twinkle * 2.5;
     }
 
-    // --- L5 (Plasma Aurora Tunnel 6DoF): Full-Sky C64 Psychedelic Sine-Wave Plasma! ---
+    // --- L5 (Plasma Aurora Tunnel 6DoF): "Next Level" Tech-Tech Plasma + VSP Parallax Scroll + Raster Bars! ---
     if (lvl == 5u) {
-        float p1 = sin(az * 4.0 + sim_time * 1.4);
-        float p2 = sin(y * 8.0 - sim_time * 1.8);
-        float p3 = sin(sqrt(az * az + y * y * 4.0) * 5.0 + sim_time * 1.1);
+        float p1 = sin(az_d * 4.0 + sim_time * 1.4);
+        float p2 = sin(y_d * 8.0 - sim_time * 1.8);
+        float p3 = sin(sqrt(az_d * az_d + y_d * y_d * 4.0) * 5.0 + sim_time * 1.1);
         float pv = (p1 + p2 + p3) * 0.17 + sim_time * 0.10;
-        float3 plasma = c64_palette(pv) * lerp(float3(0.16, 0.30, 0.56), float3(1.15, 0.85, 1.30), saturate(0.45 + 0.55 * fx));
-        float3 base = lerp(float3(0.06, 0.10, 0.24), plasma, saturate(0.55 * fx + 0.25));
+        float3 plasma = c64_palette(pv) * lerp(float3(0.16, 0.30, 0.56), float3(1.15, 0.85, 1.30), saturate(0.45 + 0.55 * fx_eff));
+        float3 base = lerp(float3(0.06, 0.10, 0.24), plasma, saturate(0.55 * fx_eff + 0.25));
+        if (!fast_refl) {
+            base += vic2_vsp_scroll(az_d, y_d, sim_time, 0.75 * fx_eff);
+            base += vic2_raster_bars(y_d, az_d, sim_time, 0.55 * fx_eff, float3(0.2, 0.9, 1.0), true);
+        }
         return base + star_col * 0.9;
     }
 
-    // --- L6 (SPECIAL: Clockwork Toy Carousel Madness!): 12-Way Spinning C64 Kaleidoscope Sky! ---
+    // --- L6 (SPECIAL: Clockwork Toy Carousel Madness!): FLI + Tech-Tech 12-Way C64 Kaleidoscope! ---
     if (lvl == 6u) {
         float sector = PI / 6.0;  // 12-way kaleidoscope fold!
-        float ka = abs(fmod(abs(az + sim_time * 0.35), sector) - sector * 0.5);
-        float kr = acos(clamp(y, -1.0, 1.0));
+        float ka = abs(fmod(abs(az_d + sim_time * 0.35), sector) - sector * 0.5);
+        float kr = acos(clamp(y_d, -1.0, 1.0));
         float wave = sin(kr * 14.0 - sim_time * 3.2) * cos(ka * 18.0 + sim_time * 2.4);
         float rings = smoothstep(-0.2, 0.85, sin(kr * 22.0 + sin(ka * 12.0) * 2.5 - sim_time * 2.5));
         float3 kcol = c64_palette(wave * 0.35 + kr * 0.45 - sim_time * 0.16);
-        float3 base = lerp(float3(0.12, 0.08, 0.22), kcol * (0.45 + 0.75 * rings), saturate(0.50 * fx + 0.28));
+        float3 base = lerp(float3(0.12, 0.08, 0.22), kcol * (0.45 + 0.75 * rings), saturate(0.50 * fx_eff + 0.28));
+        if (!fast_refl) base += vic2_fli_bands(az_d, y_d, sim_time, 0.85 * fx_eff);
         return base + star_col * 0.6;
     }
 
-    // --- L8 (Comet Starlight Trench 6DoF): Amiga Warp Starfield + Prismatic Comet Horizon! ---
+    // --- L8 (Comet Starlight Trench 6DoF): Amiga Warp Starfield + VSP Scroll + Racing Metallic Raster Bars! ---
     if (lvl == 8u) {
         float3 zenith  = float3(0.025, 0.035, 0.14);
         float3 horizon = float3(0.18, 0.14, 0.40);
         float3 sky = lerp(horizon, zenith, pow(saturate(abs(y)), 0.52));
         if (!fast_refl) {
-            // Amiga Hyperspace Warp Star Streaks!
-            float ang_bin = floor(az * 28.0);
-            float streak_h = hash31(float3(ang_bin, floor(y * 16.0), 3.1));
+            float ang_bin = floor(az_d * 28.0);
+            float streak_h = hash31(float3(ang_bin, floor(y_d * 16.0), 3.1));
             float radial = frac(acos(clamp(abs(d.z), 0.0, 1.0)) * 5.0 - sim_time * (0.8 + streak_h * 1.4));
             float warp = smoothstep(0.92, 0.995, radial) * step(0.62, streak_h);
-            sky += c64_palette(streak_h + sim_time * 0.2) * warp * 2.4 * fx;
-        }
-        // Dancing Copper-Bar Horizon!
-        for (int b = 0; b < 3; ++b) {
-            float fb = float(b);
-            float by = 0.06 + sin(sim_time * (1.8 + fb * 0.5) + fb * 2.1 + az * 2.0) * 0.08;
-            float bar = exp(-abs(y - by) * 42.0);
-            sky += c64_palette(fb * 0.28 + sim_time * 0.22) * bar * 0.72 * fx;
+            sky += c64_palette(streak_h + sim_time * 0.2) * warp * 2.4 * fx_eff;
+            sky += vic2_vsp_scroll(az_d, abs(y_d), sim_time, 0.65 * fx_eff);
+            sky += vic2_raster_bars(y_d, az_d, sim_time, 0.68 * fx_eff, float3(1.0, 0.3, 0.9), true);
         }
         return sky + star_col * 1.3;
     }
@@ -151,11 +208,11 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
                                 : lerp(horizon, ground, saturate(-y * 3.0));
 
         if (y > 0.01 && !fast_refl) {
-            // Polar Aurora Curtains (all FPS outdoor domes!)
+            // Polar Aurora Curtains warped by subtle VIC-II FLD / Tech-Tech!
             float3 aur = float3(0.0, 0.0, 0.0);
             for (int layer = 0; layer < 2; ++layer) {
                 float fl = float(layer);
-                float2 uv = d.xz / (y + 0.18) * (0.44 + fl * 0.16);
+                float2 uv = float2(cos(az_d), sin(az_d)) * (sqrt(max(1.0 - y_d * y_d, 0.0)) / (max(y_d, 0.02) + 0.18)) * (0.44 + fl * 0.16);
                 float wave = sin(uv.x * 2.1 + sim_time * (0.35 + fl * 0.12) + fl * 2.1) * 0.65;
                 float n = fbm2(float3(uv.x * 1.4, uv.y * 1.4 + wave, sim_time * 0.10 + fl * 3.1));
                 float curtain = smoothstep(0.34, 0.78, n);
@@ -170,43 +227,34 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
             }
             sky += aur;
 
-            // SIGNATURE PER-LEVEL C64 / AMIGA DEMOSCENE SKY EYE CANDY!
+            // SIGNATURE PER-LEVEL "NEXT LEVEL" (2023) C64 VIC-II HARDWARE DEMOSCENE SKY SUITE!
             if (lvl == 1u) {
-                // L1: Subtle C64 Fairy-Light Chaser Rasterbars + 3D Falling HDR Snowflakes!
-                float chaser = exp(-abs(y - 0.09 - sin(az * 4.0 + sim_time * 2.4) * 0.025) * 48.0);
-                sky += c64_palette(az * 0.4 + sim_time * 0.3) * chaser * 0.55 * fx;
-                float2 snow_uv = float2(az * 16.0, y * 24.0 + sim_time * 1.8);
-                float2 s_cell = floor(snow_uv);
-                float2 s_f = frac(snow_uv) - 0.5;
-                float sh = hash31(float3(s_cell, 9.2));
-                float flake = smoothstep(0.16, 0.04, length(s_f)) * step(0.86, sh);
-                sky += float3(0.95, 0.98, 1.05) * flake * 1.4;
-            } else if (lvl == 2u || lvl == 4u) {
-                // L2 & L4: Classic Amiga Dancing Horizontal Copper Bars!
-                for (int b = 0; b < 4; ++b) {
-                    float fb = float(b);
-                    float by = 0.12 + fb * 0.045 + sin(sim_time * (1.7 + fb * 0.35) + fb * 1.6) * 0.06;
-                    float bar = exp(-abs(y - by) * 56.0);
-                    float3 bc = (lvl == 4u) ? lerp(float3(1.0, 0.16, 0.36), float3(1.0, 0.84, 0.24), fb / 3.0)
-                                            : c64_palette(fb * 0.22 + sim_time * 0.18);
-                    sky += bc * bar * 0.78 * fx;
-                }
+                // L1: Subtle Metallic Copper Raster Bar Horizon Chaser + Far Starfield Snow!
+                sky += vic2_raster_bars(y_d, az_d, sim_time, 0.36 * fx_eff, float3(0.20, 0.94, 1.0), true);
+            } else if (lvl == 2u) {
+                // L2 (Frozen Nest): FLD Vertical Accordion Aurora + Crossing Metallic VIC-II Raster Bars!
+                sky += vic2_raster_bars(y_d, az_d, sim_time, 0.72 * fx_eff, float3(0.24, 0.90, 1.0), true);
+            } else if (lvl == 4u) {
+                // L4 (Candy Factory): FLI Per-Scanline Multicolor Attribute Shimmer + Peppermint Copper Bars!
+                sky += vic2_fli_bands(az_d, y_d, sim_time, 0.72 * fx_eff);
+                sky += vic2_raster_bars(y_d, az_d, sim_time, 0.65 * fx_eff, float3(1.0, 0.16, 0.36), false);
             } else if (lvl == 7u) {
-                // L7: C64 Moire Optical Crystal Interference Rings + Vertical Kefrens Bars!
-                float2 m1 = float2(az - sin(sim_time * 0.7) * 0.6, y - 0.38 - cos(sim_time * 0.6) * 0.12);
-                float2 m2 = float2(az + sin(sim_time * 0.5) * 0.6, y - 0.38 + cos(sim_time * 0.8) * 0.12);
+                // L7 (Glacier Palace): FLD Accordion Stretch + C64 Moire Rings + Vertical Kefrens Bars!
+                float2 m1 = float2(az_d - sin(sim_time * 0.7) * 0.6, y_d - 0.38 - cos(sim_time * 0.6) * 0.12);
+                float2 m2 = float2(az_d + sin(sim_time * 0.5) * 0.6, y_d - 0.38 + cos(sim_time * 0.8) * 0.12);
                 float moire = 0.5 + 0.5 * sin(length(m1) * 28.0 - sim_time * 3.0) * sin(length(m2) * 28.0 + sim_time * 2.5);
-                float kefrens = pow(saturate(cos(az * 14.0 + sin(y * 10.0 + sim_time * 2.2) * 2.0)), 6.0);
-                sky += (float3(0.24, 0.92, 1.15) * moire * 0.45 + c64_palette(az * 0.3 + sim_time * 0.2) * kefrens * 0.65) * smoothstep(0.05, 0.25, y) * fx;
+                float kefrens = pow(saturate(cos(az_d * 14.0 + sin(y_d * 10.0 + sim_time * 2.2) * 2.0)), 6.0);
+                sky += (float3(0.24, 0.92, 1.15) * moire * 0.45 + c64_palette(az_d * 0.3 + sim_time * 0.2) * kefrens * 0.65) * smoothstep(0.05, 0.25, y) * fx_eff;
             } else if (lvl == 9u) {
-                // L9: Dancing Diagonal Cyber-Christmas C64 Laser / Raster Beams!
-                float beam1 = pow(saturate(cos((az * 6.0 + y * 9.0) - sim_time * 3.0)), 14.0);
-                float beam2 = pow(saturate(cos((az * 6.0 - y * 9.0) + sim_time * 2.4)), 14.0);
-                sky += (c64_palette(sim_time * 0.25) * beam1 + c64_palette(sim_time * 0.25 + 0.5) * beam2) * 1.15 * fx;
+                // L9 (Neon Gift Vault): FLI Scanline Palette + VSP Hardware Scroll + Diagonal Laser Raster Beams!
+                float beam1 = pow(saturate(cos((az_d * 6.0 + y_d * 9.0) - sim_time * 3.0)), 14.0);
+                float beam2 = pow(saturate(cos((az_d * 6.0 - y_d * 9.0) + sim_time * 2.4)), 14.0);
+                sky += (c64_palette(sim_time * 0.25) * beam1 + c64_palette(sim_time * 0.25 + 0.5) * beam2) * 1.10 * fx_eff;
+                sky += vic2_fli_bands(az_d, y_d, sim_time, 0.65 * fx_eff) + vic2_vsp_scroll(az_d, y_d, sim_time, 0.60 * fx_eff);
             } else if (lvl == 10u) {
-                // L10: Santa's Grand Finale — Golden Copper-Bars + Bursting HDR Celebration Fireworks!
-                float bar = exp(-abs(y - 0.14 - sin(sim_time * 2.0 + az * 2.0) * 0.04) * 44.0);
-                sky += float3(1.0, 0.82, 0.24) * bar * 0.85 * fx;
+                // L10 (Santa's Grand Workshop): Golden Copper Raster Bars + VSP Star Ribbon + Celebration Fireworks!
+                sky += vic2_raster_bars(y_d, az_d, sim_time, 0.62 * fx_eff, float3(1.0, 0.82, 0.24), false);
+                sky += vic2_vsp_scroll(az_d, y_d, sim_time, 0.45 * fx_eff);
                 for (int fw = 0; fw < 3; ++fw) {
                     float ffw = float(fw);
                     float cycle = frac(sim_time * 0.42 + ffw * 0.33);
@@ -215,8 +263,14 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
                     float dist_fw = length(dp);
                     float ring = exp(-abs(dist_fw - cycle * 0.32) * 48.0) * (1.0 - cycle);
                     float rays = pow(saturate(cos(atan2(dp.y, dp.x) * 12.0)), 4.0);
-                    sky += c64_palette(ffw * 0.33 + floor(sim_time * 0.42) * 0.27) * ring * (0.4 + 0.9 * rays) * 2.8 * fx;
+                    sky += c64_palette(ffw * 0.33 + floor(sim_time * 0.42) * 0.27) * ring * (0.4 + 0.9 * rays) * 2.8 * fx_eff;
                 }
+            }
+            // Live Hallucination / Elf DJ Disco Sky Overdrive: bursts FLI + VSP + Racing Raster Bars on ANY level!
+            if (surge > 0.05) {
+                sky += (vic2_fli_bands(az_d, y_d, sim_time * 1.5, surge * 0.85)
+                      + vic2_vsp_scroll(az_d, y_d, sim_time * 1.4, surge * 0.70)
+                      + vic2_raster_bars(y_d, az_d, sim_time * 1.6, surge * 0.65, float3(1.0, 0.3, 0.9), true));
             }
         } else if (y > 0.01) {
             float wave = 0.5 + 0.5 * sin(d.x * 5.0 + d.z * 3.0 + sim_time * 0.5);
@@ -224,7 +278,7 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         }
         return sky + star_col;
     } else {
-        // L3 Pure 6DoF Flight Mood: Bright Snowy Moonlight + Refined, Crisp 22-deg Lunar Halo + Parallax Starfield!
+        // L3 Pure 6DoF Flight Mood: Bright Snowy Moonlight + 22-deg Lunar Halo + Subtle Tech-Tech Aurora Ribbons!
         float3 zenith  = float3(0.032, 0.090, 0.225);
         float3 horizon = float3(0.160, 0.310, 0.520);
         float3 lower   = float3(0.080, 0.165, 0.310);
@@ -249,6 +303,12 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         float moon_dog = pow(saturate(1.0 - abs(d.y - moon_dir.y) * 6.0), 3.0) * halo_g * 0.40;
         float3 halo_col = float3(halo_r * 1.02, halo_g * 1.12, halo_b * 1.30) * 0.30 + float3(0.75, 0.94, 1.2) * moon_dog;
 
+        if (!fast_refl && y > 0.02) {
+            // Subtle moonlit Tech-Tech + Raster Bar aurora wave (surges brightly on Disco/Hallucination!)
+            float tt_band = exp(-abs(y - 0.14 - sin(az_d * 3.0 + sim_time * 1.6) * 0.035) * 32.0);
+            sky += float3(0.22, 0.92, 1.15) * tt_band * (0.45 * fx + surge * 0.9);
+            if (surge > 0.05) sky += vic2_raster_bars(y_d, az_d, sim_time * 1.5, surge * 0.65, float3(0.3, 0.9, 1.0), true);
+        }
         return sky + moon_col + corona_col + halo_col + star_col * 1.15;
     }
 }

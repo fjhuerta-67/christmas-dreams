@@ -818,6 +818,17 @@ void add_visible_6dof_enclosure(
     }
 }
 
+struct SpecialRec { u8 kind; f32 x, z, trig, anchor_y; };
+void add_specials_fps(LevelData& out, const SpecialRec* s, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) {
+        SpecialPropKind k = static_cast<SpecialPropKind>(s[i].kind);
+        out.special_props.push_back({k, {s[i].x, 0.0f, s[i].z}, s[i].trig, s[i].anchor_y});
+        if (k == SpecialPropKind::ElfDjBooth) {
+            out.colliders.push_back({{s[i].x - 1.9f, 0.0f, s[i].z - 0.8f}, {s[i].x + 1.9f, 1.75f, s[i].z + 0.8f}});
+        }
+    }
+}
+
 void apply_pickup_rules(LevelData& out, PickupRuleMode rules) {
     if (rules == PickupRuleMode::ClassicAmmoOnly) {
         std::vector<PickupSpawn> filtered;
@@ -1086,8 +1097,7 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     });
     merge_chunks(out, chunks);
 
-    // Solid collider for the L1 Elf DJ Booth desk (so you never walk through the turntables!)
-    out.colliders.push_back({{12.5f - 1.9f, 0.0f, 4.0f - 0.8f}, {12.5f + 1.9f, 1.75f, 4.0f + 0.8f}});
+    // Remove duplicate L1 single DJ collider (now emitted automatically by add_specials_fps for all 4 booths!)
 
     // 48 Hungry Christmas Creatures spaced in fair 2-3 creature tactical pockets across ALL 7 MEGA-DISTRICTS!
     const CastKind cycle[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
@@ -1125,31 +1135,34 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         add_target(out, cycle[(i + 2) % 5], {-22.0f + i * 11.0f, 1.1f, -292.0f - (i % 2) * 18.0f}, {1, 0, 0}, 4.0f, 1.7f);
     }
 
-    // Bonus Pickups, 3 Optional Indoor Bubble-Blower Jetpacks & 5 Hidden Secret Areas!
+    // Progressive L1 Pickups: Start with Flute ONLY; discover & unlock Slot 2 CandyThrower in L1!
     out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 3.25f,    4.8f}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  -7.2f, 1.10f,   18.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  -7.2f, 1.10f,   18.0f}});  // Unlocks Slot 2 CandyThrower!
     out.pickups.push_back({PickupKind::PeppermintCandyJar, {   7.2f, 1.10f,   18.0f}});
     out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.10f,  -72.0f}});
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {  21.5f, 5.75f,   15.0f}});  // SE Sniper Rooftop reward!
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      {-100.0f, 1.10f, -152.0f}});  // Inside West Gazebo!
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  87.5f, 1.10f, -142.0f}});  // Inside East 4x4 Maze!
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 3.30f, -232.0f}});  // Crown of North Promenade Hill!
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {   0.0f, 1.10f, -296.0f}});  // Far North Citadel Plaza!
-    // OPTIONAL FINDABLE EQUIPMENT: Colorful Bubble-Blower Jetpacks tucked inside Enterable Sniper Houses!
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.5f, 1.15f,  -18.0f}});  // District 1 NW Sniper House
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { 137.5f, 1.15f, -182.0f}});  // District 5 Far-East Maze House
-    out.pickups.push_back({PickupKind::BubbleJetpack,      { -34.0f, 1.15f, -246.0f}});  // District 6 West Barracks House
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  21.5f, 5.75f,   15.0f}});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,      {-100.0f, 1.10f, -152.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  87.5f, 1.10f, -142.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 3.30f, -232.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.10f, -296.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.5f, 1.15f,  -18.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,      { 137.5f, 1.15f, -182.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,      { -34.0f, 1.15f, -246.0f}});
 
     add_secret(out, {   0.0f, 2.25f,   -4.8f}, 3.6f, PickupKind::GoldenStarCookie, "BEHIND PAVILION TREE (1-UP!)");
     add_secret(out, {-146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::UltimateTreatJar, "FAR-WEST IGLOO GROTTO!");
     add_secret(out, {-146.0f, 0.00f, -116.0f}, 6.0f, PickupKind::SuperHotCocoa,    "SOUTHWEST GLACIER ALCOVE!");
-    add_secret(out, { 146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::WhippedCreamTank, "CANDY FOREST SECRET STASH!");
+    add_secret(out, { 146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::PeppermintCandyJar, "CANDY FOREST SECRET STASH!");
     add_secret(out, { -34.0f, 4.80f, -246.0f}, 4.5f, PickupKind::UltimateTreatJar, "BARRACKS SNIPER ROOFTOP LOFT!");
 
-    // Interactive World Situations right in & around the starting courtyard (touch to trigger!):
-    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      { 10.5f, 0.0f, 15.0f}, 2.4f, 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {-10.5f, 0.0f, 15.0f}, 2.4f, 14.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         { 12.5f, 0.0f,  4.0f}, 3.4f, 14.5f});
+    // 11 Interactive Party Stations across ALL 7 L1 Districts (4 Elf DJ Disco Booths, 4 Hallucination Plants, 3 8-Bit Gifts!)
+    static constexpr SpecialRec kL1Specials[] = {
+        {0,  10.5f,   15.0f, 2.4f, 14.0f}, {1, -10.5f,   15.0f, 2.4f, 14.0f}, {2,  12.5f,    4.0f, 3.4f, 14.5f},
+        {1,   0.0f,  -56.0f, 2.6f, 14.0f}, {2,   0.0f, -138.0f, 3.4f, 14.5f}, {1, -76.0f, -152.0f, 2.6f, 14.0f},
+        {0,-118.0f, -138.0f, 2.5f, 14.0f}, {2,  87.5f, -142.0f, 3.4f, 14.5f}, {0, 112.5f, -162.0f, 2.5f, 14.0f},
+        {1,   0.0f, -214.0f, 2.6f, 14.0f}, {2,   0.0f, -288.0f, 3.4f, 14.5f},
+    };
+    add_specials_fps(out, kL1Specials, sizeof(kL1Specials) / sizeof(kL1Specials[0]));
 
     out.spawn_pos = {0.0f, 1.3f, 22.0f};
     out.spawn_rot = Quat::identity();
@@ -1429,8 +1442,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     });
     merge_chunks(out, chunks);
 
-    // Solid collider for the Elf DJ Booth desk!
-    out.colliders.push_back({{-1.9f, 0.0f, 68.0f - 0.8f}, {1.9f, 1.75f, 68.0f + 0.8f}});
+    // DJ desk colliders emitted automatically by add_specials_fps for all 4 booths below!
 
     // Waist-High (1.20m) Tactical Crouch Cover Ring across Foyer Boulevard, Central Arena, West Highlands & Twin North Citadel!
     add_snowball_fort_solid(out.vertices, out.indices, out.colliders, {-11.0f, 0.0f,  100.0f}, 3.6f,  0.30f);
@@ -1475,17 +1487,19 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_target(out, CastKind::SantaBoss, {0.0f, 1.35f, -12.0f}, {1.0f, 0.0f, 0.0f}, 8.0f, 1.0f);
     }
 
-    // Standard Bonus Pickups, 3 Indoor Optional Bubble-Blower Jetpacks & 5 Hidden Secret Areas!
+    // Progressive Level-Gated Weapon Pickups (L2 unlocks Popper; L4 unlocks Confetti Grenade Launcher; L6+ unlocks Cream BFG!)
+    PickupKind tier_heavy  = (lvl >= 6u) ? PickupKind::WhippedCreamTank
+                           : (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
+    PickupKind tier_mid    = (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
     out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.1f,   94.0f}});
     out.pickups.push_back({PickupKind::PartyConfettiBox,   { -18.0f, 1.1f,   26.0f}});
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {  18.0f, 1.1f,  -26.0f}});
+    out.pickups.push_back({tier_mid,                       {  18.0f, 1.1f,  -26.0f}});  // L4: Unlocks Confetti Grenade Launcher!
     out.pickups.push_back({PickupKind::WarmMilkMug,        { -62.0f, 1.1f,    0.0f}});
     out.pickups.push_back({PickupKind::SuperHotCocoa,      {-118.0f, 1.1f,    0.0f}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.1f,  -88.0f}});  // North Cloister!
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {   0.0f, 1.1f, -148.0f}});  // Upper North Citadel!
-    out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 5.6f,  -21.0f}});  // Crown of Central Skybridge!
-    // OPTIONAL FINDABLE EQUIPMENT: Bubble-Blower Jetpacks tucked inside Enterable Houses!
+    out.pickups.push_back({tier_mid,                       {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
+    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.1f,  -88.0f}});
+    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f, -148.0f}});  // L6+: Unlocks Whipped Cream BFG!
+    out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 5.6f,  -21.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.0f, 1.15f,  66.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      {-104.0f, 1.15f,  26.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      {  34.0f, 1.15f, -84.0f}});
@@ -1493,13 +1507,17 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_secret(out, {-156.0f, 0.0f,  -36.0f}, 6.0f, PickupKind::GoldenStarCookie, "FAR-WEST GLACIER VAULT (1-UP!)");
     add_secret(out, {-156.0f, 0.0f,   36.0f}, 6.0f, PickupKind::SuperHotCocoa,    "SOUTHWEST HIGHLANDS GROTTO!");
     add_secret(out, { 156.0f, 0.0f,   36.0f}, 6.0f, PickupKind::UltimateTreatJar, "FAR-EAST MAZE TREAT ALCOVE!");
-    add_secret(out, { -38.0f, 4.4f,  -24.0f}, 4.5f, PickupKind::WhippedCreamTank, "UPPER BALCONY SECRET STASH!");
+    add_secret(out, { -38.0f, 4.4f,  -24.0f}, 4.5f, tier_heavy,                   "UPPER BALCONY SECRET STASH!");
     add_secret(out, { -34.0f, 4.8f, -156.0f}, 4.5f, PickupKind::UltimateTreatJar, "CITADEL GUARDHOUSE ROOFTOP!");
 
-    // Interactive World Situations (8-Bit Retro Gift, Rainbow Hallucination Plant & Elf DJ Booth!)
-    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      { 10.5f, 0.0f,  98.0f}, 2.5f, 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {-10.5f, 0.0f,  98.0f}, 2.5f, 14.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {  0.0f, 0.0f,  68.0f}, 3.5f, 14.5f});
+    // 11 Interactive Party Stations across ALL 6 Mega-Zones (4 Elf DJ Disco Booths, 4 Hallucination Plants, 3 8-Bit Gifts!)
+    static constexpr SpecialRec kTmSpecials[] = {
+        {0,  10.5f,   98.0f, 2.5f, 14.0f}, {1, -10.5f,   98.0f, 2.5f, 14.0f}, {2,   0.0f,   68.0f, 3.5f, 14.5f},
+        {2,   0.0f,   26.0f, 3.5f, 15.0f}, {1,  26.0f,    0.0f, 2.6f, 14.0f}, {1, -54.0f,   24.0f, 2.6f, 14.0f},
+        {2,-118.0f,  -12.0f, 3.5f, 14.5f}, {1,  92.5f,  -10.5f, 2.6f, 14.0f}, {0, 120.0f,   10.5f, 2.5f, 14.0f},
+        {0, -14.0f,  -84.0f, 2.5f, 14.0f}, {2,   0.0f, -142.0f, 3.5f, 15.0f},
+    };
+    add_specials_fps(out, kTmSpecials, sizeof(kTmSpecials) / sizeof(kTmSpecials[0]));
 
     out.spawn_pos = {0.0f, 1.3f, 114.0f};
     out.spawn_rot = Quat::identity();
@@ -1743,26 +1761,35 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, rng.range_f32(5.5f, 12.0f), rng.range_f32(1.4f, 2.6f));
     }
 
-    // Aerial Bonus Pickups + 5 Hidden Crystal Secret Grottoes!
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      {arches[0].cx, arches[0].cy, arches[0].z}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {arches[2].cx, arches[2].cy, arches[2].z}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   {arches[4].cx, arches[4].cy, arches[4].z}});
-    out.pickups.push_back({PickupKind::UltimateTreatJar,   {arches[6].cx, arches[6].cy + 2.0f, arches[6].z}});
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {arches[8].cx, arches[8].cy, arches[8].z}});
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      {arches[10].cx, arches[10].cy, arches[10].z}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {0.0f, -30.0f,   0.0f}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {0.0f, -30.0f, -180.0f}});
+    // Progressive Aerial Pickups (L3 unlocks Confetti Grenade Launcher; L5 & L8 unlock Whipped Cream BFG!)
+    PickupKind sky_heavy = (lvl >= 5u) ? PickupKind::WhippedCreamTank : PickupKind::ConfettiGrenadeCrate;
+    out.pickups.push_back({PickupKind::SuperHotCocoa,        {arches[0].cx, arches[0].cy, arches[0].z}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,   {arches[2].cx, arches[2].cy, arches[2].z}});
+    out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, {arches[3].cx, arches[3].cy, arches[3].z}});  // Unlocks Confetti Grenades!
+    out.pickups.push_back({PickupKind::PartyConfettiBox,     {arches[4].cx, arches[4].cy, arches[4].z}});
+    out.pickups.push_back({PickupKind::UltimateTreatJar,     {arches[6].cx, arches[6].cy + 2.0f, arches[6].z}});
+    out.pickups.push_back({sky_heavy,                        {arches[8].cx, arches[8].cy, arches[8].z}});  // L5+: Unlocks Cream BFG!
+    out.pickups.push_back({PickupKind::SuperHotCocoa,        {arches[10].cx, arches[10].cy, arches[10].z}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,          {0.0f, -30.0f,   0.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,          {0.0f, -30.0f, -180.0f}});
 
     add_secret(out, {-158.0f,  44.0f,   90.0f}, 10.0f, PickupKind::GoldenStarCookie, "HIGH CANYON ICE GROTTO (1-UP!)");
     add_secret(out, { 158.0f, -42.0f,  -40.0f}, 10.0f, PickupKind::UltimateTreatJar, "DEEP ABYSS TREAT CHAMBER!");
-    add_secret(out, {   0.0f,  54.0f, -165.0f}, 10.0f, PickupKind::WhippedCreamTank, "CEILING VAULT SECRET CACHE!");
+    add_secret(out, {   0.0f,  54.0f, -165.0f}, 10.0f, sky_heavy,                    "CEILING VAULT SECRET CACHE!");
     add_secret(out, { 158.0f,  46.0f, -170.0f}, 10.0f, PickupKind::SuperHotCocoa,    "NORTHEAST SKY TOWER BALCONY!");
     add_secret(out, {-158.0f, -46.0f,  160.0f}, 10.0f, PickupKind::UltimateTreatJar, "SOUTHWEST SUB-GLACIAL CAVERN!");
 
-    // Aerial Interactive Situations suspended right along the soaring 6DoF Flight Arches!
+    // 10 Aerial Interactive Party Stations along Upper Sky Arches & Deep Glacial Abyss (4 Disco Booths, 4 Hallucinations, 2 8-Bit!)
     out.special_props.push_back({SpecialPropKind::Retro8BitGift,      {arches[0].cx + 6.5f, arches[0].cy, arches[0].z}, 5.5f, arches[0].cy + 14.0f});
     out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[1].cx - 6.5f, arches[1].cy, arches[1].z}, 5.5f, arches[1].cy + 14.0f});
     out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[2].cx, arches[2].cy - 4.0f, arches[2].z}, 6.5f, arches[2].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[4].cx + 6.5f, arches[4].cy, arches[4].z}, 5.5f, arches[4].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[5].cx, arches[5].cy - 4.0f, arches[5].z}, 6.5f, arches[5].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[7].cx - 6.5f, arches[7].cy, arches[7].z}, 5.5f, arches[7].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[8].cx, arches[8].cy - 4.0f, arches[8].z}, 6.5f, arches[8].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      {arches[9].cx + 6.5f, arches[9].cy, arches[9].z}, 5.5f, arches[9].cy + 14.0f});
+    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {40.0f, -24.0f,  20.0f}, 6.5f, -8.0f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         { 0.0f, -28.0f, -90.0f}, 7.0f, -8.0f});
 
     out.spawn_pos = {0.0f, 20.0f, 254.0f};
     out.spawn_rot = Quat::identity();

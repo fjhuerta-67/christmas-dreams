@@ -233,9 +233,14 @@ void test_friendship_conversion_and_rare_bleep() {
     CHECK(!w.record_nibble(7, 15.0f));  // Rate-limited: max once per level!
     CHECK(w.bleep_trigger_count == 1);
 
-    // M1 checks: all 4 sculpted weapons, Whipped Cream BFG splash & SceneUniforms PBR/RT data!
+    // M1.20 checks: L1 starts with Flute ONLY, progressive unlock gates locked slots, and all 5 weapons work once unlocked!
+    CHECK(w.has_weapon(WeaponSlot::ChristmasFlute));
+    CHECK(!w.has_weapon(WeaponSlot::WhippedCreamLauncher));
     UnifiedInput sel{};
-    sel.select_weapon = 3;  // Whipped Cream Launcher (BFG!)
+    sel.select_weapon = 4;  // Locked on L1!
+    w.step(sel, cfg);
+    CHECK(w.active_weapon == WeaponSlot::ChristmasFlute);
+    w.weapons_owned_mask = 0x1Fu;  // Unlock full 5-weapon arsenal
     w.step(sel, cfg);
     CHECK(w.active_weapon == WeaponSlot::WhippedCreamLauncher);
 
@@ -314,7 +319,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(a.level_checksum == b.level_checksum);
         CHECK(a.level_index == lv);
         CHECK(a.secrets.size() >= 5u);
-        CHECK(a.special_props.size() == 3u);
+        CHECK(a.special_props.size() >= 10u);
         CHECK(a.targets.size() >= 36u);
         CHECK(a.vertices.size() > 2000u);
         prev_checksums[lv - 1u] = a.level_checksum;
@@ -326,17 +331,21 @@ void test_dashboard_config_menu_and_treat_jar() {
     // 5. Verify all 4 Interactive World Situations (8-Bit Gift, Low-Crumb CRT TV, Hallucination Plant & Lowering 3D Disco Ball!)
     GameWorld fxw{};
     fxw.load_level_index(1u, 20261225ULL);
-    CHECK(fxw.level.special_props.size() == 3u);
+    CHECK(fxw.level.special_props.size() >= 10u);
+    auto find_sp = [&](SpecialPropKind k) -> Vec3 {
+        for (const auto& sp : fxw.level.special_props) if (sp.kind == k) return sp.pos;
+        return {};
+    };
     // Touch #1: Retro 8-Bit Gift -> "8-BIT MODE ACTIVATED!"
-    fxw.fps.pos = fxw.level.special_props[0].pos + Vec3{0.0f, 1.0f, 0.0f};
+    fxw.fps.pos = find_sp(SpecialPropKind::Retro8BitGift) + Vec3{0.0f, 1.0f, 0.0f};
     fxw.step(idle, cfg);
     CHECK(fxw.fx_8bit_timer > 19.0f);
     // Touch #3: Rainbow Hallucination Plant -> "HALLUCINATION MODE!"
-    fxw.fps.pos = fxw.level.special_props[1].pos + Vec3{0.0f, 1.0f, 0.0f};
+    fxw.fps.pos = find_sp(SpecialPropKind::HallucinationPlant) + Vec3{0.0f, 1.0f, 0.0f};
     fxw.step(idle, cfg);
     CHECK(fxw.fx_halluc_timer > 19.0f);
     // Touch #4: Elf DJ Booth -> Lowers 3D Mirror Disco Ball smoothly!
-    fxw.fps.pos = fxw.level.special_props[2].pos + Vec3{0.0f, 1.0f, 0.0f};
+    fxw.fps.pos = find_sp(SpecialPropKind::ElfDjBooth) + Vec3{0.0f, 1.0f, 0.0f};
     f32 top_y = fxw.disco_anchor_pos.y;
     for (int i = 0; i < 60; ++i) fxw.step(idle, cfg);
     CHECK(fxw.fx_disco_timer > 22.0f);
@@ -406,7 +415,7 @@ void test_dashboard_config_menu_and_treat_jar() {
     l10w.targets[santa_i].pos = l10w.fps.eye_position() + l10w.fps.camera_rotation().forward() * 8.0f;
     l10w.targets[santa_i].patrol_amp = 0.0f;
     UnifiedInput bfg{};
-    bfg.select_weapon = 3;  // Whipped Cream Launcher (BFG!)
+    bfg.select_weapon = 4;  // Slot 5: Whipped Cream Launcher (BFG!)
     bfg.fire_pulse    = true;
     l10w.ammo_cream   = 12;
     for (int i = 0; i < 240; ++i) l10w.step(bfg, cfg);
@@ -837,6 +846,110 @@ void test_dashboard_config_menu_and_treat_jar() {
         snow_w.build_dynamic_mesh(snow_w.curr_cam_pos, snow_w.curr_cam_rot, sv, si);
         dry_w.build_dynamic_mesh(dry_w.curr_cam_pos,   dry_w.curr_cam_rot,  dv2, di2);
         CHECK(sv.size() > dv2.size() + 100u);  // Live 3D snowflakes emitting on outdoor L1, dry indoor L4!
+    }
+
+    // 15. Verify M1.20: Progressive Weapon Unlocks, Confetti Grenade Launcher, 5-Tier Damage, Multi-Disco/Trip & Config HDR/Apply Fix!
+    {
+        // 15A: Progressive weapon unlock ladder across campaign levels!
+        GameWorld p1{}, p2{}, p3{}, p5{}, p7{};
+        p1.load_level_index(1u, 20261225ULL);
+        p2.load_level_index(2u, 20261225ULL);
+        p3.load_level_index(3u, 20261225ULL);
+        p5.load_level_index(5u, 20261225ULL);
+        p7.load_level_index(7u, 20261225ULL);
+        CHECK(p1.has_weapon(WeaponSlot::ChristmasFlute) && !p1.has_weapon(WeaponSlot::CandyThrower) && !p1.has_weapon(WeaponSlot::PartyPopper));
+        CHECK(p2.has_weapon(WeaponSlot::CandyThrower) && !p2.has_weapon(WeaponSlot::PartyPopper));
+        CHECK(p3.has_weapon(WeaponSlot::PartyPopper) && !p3.has_weapon(WeaponSlot::ConfettiGrenadeLauncher));
+        CHECK(p5.has_weapon(WeaponSlot::ConfettiGrenadeLauncher) && !p5.has_weapon(WeaponSlot::WhippedCreamLauncher));
+        CHECK(p7.has_weapon(WeaponSlot::WhippedCreamLauncher));
+
+        // Finding a PeppermintCandyJar on L1 unlocks CandyThrower and auto-equips it!
+        bool found_candy_pk = false;
+        for (const auto& pk : p1.pickups) {
+            if (pk.kind == PickupKind::PeppermintCandyJar) {
+                p1.fps.reset(pk.base_pos, 0.0f);
+                p1.step(idle, cfg);
+                found_candy_pk = true;
+                break;
+            }
+        }
+        CHECK(found_candy_pk && p1.has_weapon(WeaponSlot::CandyThrower) && p1.active_weapon == WeaponSlot::CandyThrower);
+
+        // 15B: Bouncing Confetti Grenade Launcher (Slot 4) + Steep 5-Tier Damage Scaling!
+        GameWorld gw{};
+        gw.load_level_index(7u, 20261225ULL);  // Full 5-weapon arsenal unlocked
+        gw.targets.clear();
+        TargetEntity bear{};
+        bear.kind       = CastKind::PolarBear;
+        bear.max_joy    = 1000.0f;
+        bear.base_pos   = gw.fps.eye_position() + gw.fps.camera_rotation().forward() * 9.0f;
+        bear.pos        = bear.base_pos;
+        bear.patrol_amp = 0.0f;
+        gw.targets.push_back(bear);
+
+        // Fire 1 Flute shot (Tier 1)
+        gw.active_weapon = WeaponSlot::ChristmasFlute;
+        UnifiedInput shot{}; shot.fire_pulse = true;
+        gw.step(shot, cfg);
+        f32 dmg_flute = gw.targets[0].joy;
+        CHECK(dmg_flute >= 15.0f && dmg_flute <= 22.0f);
+
+        // Fire 1 Confetti Grenade (Slot 4 = index 3): launches arcing 3D grenade, detonates with confetti_bursts & massive Joy!
+        gw.targets[0].joy = 0.0f;
+        gw.fire_cooldown  = 0.0f;
+        UnifiedInput gshot{}; gshot.select_weapon = 3; gshot.fire_pulse = true;
+        gw.step(gshot, cfg);
+        CHECK(gw.active_weapon == WeaponSlot::ConfettiGrenadeLauncher);
+        bool saw_grenade = false;
+        for (const auto& pr : gw.projectiles) if (pr.kind == ProjectileKind::ConfettiGrenade) saw_grenade = true;
+        CHECK(saw_grenade);
+        bool saw_burst = false;
+        for (int i = 0; i < 120; ++i) {
+            gw.step(idle, cfg);
+            if (!gw.confetti_bursts.empty()) saw_burst = true;
+        }
+        f32 dmg_grenade = gw.targets[0].joy;
+        CHECK(saw_burst);
+        CHECK(dmg_grenade >= dmg_flute * 7.0f);  // Confetti Grenade hits ~10x harder than Flute!
+
+        // Fire 1 Whipped Cream BFG (Slot 5 = index 4): even stronger than Confetti Grenade!
+        gw.targets[0].joy = 0.0f;
+        gw.fire_cooldown  = 0.0f;
+        UnifiedInput cshot{}; cshot.select_weapon = 4; cshot.fire_pulse = true;
+        gw.step(cshot, cfg);
+        CHECK(gw.active_weapon == WeaponSlot::WhippedCreamLauncher);
+        CHECK(gw.targets[0].joy >= dmg_grenade * 1.5f);
+
+        // 15C: Config Menu Zero-Truncation Regression Test (HDR row + Apply button NEVER truncated out of ui_vb!)
+        UiState mui{};
+        mui.menu_open = true;
+        const MenuPage pages[4] = {MenuPage::Main, MenuPage::Controls, MenuPage::PartyMatch, MenuPage::Advanced};
+        for (MenuPage pg : pages) {
+            mui.page   = pg;
+            mui.cursor = 0;
+            std::vector<UiVertex> mv;
+            build_hud_and_menu_ui(gw, cfg, mui, 16.0f / 9.0f, 120.0f, "HDR-EDR", mv);
+            CHECK(mv.size() > 1000u);
+            CHECK(mv.size() * sizeof(UiVertex) < 1500000u);  // < 1.5 MB inside 6 MB ui_vb -> 4x safety margin!
+        }
+        // Pressing Enter on Advanced Row 15 triggers live apply_video_res & save_config_now!
+        mui.page   = MenuPage::Advanced;
+        mui.cursor = 15;
+        MenuEvents apply_ev{}; apply_ev.nav_enter = true;
+        MenuActions mact = mui.handle_menu(apply_ev, cfg, 0.016f);
+        CHECK(mact.apply_video_res && mact.save_config_now);
+
+        // 15D: Every single Mega-Map L1..L10 has >= 4 Elf DJ Disco Booths & >= 4 Rainbow Hallucination Plants!
+        for (u32 lv = 1u; lv <= 10u; ++lv) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+            u32 dj_cnt = 0, tr_cnt = 0;
+            for (const auto& sp : ld.special_props) {
+                if (sp.kind == SpecialPropKind::ElfDjBooth)       ++dj_cnt;
+                if (sp.kind == SpecialPropKind::HallucinationPlant) ++tr_cnt;
+            }
+            CHECK(dj_cnt >= 4u && tr_cnt >= 4u);
+        }
     }
 }
 

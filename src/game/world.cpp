@@ -14,6 +14,20 @@ bool level_has_falling_snow(u32 lvl) {
     return (lvl == 1u || lvl == 2u || lvl == 3u || lvl == 7u || lvl == 8u);
 }
 
+// Progressive Doom-style Friendship Arsenal unlock baseline per level:
+//   L1: Flute ONLY (find CandyThrower in L1!)
+//   L2: Flute + Candy (find Party Popper in L2!)
+//   L3-L4: + Party Popper (find Confetti Grenade Launcher in L3/L4!)
+//   L5-L6: + Confetti Grenade Launcher (find Whipped Cream BFG in L5/L6!)
+//   L7-L10: Full 5-weapon Friendship Arsenal!
+u8 baseline_weapons_for_level(u32 lvl) {
+    if (lvl <= 1u) return 0x01u;
+    if (lvl == 2u) return 0x03u;
+    if (lvl <= 4u) return 0x07u;
+    if (lvl <= 6u) return 0x0Fu;
+    return 0x1Fu;
+}
+
 bool enemy_has_los(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) {
     Vec3 d = b - a;
     f32 dist = length(d);
@@ -71,6 +85,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     projectiles.clear();
     bubbles.clear();
+    confetti_bursts.clear();
     has_jetpack        = false;
     bubble_spawn_accum = 0.0f;
     bubble_pop_events  = 0;
@@ -93,11 +108,19 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
 
+    // Progressive weapon unlock: L1 starts with Flute ONLY; advancing levels preserves earned weapons!
+    u8 base_w = baseline_weapons_for_level(level.level_index);
+    weapons_owned_mask = (level.level_index <= 1u) ? 0x01u : static_cast<u8>(weapons_owned_mask | base_w);
+    if (!has_weapon(active_weapon)) {
+        active_weapon = WeaponSlot::ChristmasFlute;
+    }
+
     last_pulse          = {};
     lives               = 3;
-    ammo_candy          = 60;
-    ammo_confetti       = 16;
-    ammo_cream          = 4;
+    ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? max_val(ammo_candy, 50)   : 0;
+    ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? max_val(ammo_confetti, 14): 0;
+    ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? max_val(ammo_grenade, 6)  : 0;
+    ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? max_val(ammo_cream, 4)    : 0;
     crumb_meter         = 100.0f;
     invincible_timer    = 0.0f;
     super_cocoa_timer   = 0.0f;
@@ -151,12 +174,13 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
 
 const char* GameWorld::active_weapon_name() const {
     switch (active_weapon) {
-        case WeaponSlot::ChristmasFlute:       return "1:Christmas Flute";
-        case WeaponSlot::CandyThrower:         return "2:CandyThrower";
-        case WeaponSlot::PartyPopper:          return "3:Party Popper";
-        case WeaponSlot::WhippedCreamLauncher: return "4:Whipped Cream BFG";
+        case WeaponSlot::ChristmasFlute:          return "1:Christmas Flute";
+        case WeaponSlot::CandyThrower:            return "2:CandyThrower";
+        case WeaponSlot::PartyPopper:             return "3:Party Popper";
+        case WeaponSlot::ConfettiGrenadeLauncher: return "4:Confetti Grenade";
+        case WeaponSlot::WhippedCreamLauncher:    return "5:Whipped Cream BFG";
     }
-    return "CandyThrower";
+    return "1:Christmas Flute";
 }
 
 void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
@@ -185,8 +209,18 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     locked_hint_cooldown = max_val(0.0f, locked_hint_cooldown - kSimDt);
     for (f32& cd : special_cooldown) cd = max_val(0.0f, cd - kSimDt);
 
-    if (in.select_weapon >= 0 && in.select_weapon <= 3) {
-        active_weapon = static_cast<WeaponSlot>(in.select_weapon);
+    if (in.select_weapon >= 0 && in.select_weapon <= 4) {
+        WeaponSlot req = static_cast<WeaponSlot>(in.select_weapon);
+        if (has_weapon(req)) {
+            active_weapon = req;
+        } else {
+            static const char* kLockHint[5] = {
+                "", "FIND CANDYTHROWER IN L1!", "FIND PARTY POPPER IN L2+!",
+                "FIND CONFETTI GRENADE LAUNCHER IN L3+!", "FIND WHIPPED CREAM BFG IN L5+!"
+            };
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "LOCKED! %s", kLockHint[in.select_weapon]);
+            pickup_banner_timer = 2.4f;
+        }
     }
 
     bool cocoa_boost = (super_cocoa_timer > 0.0f);
@@ -375,9 +409,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 special_cooldown[i] = 4.0f;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
             } else {
+                Vec3 new_anchor = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
+                if (length(disco_anchor_pos - new_anchor) > 2.5f) disco_drop_t = 0.0f;
                 fx_disco_timer      = 24.0f;
                 special_cooldown[i] = 5.0f;
-                disco_anchor_pos    = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
+                disco_anchor_pos    = new_anchor;
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
             }
         }
@@ -415,21 +451,46 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             face_happy_timer    = 1.2f;
             pickup_banner_timer = 2.6f;
             switch (pk.kind) {
-                case PickupKind::PeppermintCandyJar:
-                    ammo_candy = min_val(120, ammo_candy + 25);
+                case PickupKind::PeppermintCandyJar: {
+                    bool unlock = !has_weapon(WeaponSlot::CandyThrower);
+                    weapons_owned_mask |= (1u << 1);
+                    if (unlock) active_weapon = WeaponSlot::CandyThrower;
+                    ammo_candy = min_val(120, ammo_candy + (unlock ? 50 : 25));
                     pk.respawn_timer = 15.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+25 PEPPERMINT CANDY AMMO!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                                  unlock ? "WEAPON UNLOCKED: CANDYTHROWER [2]!" : "+25 PEPPERMINT CANDY AMMO!");
                     break;
-                case PickupKind::PartyConfettiBox:
-                    ammo_confetti = min_val(40, ammo_confetti + 8);
+                }
+                case PickupKind::PartyConfettiBox: {
+                    bool unlock = !has_weapon(WeaponSlot::PartyPopper);
+                    weapons_owned_mask |= (1u << 2);
+                    if (unlock) active_weapon = WeaponSlot::PartyPopper;
+                    ammo_confetti = min_val(40, ammo_confetti + (unlock ? 14 : 8));
                     pk.respawn_timer = 20.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+8 PARTY CONFETTI SHELLS!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                                  unlock ? "WEAPON UNLOCKED: PARTY POPPER [3]!" : "+8 PARTY CONFETTI SHELLS!");
                     break;
-                case PickupKind::WhippedCreamTank:
-                    ammo_cream = min_val(12, ammo_cream + 2);
+                }
+                case PickupKind::ConfettiGrenadeCrate: {
+                    bool unlock = !has_weapon(WeaponSlot::ConfettiGrenadeLauncher);
+                    weapons_owned_mask |= (1u << 3);
+                    if (unlock) active_weapon = WeaponSlot::ConfettiGrenadeLauncher;
+                    ammo_grenade = min_val(20, ammo_grenade + (unlock ? 8 : 5));
+                    pk.respawn_timer = 25.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                                  unlock ? "WEAPON UNLOCKED: CONFETTI GRENADE LAUNCHER [4]!" : "+5 CONFETTI GRENADES!");
+                    break;
+                }
+                case PickupKind::WhippedCreamTank: {
+                    bool unlock = !has_weapon(WeaponSlot::WhippedCreamLauncher);
+                    weapons_owned_mask |= (1u << 4);
+                    if (unlock) active_weapon = WeaponSlot::WhippedCreamLauncher;
+                    ammo_cream = min_val(12, ammo_cream + (unlock ? 4 : 2));
                     pk.respawn_timer = 35.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "+2 WHIPPED CREAM BFG TANKS!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                                  unlock ? "WEAPON UNLOCKED: WHIPPED CREAM BFG [5]!" : "+2 WHIPPED CREAM BFG TANKS!");
                     break;
+                }
                 case PickupKind::WarmMilkMug:
                     crumb_meter = min_val(100.0f, crumb_meter + 30.0f);
                     pk.respawn_timer = 20.0f;
@@ -801,18 +862,54 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // 2. STEP DODGEABLE 3D PROJECTILES (Snowballs, Snow-Boulders, Ice Darts, Gift Bombs, Peppermint Waves & Ally Sparkles!)
+    // Step 3D Confetti Grenade Burst Clouds!
+    for (std::size_t ci = 0; ci < confetti_bursts.size(); ) {
+        confetti_bursts[ci].age += kSimDt;
+        if (confetti_bursts[ci].age >= confetti_bursts[ci].max_age) {
+            confetti_bursts[ci] = confetti_bursts.back();
+            confetti_bursts.pop_back();
+        } else {
+            ++ci;
+        }
+    }
+
+    auto explode_confetti_grenade = [&](const Vec3& pos, f32 power, i32 direct_idx) {
+        constexpr f32 kBlastR = 7.0f;
+        if (direct_idx >= 0 && static_cast<std::size_t>(direct_idx) < targets.size()) {
+            apply_joy(targets[static_cast<std::size_t>(direct_idx)], power, pos);
+        }
+        for (std::size_t ti = 0; ti < targets.size(); ++ti) {
+            if (static_cast<i32>(ti) == direct_idx || targets[ti].is_ally) continue;
+            f32 dist = length(targets[ti].pos - pos);
+            if (dist <= kBlastR) {
+                f32 fall = 1.0f - (dist / (kBlastR * 1.25f));
+                apply_joy(targets[ti], (power * 0.78f) * fall, pos);
+            }
+        }
+        if (confetti_bursts.size() < 10u) {
+            confetti_bursts.push_back({pos, 0.0f, 0.72f, static_cast<u32>(tick_count * 73u + 17u)});
+        }
+        bubble_pop_events += 2u;  // Crisp celebratory double-POP SFX on confetti blast!
+    };
+
+    // 2. STEP DODGEABLE 3D PROJECTILES & BOUNCING PLAYER CONFETTI GRENADES!
     for (std::size_t pi = 0; pi < projectiles.size(); ) {
         auto& pr = projectiles[pi];
         pr.ttl -= kSimDt;
+        if (pr.kind == ProjectileKind::ConfettiGrenade && !is_6dof_lvl) {
+            pr.vel.y -= 18.5f * kSimDt;  // Classic Doom/Quake parabolic grenade gravity arc!
+        }
         pr.pos += pr.vel * kSimDt;
         bool remove = (pr.ttl <= 0.0f);
+        i32 grenade_hit = -1;
 
         if (!remove) {
             for (const auto& box : active_colliders) {
                 Vec3 n{};
                 if (push_sphere_out_of_aabb(pr.pos, pr.radius, box, n)) {
-                    if (pr.kind == ProjectileKind::GiftBomb && pr.ttl > 1.2f) {
+                    if (pr.kind == ProjectileKind::ConfettiGrenade) {
+                        pr.vel = (pr.vel - n * (1.62f * dot(pr.vel, n))) * 0.86f;  // Crisp wall/floor bounce!
+                    } else if (pr.kind == ProjectileKind::GiftBomb && pr.ttl > 1.2f) {
                         pr.vel = pr.vel - n * (2.0f * dot(pr.vel, n));
                     } else {
                         remove = true;
@@ -822,17 +919,21 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
         if (!remove && pr.from_ally) {
-            for (auto& t : targets) {
+            for (std::size_t ti = 0; ti < targets.size(); ++ti) {
+                auto& t = targets[ti];
                 if (t.is_ally) continue;
-                if (length(pr.pos - t.pos) <= (t.radius + pr.radius + 0.35f)) {
-                    apply_joy(t, pr.power, pr.pos);
+                f32 hit_pad = (pr.kind == ProjectileKind::ConfettiGrenade) ? 0.65f : 0.35f;
+                if (length(pr.pos - t.pos) <= (t.radius + pr.radius + hit_pad)) {
+                    if (pr.kind == ProjectileKind::ConfettiGrenade) {
+                        grenade_hit = static_cast<i32>(ti);
+                    } else {
+                        apply_joy(t, pr.power, pr.pos);
+                    }
                     remove = true;
                     break;
                 }
             }
         } else if (!remove) {
-            // Check player hit: ankle-height PeppermintWave checks feet (jump clears it!),
-            // while head/chest Snowballs & Darts check crouch-aware upper body (ducking behind cover blocks them!).
             Vec3 hit_ref = (pr.kind == ProjectileKind::PeppermintWave) ? player_pos : player_aim_pos;
             f32 hit_r = (!is_6dof_lvl && fps.crouch_t > 0.5f && pr.kind != ProjectileKind::PeppermintWave) ? 0.56f : 0.72f;
             if (length(pr.pos - hit_ref) <= (pr.radius + hit_r)) {
@@ -841,6 +942,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
         if (remove) {
+            if (pr.kind == ProjectileKind::ConfettiGrenade) {
+                explode_confetti_grenade(pr.pos, pr.power, grenade_hit);
+            }
             projectiles[pi] = projectiles.back();
             projectiles.pop_back();
         } else {
@@ -848,77 +952,103 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // Fire active Friendship Arsenal weapon (with real ammo & auto-fallback to infinite Christmas Flute!)
+    // Fire active Friendship Arsenal weapon (progressive unlocks + dramatically scaled 5-tier damage curve!)
     if (in.fire_pulse && fire_cooldown <= 0.0f) {
-        if (active_weapon == WeaponSlot::CandyThrower && ammo_candy <= 0) active_weapon = WeaponSlot::ChristmasFlute;
-        if (active_weapon == WeaponSlot::PartyPopper && ammo_confetti <= 0) active_weapon = WeaponSlot::ChristmasFlute;
-        if (active_weapon == WeaponSlot::WhippedCreamLauncher && ammo_cream <= 0) active_weapon = WeaponSlot::ChristmasFlute;
-
-        f32 cd_sec = 0.16f;
-        f32 joy_dmg = 40.0f;
-        f32 splash_r = 0.0f;
-        f32 fx_ttl = 0.24f;
-        switch (active_weapon) {
-            case WeaponSlot::ChristmasFlute:       cd_sec = 0.12f; joy_dmg = 24.0f; splash_r = 2.0f; fx_ttl = 0.20f; break;
-            case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg = 38.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy; break;
-            case WeaponSlot::PartyPopper:          cd_sec = 0.42f; joy_dmg = 65.0f; splash_r = 5.5f; fx_ttl = 0.34f; --ammo_confetti; break;
-            case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.55f; joy_dmg = 150.0f; splash_r = 8.5f; fx_ttl = 0.42f; --ammo_cream; break;
-        }
-        if (cocoa_boost) joy_dmg *= 2.0f;
-        fire_cooldown = cd_sec;
-
-        // Exact Crosshair Aim Convergence: cast from live 1P/3P camera crosshair, skipping geometry behind the hero!
-        Vec3 dir     = curr_cam_rot.forward();
-        Vec3 cam_eye = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
-        f32  skip_t  = (curr_tp_t > 0.15f) ? max_val(0.0f, dot(curr_cam_pos - cam_eye, dir) + 0.35f) : 0.0f;
-        Vec3 origin  = cam_eye + dir * skip_t;
-        f32 best_t   = 150.0f;
-
-        for (const auto& box : active_colliders) {
-            f32 t = 0.0f;
-            if (ray_vs_aabb(origin, dir, best_t, box, t)) best_t = t;
+        if (!has_weapon(active_weapon) ||
+            (active_weapon == WeaponSlot::CandyThrower            && ammo_candy    <= 0) ||
+            (active_weapon == WeaponSlot::PartyPopper             && ammo_confetti <= 0) ||
+            (active_weapon == WeaponSlot::ConfettiGrenadeLauncher && ammo_grenade  <= 0) ||
+            (active_weapon == WeaponSlot::WhippedCreamLauncher    && ammo_cream    <= 0)) {
+            active_weapon = WeaponSlot::ChristmasFlute;
         }
 
-        i32 hit_idx = -1;
-        for (std::size_t i = 0; i < targets.size(); ++i) {
-            if (targets[i].is_ally) continue;
-            f32 t = 0.0f;
-            if (ray_vs_sphere(origin, dir, best_t, targets[i].pos, targets[i].radius * 1.25f, t)) {
-                best_t  = t;
-                hit_idx = static_cast<i32>(i);
-            }
-        }
-
-        Vec3 impact = origin + dir * best_t;
-        bool any_hit = false;
-        if (hit_idx >= 0) {
-            apply_joy(targets[static_cast<std::size_t>(hit_idx)], joy_dmg, origin);
-            any_hit = true;
-        }
-        if (splash_r > 0.0f) {
-            for (std::size_t i = 0; i < targets.size(); ++i) {
-                if (static_cast<i32>(i) == hit_idx || targets[i].is_ally) continue;
-                f32 dist = length(targets[i].pos - impact);
-                if (dist <= splash_r) {
-                    apply_joy(targets[i], joy_dmg * (1.0f - dist / (splash_r * 1.25f)), impact);
-                    any_hit = true;
-                }
-            }
-        }
-
-        // Visual muzzle emanates from 1P viewmodel OR directly from the Gingerbread Hero / Pterodactyl Rider's held gun!
+        Vec3 dir    = curr_cam_rot.forward();
         Vec3 muzzle = (curr_tp_t > 0.18f)
                           ? (level.mode == LevelMode::OnFootFPS
                                  ? (curr_body_pos + Vec3{0.0f, 1.05f - fps.crouch_t * 0.36f, 0.0f} + curr_cam_rot.right() * 0.38f + dir * 0.85f)
                                  : (curr_body_pos + curr_cam_rot.up() * 0.95f + curr_cam_rot.right() * 0.30f + dir * 0.95f))
                           : (curr_cam_pos + curr_cam_rot.right() * 0.30f - curr_cam_rot.up() * 0.21f + dir * 0.85f);
-        last_pulse.start      = muzzle;
-        last_pulse.end        = impact;
-        last_pulse.weapon     = active_weapon;
-        last_pulse.ttl        = fx_ttl;
-        last_pulse.max_ttl    = fx_ttl;
-        last_pulse.hit_target = any_hit;
-        weapon_recoil         = 1.0f;
+
+        if (active_weapon == WeaponSlot::ConfettiGrenadeLauncher) {
+            // SLOT 4: Arcing, Physically Bouncing 3D Confetti Grenade Launcher (185 Direct / 145 AoE Joy = 10.3x Flute!)
+            --ammo_grenade;
+            fire_cooldown = 0.56f;
+            weapon_recoil = 1.0f;
+            ProjectileEntity gr{};
+            gr.kind      = ProjectileKind::ConfettiGrenade;
+            gr.pos       = muzzle + dir * 0.35f;
+            gr.vel       = is_6dof_lvl ? (dir * 42.0f) : (dir * 24.0f + Vec3{0.0f, 5.8f, 0.0f});
+            gr.radius    = 0.34f;
+            gr.power     = cocoa_boost ? 370.0f : 185.0f;
+            gr.ttl       = 1.65f;
+            gr.owner_id  = -1;
+            gr.from_ally = true;
+            if (projectiles.size() < 48u) projectiles.push_back(gr);
+            last_pulse.start      = muzzle;
+            last_pulse.end        = muzzle + dir * 2.2f;
+            last_pulse.weapon     = active_weapon;
+            last_pulse.ttl        = 0.16f;
+            last_pulse.max_ttl    = 0.16f;
+            last_pulse.hit_target = false;
+        } else {
+            // 5-Tier Dramatically Scaled Joy Damage Curve:
+            //   1 Flute = 18  |  2 Candy = 42 (2.3x)  |  3 Popper = 92 (5.1x)  |  4 Confetti Grenade = 185 (10.3x)  |  5 Cream BFG = 360 (20x!)
+            f32 cd_sec = 0.14f, joy_dmg = 18.0f, splash_r = 0.0f, fx_ttl = 0.20f;
+            switch (active_weapon) {
+                case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; break;
+                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy; break;
+                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; --ammo_confetti; break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; --ammo_cream; break;
+                case WeaponSlot::ConfettiGrenadeLauncher: break;
+            }
+            if (cocoa_boost) joy_dmg *= 2.0f;
+            fire_cooldown = cd_sec;
+
+            Vec3 cam_eye = (curr_tp_t > 0.15f) ? interpolated_view_pos(1.0f) : curr_cam_pos;
+            f32  skip_t  = (curr_tp_t > 0.15f) ? max_val(0.0f, dot(curr_cam_pos - cam_eye, dir) + 0.35f) : 0.0f;
+            Vec3 origin  = cam_eye + dir * skip_t;
+            f32 best_t   = 150.0f;
+
+            for (const auto& box : active_colliders) {
+                f32 t = 0.0f;
+                if (ray_vs_aabb(origin, dir, best_t, box, t)) best_t = t;
+            }
+
+            i32 hit_idx = -1;
+            for (std::size_t i = 0; i < targets.size(); ++i) {
+                if (targets[i].is_ally) continue;
+                f32 t = 0.0f;
+                if (ray_vs_sphere(origin, dir, best_t, targets[i].pos, targets[i].radius * 1.25f, t)) {
+                    best_t  = t;
+                    hit_idx = static_cast<i32>(i);
+                }
+            }
+
+            Vec3 impact = origin + dir * best_t;
+            bool any_hit = false;
+            if (hit_idx >= 0) {
+                apply_joy(targets[static_cast<std::size_t>(hit_idx)], joy_dmg, origin);
+                any_hit = true;
+            }
+            if (splash_r > 0.0f) {
+                for (std::size_t i = 0; i < targets.size(); ++i) {
+                    if (static_cast<i32>(i) == hit_idx || targets[i].is_ally) continue;
+                    f32 dist = length(targets[i].pos - impact);
+                    if (dist <= splash_r) {
+                        apply_joy(targets[i], joy_dmg * (0.68f * (1.0f - dist / (splash_r * 1.25f))), impact);
+                        any_hit = true;
+                    }
+                }
+            }
+
+            last_pulse.start      = muzzle;
+            last_pulse.end        = impact;
+            last_pulse.weapon     = active_weapon;
+            last_pulse.ttl        = fx_ttl;
+            last_pulse.max_ttl    = fx_ttl;
+            last_pulse.hit_target = any_hit;
+            weapon_recoil         = 1.0f;
+        }
     }
 }
 
@@ -1300,6 +1430,8 @@ void GameWorld::build_dynamic_mesh(
                     Vec3 p = last_pulse.start + d * u + (b_r * std::cos(ang) + b_u * std::sin(ang)) * (spread * u);
                     mesh_add_oriented_box(verts, indices, p, b_r, b_u, -dir, {0.16f * fade, 0.09f * fade, 0.04f}, rainbow[s % 5], MAT_TOY_ENAMEL, 3.8f * fade);
                 }
+            } else if (last_pulse.weapon == WeaponSlot::ConfettiGrenadeLauncher) {
+                mesh_add_sphere(verts, indices, last_pulse.start, {0.28f * fade, 0.28f * fade, 0.28f * fade}, 7, 5, {1.0f, 0.32f, 0.86f}, MAT_TOY_ENAMEL, 4.5f * fade);
             } else {
                 // Whipped Cream Launcher (BFG!): Thick swirling glossy cream mega-stream & giant cream splat!
                 for (int s = 1; s <= 12; ++s) {
@@ -1316,6 +1448,26 @@ void GameWorld::build_dynamic_mesh(
             f32 burst = (last_pulse.hit_target ? 0.55f : 0.26f) * fade;
             Vec3 imp_col = last_pulse.hit_target ? Vec3{1.0f, 0.72f, 0.08f} : Vec3{0.98f, 0.08f, 0.30f};
             mesh_add_sphere(verts, indices, last_pulse.end, {burst, burst, burst}, 8, 6, imp_col, MAT_ORNAMENT_BRASS, 4.5f * fade);
+        }
+    }
+
+    // 2B. Explosive 3D Rainbow Confetti Grenade Burst Clouds & Shockwave Rings!
+    const Vec3 cb_pal[6] = {{1.0f, 0.12f, 0.32f}, {1.0f, 0.82f, 0.10f}, {0.16f, 0.94f, 0.42f}, {0.16f, 0.88f, 1.0f}, {0.98f, 0.22f, 0.88f}, {1.0f, 0.52f, 0.12f}};
+    for (const auto& cb : confetti_bursts) {
+        f32 t    = clamp_val(cb.age / max_val(cb.max_age, 0.01f), 0.0f, 1.0f);
+        f32 fade = 1.0f - t;
+        f32 rad  = 0.8f + t * 5.8f;
+        mesh_add_torus_ring(verts, indices, cb.pos, {1, 0, 0}, {0, 0, 1}, rad, max_val(0.06f, 0.26f * fade), 14, 4, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 5.5f * fade);
+        for (int k = 0; k < 20; ++k) {
+            f32 fk = static_cast<f32>(k);
+            f32 az = fk * 2.39996f + static_cast<f32>(cb.seed % 19u);
+            f32 el = -0.35f + static_cast<f32>(k % 7) * 0.24f;
+            f32 spd = (3.6f + static_cast<f32>((k * 5) % 4) * 1.45f) * t;
+            Vec3 cp = cb.pos + Vec3{std::cos(az) * std::cos(el) * spd, std::sin(el) * spd + 1.4f * t - 2.6f * t * t, std::sin(az) * std::cos(el) * spd};
+            f32 sp = sim_time * 11.0f + fk;
+            Vec3 r{std::cos(sp), std::sin(sp) * 0.5f, -std::sin(sp)};
+            Vec3 u{0.0f, 1.0f, 0.0f};
+            mesh_add_oriented_box(verts, indices, cp, normalize_or(r), u, normalize_or(cross(r, u)), {0.22f * fade, 0.11f * fade, 0.03f}, cb_pal[k % 6], MAT_TOY_ENAMEL, 4.4f * fade);
         }
     }
 
@@ -1420,6 +1572,13 @@ void GameWorld::fill_scene_uniforms(
         ++lc;
         u.light_pos_rad[lc] = Vec4(disco_ball_pos + Vec3{-std::cos(a) * 3.0f, -1.5f, -std::sin(a) * 3.0f}, 36.0f);
         u.light_col_int[lc] = Vec4(dc2, 34.0f * disco_drop_t * beat);
+        ++lc;
+    }
+    if (!confetti_bursts.empty() && lc < 24u) {
+        const auto& cb = confetti_bursts.back();
+        f32 f = clamp_val(1.0f - cb.age / max_val(cb.max_age, 0.01f), 0.0f, 1.0f);
+        u.light_pos_rad[lc] = Vec4(cb.pos, 26.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.45f, 0.88f}, 42.0f * f);
         ++lc;
     }
     for (const auto& t : targets) {

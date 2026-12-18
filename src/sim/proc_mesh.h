@@ -100,30 +100,33 @@ enum class EnemyAiState : u8 {
 };
 
 enum class ProjectileKind : u8 {
-    Snowball       = 0,  // Giggly Elf ranged orb
-    SnowBoulder    = 1,  // Polar Bear 3-way boulder spread
-    IceDart        = 2,  // 6DoF Nasty Bird / Pterodactyl dart
-    GiftBomb       = 3,  // Santa Phase 1 bouncing present
-    PeppermintWave = 4,  // Santa Phase 2 jumpable ring orb
-    AllySparkle    = 5,  // Befriended Ally golden cheer bolt!
+    Snowball        = 0,  // Giggly Elf ranged orb
+    SnowBoulder     = 1,  // Polar Bear 3-way boulder spread
+    IceDart         = 2,  // 6DoF Nasty Bird / Pterodactyl dart
+    GiftBomb        = 3,  // Santa Phase 1 bouncing present
+    PeppermintWave  = 4,  // Santa Phase 2 jumpable ring orb
+    AllySparkle     = 5,  // Befriended Ally golden cheer bolt!
+    ConfettiGrenade = 6,  // Player Slot 4 arcing, bouncing 3D Glitter Confetti Grenade!
 };
 
 enum class WeaponSlot : u8 {
-    ChristmasFlute       = 0,  // Key '1'
-    CandyThrower         = 1,  // Key '2'
-    PartyPopper          = 2,  // Key '3'
-    WhippedCreamLauncher = 3,  // Key '4'
+    ChristmasFlute          = 0,  // Key '1' (Starter — Always owned!)
+    CandyThrower            = 1,  // Key '2' (Unlock in L1)
+    PartyPopper             = 2,  // Key '3' (Unlock in L2)
+    ConfettiGrenadeLauncher = 3,  // Key '4' (Unlock in L3/L4 — Bouncing Confetti Grenades!)
+    WhippedCreamLauncher    = 4,  // Key '5' (Unlock in L5/L6 — Heavy BFG Finisher!)
 };
 
 enum class PickupKind : u8 {
-    PeppermintCandyJar = 0,  // +25 CandyThrower ammo
-    PartyConfettiBox   = 1,  // +8  Party Popper confetti shells
-    WhippedCreamTank   = 2,  // +2  Whipped Cream BFG canisters
-    WarmMilkMug        = 3,  // +30% Crumb Energy
-    GoldenStarCookie   = 4,  // +1  Extra Life (1-UP!)
-    SuperHotCocoa      = 5,  // 10s Turbo Speed + 2x Joy Power
-    UltimateTreatJar   = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
-    BubbleJetpack      = 7,  // Optional Findable Colorful Bubble-Blower Jetpack (or 100% Soap Refill)!
+    PeppermintCandyJar   = 0,  // +25 CandyThrower ammo (unlocks Slot 2!)
+    PartyConfettiBox     = 1,  // +8  Party Popper confetti shells (unlocks Slot 3!)
+    WhippedCreamTank     = 2,  // +2  Whipped Cream BFG canisters (unlocks Slot 5!)
+    WarmMilkMug          = 3,  // +30% Crumb Energy
+    GoldenStarCookie     = 4,  // +1  Extra Life (1-UP!)
+    SuperHotCocoa        = 5,  // 10s Turbo Speed + 2x Joy Power
+    UltimateTreatJar     = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
+    BubbleJetpack        = 7,  // Optional Findable Colorful Bubble-Blower Jetpack (or 100% Soap Refill)!
+    ConfettiGrenadeCrate = 8,  // +6  Confetti Grenades (unlocks Slot 4 Confetti Grenade Launcher!)
 };
 
 // Interactive Duke-Nukem x C64 Demoscene World Situations!

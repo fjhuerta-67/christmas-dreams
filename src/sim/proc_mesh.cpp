@@ -568,6 +568,14 @@ void sculpt_projectile(
         case ProjectileKind::AllySparkle:
             mesh_add_sphere(verts, indices, pos, {0.22f, 0.22f, 0.22f}, 7, 5, {1.0f, 0.86f, 0.20f}, MAT_ORNAMENT_BRASS, 6.2f, -2.0f);
             break;
+        case ProjectileKind::ConfettiGrenade: {
+            // Tumbling Festive Glitter-Confetti Grenade with golden belly-band & sizzling rainbow spark fuse!
+            f32 pulse = 2.6f + 2.2f * std::sin(sim_time * 22.0f);
+            mesh_add_sphere(verts, indices, pos, {0.30f, 0.30f, 0.30f}, 9, 6, {0.98f, 0.16f, 0.72f}, MAT_TOY_ENAMEL, 1.4f, -2.0f);
+            mesh_add_torus_ring(verts, indices, pos, r, u, 0.32f, 0.055f, 12, 4, {1.0f, 0.84f, 0.18f}, MAT_ORNAMENT_BRASS, 3.8f);
+            mesh_add_sphere(verts, indices, pos + u * 0.32f, {0.11f, 0.11f, 0.11f}, 6, 4, {0.22f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, pulse, -2.0f);
+            break;
+        }
     }
 }
 
@@ -628,6 +636,20 @@ void sculpt_weapon_viewmodel(
             mesh_add_torus_ring(verts, indices, p1, cam_r, cam_u, 0.098f, 0.016f, 14, 6, {1.0f, 0.80f, 0.18f}, MAT_ORNAMENT_BRASS, 0.4f);
             if (recoil > 0.2f) {
                 mesh_add_sphere(verts, indices, p1 + cam_f * 0.08f, {0.11f * recoil, 0.11f * recoil, 0.08f * recoil}, 8, 6, {1.0f, 0.55f, 0.12f}, MAT_TOY_ENAMEL, 5.0f);
+            }
+            break;
+        }
+        case WeaponSlot::ConfettiGrenadeLauncher: {
+            // Chunky Revolving 6-Chamber Confetti Grenade Launcher with golden drum & wide festive mortar barrel!
+            Vec3 p0 = base - cam_f * 0.24f;
+            Vec3 p1 = base + cam_f * 0.30f;
+            mesh_add_cylinder(verts, indices, p0, p1, 0.068f, 0.076f, 12, {0.14f, 0.44f, 0.94f}, MAT_TOY_ENAMEL, 0.2f);
+            mesh_add_torus_ring(verts, indices, p1, cam_r, cam_u, 0.080f, 0.016f, 14, 5, {1.0f, 0.82f, 0.18f}, MAT_ORNAMENT_BRASS, 0.9f);
+            Vec3 drum_c = base - cam_u * 0.045f - cam_f * 0.05f;
+            mesh_add_cylinder(verts, indices, drum_c - cam_f * 0.08f, drum_c + cam_f * 0.08f, 0.098f, 0.098f, 12, {1.0f, 0.78f, 0.20f}, MAT_ORNAMENT_BRASS, 0.35f);
+            mesh_add_torus_ring(verts, indices, base + cam_u * 0.09f + cam_f * 0.12f, cam_r, cam_u, 0.038f, 0.008f, 10, 4, {1.0f, 0.24f, 0.82f}, MAT_ORNAMENT_BRASS, 2.8f);
+            if (recoil > 0.2f) {
+                mesh_add_sphere(verts, indices, p1 + cam_f * 0.07f, {0.12f * recoil, 0.12f * recoil, 0.10f * recoil}, 8, 6, {1.0f, 0.32f, 0.86f}, MAT_TOY_ENAMEL, 5.2f);
             }
             break;
         }
@@ -1158,8 +1180,9 @@ void sculpt_pickup(
         case PickupKind::WarmMilkMug:        halo_col = {0.42f, 0.88f, 1.00f}; break;
         case PickupKind::GoldenStarCookie:   halo_col = {1.00f, 0.84f, 0.18f}; break;
         case PickupKind::SuperHotCocoa:      halo_col = {0.22f, 0.96f, 1.00f}; break;
-        case PickupKind::UltimateTreatJar:   halo_col = {1.00f, 0.82f, 0.24f}; break;
-        case PickupKind::BubbleJetpack:      halo_col = {0.24f, 0.96f, 1.00f}; break;
+        case PickupKind::UltimateTreatJar:     halo_col = {1.00f, 0.82f, 0.24f}; break;
+        case PickupKind::BubbleJetpack:        halo_col = {0.24f, 0.96f, 1.00f}; break;
+        case PickupKind::ConfettiGrenadeCrate: halo_col = {1.00f, 0.48f, 0.14f}; break;
     }
     mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, halo_col, MAT_ORNAMENT_BRASS, 3.6f);
 
@@ -1263,6 +1286,18 @@ void sculpt_pickup(
                 f32 a = spin_rad * 1.4f + static_cast<f32>(k) * (kTwoPi / 3.0f);
                 Vec3 bp = pos + u * (0.48f + static_cast<f32>(k) * 0.10f) + Vec3{std::cos(a) * 0.22f, 0.0f, std::sin(a) * 0.22f};
                 mesh_add_sphere(verts, indices, bp, {0.10f, 0.10f, 0.10f}, 7, 5, bc[k], MAT_GLACIAL_ICE, 2.8f, -2.0f);
+            }
+            break;
+        }
+        case PickupKind::ConfettiGrenadeCrate: {
+            // Festive Brass & Cobalt Confetti Grenade Launcher Drum Crate topped with 3 glowing Glitter Grenades!
+            mesh_add_oriented_box(verts, indices, pos - u * 0.14f, r, u, b, {0.38f, 0.22f, 0.30f}, {0.14f, 0.44f, 0.94f}, MAT_TOY_ENAMEL, 0.45f);
+            mesh_add_oriented_box(verts, indices, pos - u * 0.14f, r, u, b, {0.40f, 0.06f, 0.32f}, {1.00f, 0.82f, 0.20f}, MAT_ORNAMENT_BRASS, 1.4f);
+            const Vec3 gc[3] = {{1.0f, 0.18f, 0.72f}, {0.18f, 0.94f, 1.0f}, {1.0f, 0.72f, 0.12f}};
+            for (int k = -1; k <= 1; ++k) {
+                Vec3 gp = pos + u * 0.24f + r * (static_cast<f32>(k) * 0.24f);
+                mesh_add_sphere(verts, indices, gp, {0.14f, 0.14f, 0.14f}, 7, 5, gc[k + 1], MAT_TOY_ENAMEL, 2.2f);
+                mesh_add_torus_ring(verts, indices, gp, r, f, 0.15f, 0.025f, 8, 4, {1.0f, 0.84f, 0.20f}, MAT_ORNAMENT_BRASS, 3.2f);
             }
             break;
         }
@@ -1634,6 +1669,10 @@ void add_held_weapon_3p(
     } else if (slot == WeaponSlot::PartyPopper) {
         mesh_add_cylinder(verts, indices, p0, p1, 0.055f, 0.125f, 10, {0.88f, 0.12f, 0.42f}, MAT_VELVET_WOOL, 0.25f, -1.0f);
         mesh_add_torus_ring(verts, indices, p1, right, up, 0.125f, 0.022f, 10, 4, {1.0f, 0.82f, 0.20f}, MAT_ORNAMENT_BRASS, 0.8f);
+    } else if (slot == WeaponSlot::ConfettiGrenadeLauncher) {
+        mesh_add_cylinder(verts, indices, p0, p1, 0.082f, 0.092f, 10, {0.14f, 0.44f, 0.94f}, MAT_TOY_ENAMEL, 0.30f, -2.0f);
+        mesh_add_cylinder(verts, indices, grip - fwd * 0.06f - up * 0.06f, grip + fwd * 0.14f - up * 0.06f, 0.115f, 0.115f, 10, {1.0f, 0.80f, 0.20f}, MAT_ORNAMENT_BRASS, 0.55f, -2.0f);
+        mesh_add_torus_ring(verts, indices, p1, right, up, 0.095f, 0.020f, 10, 4, {1.0f, 0.28f, 0.86f}, MAT_ORNAMENT_BRASS, 1.6f);
     } else {
         mesh_add_cylinder(verts, indices, p0, p1, 0.095f, 0.070f, 10, {0.92f, 0.96f, 1.00f}, MAT_ORNAMENT_BRASS, 0.30f, -2.0f);
         mesh_add_sphere(verts, indices, grip + up * 0.12f, {0.10f, 0.09f, 0.14f}, 8, 6, {1.0f, 0.98f, 0.94f}, MAT_ICING_CREAM, 0.75f, -1.0f);

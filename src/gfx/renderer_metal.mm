@@ -25,9 +25,16 @@ struct MetalImpl {
     id<MTLRenderPipelineState> pbr_pipeline    = nil;
     id<MTLRenderPipelineState> post_pipeline   = nil;
     id<MTLRenderPipelineState> ui_pipeline     = nil;
+    id<MTLFunction>            post_vs         = nil;
+    id<MTLFunction>            post_fs         = nil;
+    id<MTLFunction>            ui_vs           = nil;
+    id<MTLFunction>            ui_fs           = nil;
     id<MTLDepthStencilState>   depth_sky_eq    = nil;
     id<MTLDepthStencilState>   depth_revz      = nil;
     id<MTLSamplerState>        linear_sampler  = nil;
+
+    bool    supports_edr     = false;
+    HdrMode applied_hdr_mode = HdrMode::Auto;
 
     id<MTLTexture> hdr_tex         = nil;  // Offscreen Linear 16-bit RGBA16Float HDR target!
     id<MTLTexture> depth_tex       = nil;  // Reverse-Z Depth32Float
@@ -71,6 +78,67 @@ void ensure_render_targets(MetalImpl* m, u32 w, u32 h) {
     m->rt_h = h;
 }
 
+bool apply_metal_output_mode(MetalImpl* m, HdrMode mode, u32& out_mode, NSError** out_err) {
+    if (mode != HdrMode::Sdr && m->supports_edr) {
+        m->layer.pixelFormat = MTLPixelFormatRGBA16Float;
+        m->layer.wantsExtendedDynamicRangeContent = YES;
+        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
+        if (cs) {
+            m->layer.colorspace = cs;
+            CGColorSpaceRelease(cs);
+        }
+        out_mode = 2;  // Native Apple Silicon EDR Extended Linear HDR!
+    } else {
+        m->layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+        m->layer.wantsExtendedDynamicRangeContent = NO;
+        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (cs) {
+            m->layer.colorspace = cs;
+            CGColorSpaceRelease(cs);
+        }
+        out_mode = 0;
+    }
+    m->applied_hdr_mode = mode;
+
+    // Rebuild Pass 2 swapchain-format pipelines cleanly so HDR-EDR <-> SDR switches live with zero glitches!
+    {
+        MTLRenderPipelineDescriptor* rpd = [[MTLRenderPipelineDescriptor alloc] init];
+        rpd.vertexFunction                  = m->post_vs;
+        rpd.fragmentFunction                = m->post_fs;
+        rpd.colorAttachments[0].pixelFormat = m->layer.pixelFormat;
+        m->post_pipeline = [m->device newRenderPipelineStateWithDescriptor:rpd error:out_err];
+        if (!m->post_pipeline) return false;
+    }
+    {
+        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+        vd.attributes[0].format      = MTLVertexFormatFloat4;
+        vd.attributes[0].offset      = 0;
+        vd.attributes[0].bufferIndex = kM1MetalVertBufIndex;
+        vd.attributes[1].format      = MTLVertexFormatFloat4;
+        vd.attributes[1].offset      = 16;
+        vd.attributes[1].bufferIndex = kM1MetalVertBufIndex;
+        vd.layouts[kM1MetalVertBufIndex].stride       = sizeof(UiVertex);
+        vd.layouts[kM1MetalVertBufIndex].stepFunction = MTLVertexStepFunctionPerVertex;
+
+        MTLRenderPipelineDescriptor* rpd = [[MTLRenderPipelineDescriptor alloc] init];
+        rpd.vertexFunction                  = m->ui_vs;
+        rpd.fragmentFunction                = m->ui_fs;
+        rpd.vertexDescriptor                = vd;
+        MTLRenderPipelineColorAttachmentDescriptor* ca = rpd.colorAttachments[0];
+        ca.pixelFormat                 = m->layer.pixelFormat;
+        ca.blendingEnabled             = YES;
+        ca.sourceRGBBlendFactor        = MTLBlendFactorSourceAlpha;
+        ca.destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
+        ca.rgbBlendOperation           = MTLBlendOperationAdd;
+        ca.sourceAlphaBlendFactor      = MTLBlendFactorOne;
+        ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        ca.alphaBlendOperation         = MTLBlendOperationAdd;
+        m->ui_pipeline = [m->device newRenderPipelineStateWithDescriptor:rpd error:out_err];
+        if (!m->ui_pipeline) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 const char* RendererMetal::output_mode_label() const {
@@ -106,25 +174,10 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     m->layer.framebufferOnly = YES;
     m->layer.displaySyncEnabled = (cfg.fps_cap != 0) ? YES : NO;
 
-    bool supports_edr = false;
+    m->supports_edr = false;
     NSScreen* scr = [NSScreen mainScreen];
     if (scr && scr.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0) {
-        supports_edr = true;
-    }
-
-    if (cfg.hdr_mode != HdrMode::Sdr && supports_edr) {
-        m->layer.pixelFormat = MTLPixelFormatRGBA16Float;
-        m->layer.wantsExtendedDynamicRangeContent = YES;
-        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
-        if (cs) {
-            m->layer.colorspace = cs;
-            CGColorSpaceRelease(cs);
-        }
-        output_mode = 2;  // Native Apple Silicon EDR Extended Linear HDR!
-    } else {
-        m->layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
-        m->layer.wantsExtendedDynamicRangeContent = NO;
-        output_mode = 0;
+        m->supports_edr = true;
     }
 
     // Demoscene Turbo #6: Unpack LZ4-HC Metal Shading Language source (<0.2 ms at boot, saves ~50 KB!).
@@ -143,11 +196,11 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     id<MTLFunction> sky_fs  = [lib newFunctionWithName:@"sky_fs"];
     id<MTLFunction> pbr_vs  = [lib newFunctionWithName:@"pbr_vs"];
     id<MTLFunction> pbr_fs  = [lib newFunctionWithName:@"pbr_fs"];
-    id<MTLFunction> post_vs = [lib newFunctionWithName:@"post_vs"];
-    id<MTLFunction> post_fs = [lib newFunctionWithName:@"post_fs"];
-    id<MTLFunction> ui_vs   = [lib newFunctionWithName:@"ui_vs"];
-    id<MTLFunction> ui_fs   = [lib newFunctionWithName:@"ui_fs"];
-    if (!sky_vs || !sky_fs || !pbr_vs || !pbr_fs || !post_vs || !post_fs || !ui_vs || !ui_fs) {
+    m->post_vs = [lib newFunctionWithName:@"post_vs"];
+    m->post_fs = [lib newFunctionWithName:@"post_fs"];
+    m->ui_vs   = [lib newFunctionWithName:@"ui_vs"];
+    m->ui_fs   = [lib newFunctionWithName:@"ui_fs"];
+    if (!sky_vs || !sky_fs || !pbr_vs || !pbr_fs || !m->post_vs || !m->post_fs || !m->ui_vs || !m->ui_fs) {
         return fail("Missing M1 entry point(s) in compiled Metal library.");
     }
 
@@ -190,45 +243,9 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
         if (!m->pbr_pipeline) return fail(err ? err.localizedDescription.UTF8String : "PBR pipeline failed.");
     }
 
-    // Pipeline 3: HDR Bloom + Anamorphic Flares + AgX Tone Mapping -> Swapchain
-    {
-        MTLRenderPipelineDescriptor* rpd = [[MTLRenderPipelineDescriptor alloc] init];
-        rpd.vertexFunction                  = post_vs;
-        rpd.fragmentFunction                = post_fs;
-        rpd.colorAttachments[0].pixelFormat = m->layer.pixelFormat;
-        m->post_pipeline = [m->device newRenderPipelineStateWithDescriptor:rpd error:&err];
-        if (!m->post_pipeline) return fail(err ? err.localizedDescription.UTF8String : "Post pipeline failed.");
-    }
-
-    // Pipeline 4: Alpha-Blended 2D Procedural Dashboard HUD & Config Menu -> Swapchain
-    {
-        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
-        vd.attributes[0].format      = MTLVertexFormatFloat4;
-        vd.attributes[0].offset      = 0;
-        vd.attributes[0].bufferIndex = kM1MetalVertBufIndex;
-
-        vd.attributes[1].format      = MTLVertexFormatFloat4;
-        vd.attributes[1].offset      = 16;
-        vd.attributes[1].bufferIndex = kM1MetalVertBufIndex;
-
-        vd.layouts[kM1MetalVertBufIndex].stride       = sizeof(UiVertex);
-        vd.layouts[kM1MetalVertBufIndex].stepFunction = MTLVertexStepFunctionPerVertex;
-
-        MTLRenderPipelineDescriptor* rpd = [[MTLRenderPipelineDescriptor alloc] init];
-        rpd.vertexFunction                  = ui_vs;
-        rpd.fragmentFunction                = ui_fs;
-        rpd.vertexDescriptor                = vd;
-        MTLRenderPipelineColorAttachmentDescriptor* ca = rpd.colorAttachments[0];
-        ca.pixelFormat                 = m->layer.pixelFormat;
-        ca.blendingEnabled             = YES;
-        ca.sourceRGBBlendFactor        = MTLBlendFactorSourceAlpha;
-        ca.destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
-        ca.rgbBlendOperation           = MTLBlendOperationAdd;
-        ca.sourceAlphaBlendFactor      = MTLBlendFactorOne;
-        ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-        ca.alphaBlendOperation         = MTLBlendOperationAdd;
-        m->ui_pipeline = [m->device newRenderPipelineStateWithDescriptor:rpd error:&err];
-        if (!m->ui_pipeline) return fail(err ? err.localizedDescription.UTF8String : "UI pipeline failed.");
+    // Pipelines 3 & 4: HDR Post-Process + Alpha-Blended 2D HUD/Menu configured for live HDR-EDR <-> SDR!
+    if (!apply_metal_output_mode(m, cfg.hdr_mode, output_mode, &err)) {
+        return fail(err ? err.localizedDescription.UTF8String : "Post/UI pipeline failed.");
     }
 
     // Demoscene Turbo #1: Skybox drawn LAST with Reverse-Z depth == 0.0 -> Early-Z skips 60-75% occluded sky pixels!
@@ -253,7 +270,7 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
         m->dyn_vb[i] = [m->device newBufferWithLength:4 * 1024 * 1024 options:MTLResourceStorageModeShared];
         m->dyn_ib[i] = [m->device newBufferWithLength:1 * 1024 * 1024 options:MTLResourceStorageModeShared];
-        m->ui_vb[i]  = [m->device newBufferWithLength:2 * 1024 * 1024 options:MTLResourceStorageModeShared];
+        m->ui_vb[i]  = [m->device newBufferWithLength:6 * 1024 * 1024 options:MTLResourceStorageModeShared];
     }
 
     // Multi-threaded startup procedural PBR texture atlas baking (8 seamless tiles across all M-series cores!).
@@ -310,6 +327,18 @@ bool RendererMetal::draw_frame(
     @autoreleasepool {
         dispatch_semaphore_wait(m->inflight_sem, DISPATCH_TIME_FOREVER);
 
+        // Live-apply HDR-EDR <-> SDR & FPS-cap VSync changes immediately on Apply!
+        if (cfg.hdr_mode != m->applied_hdr_mode) {
+            for (u32 w = 1; w < kMaxFramesInFlight; ++w) dispatch_semaphore_wait(m->inflight_sem, DISPATCH_TIME_FOREVER);
+            NSError* err = nil;
+            apply_metal_output_mode(m, cfg.hdr_mode, output_mode, &err);
+            for (u32 w = 1; w < kMaxFramesInFlight; ++w) dispatch_semaphore_signal(m->inflight_sem);
+        }
+        m->layer.displaySyncEnabled = (cfg.fps_cap != 0) ? YES : NO;
+
+        SceneUniforms u_frame = uniforms;
+        u_frame.flags_pad[0] = (u_frame.flags_pad[0] & ~(3u << 1u)) | ((output_mode & 3u) << 1u);
+
         id<CAMetalDrawable> drawable = [m->layer nextDrawable];
         if (!drawable) {
             dispatch_semaphore_signal(m->inflight_sem);
@@ -356,8 +385,8 @@ bool RendererMetal::draw_frame(
             rp.depthAttachment.clearDepth      = 0.0;  // Reverse-Z!
 
             id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
-            [enc setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
-            [enc setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
+            [enc setVertexBytes:&u_frame length:sizeof(u_frame) atIndex:kM1MetalConstBufIndex];
+            [enc setFragmentBytes:&u_frame length:sizeof(u_frame) atIndex:kM1MetalConstBufIndex];
 
             // 1A: Draw Opaque 3D PBR World FIRST (writes Reverse-Z depth > 0.0)
             [enc setRenderPipelineState:m->pbr_pipeline];
@@ -403,8 +432,8 @@ bool RendererMetal::draw_frame(
             id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
             [enc setRenderPipelineState:m->post_pipeline];
             [enc setCullMode:MTLCullModeNone];
-            [enc setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
-            [enc setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:kM1MetalConstBufIndex];
+            [enc setVertexBytes:&u_frame length:sizeof(u_frame) atIndex:kM1MetalConstBufIndex];
+            [enc setFragmentBytes:&u_frame length:sizeof(u_frame) atIndex:kM1MetalConstBufIndex];
             [enc setFragmentTexture:m->hdr_tex atIndex:kM1MetalPostHdrTexIndex];
             [enc setFragmentSamplerState:m->linear_sampler atIndex:kM1MetalPostSamplerIndex];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];

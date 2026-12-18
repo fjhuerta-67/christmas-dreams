@@ -90,15 +90,37 @@ struct UiBuilder {
         for (const char* p = s; *p; ++p) {
             const u8* col = find_glyph(*p);
             if (col) {
+                u8 rem[5] = {col[0], col[1], col[2], col[3], col[4]};
                 for (int c = 0; c < 5; ++c) {
-                    u8 bits = col[c];
-                    for (int row = 0; row < 7; ++row) {
-                        if (bits & (1u << row)) {
-                            if (shadow) {
-                                quad(cx + (c + 0.5f) * px, y + (row + 0.5f) * py, px * 1.05f, py * 1.05f, 0.02f, 0.02f, 0.04f, a * 0.75f);
-                            }
-                            quad(cx + c * px, y + row * py, px * 1.05f, py * 1.05f, r, g, b, a);
+                    for (int r0 = 0; r0 < 7; ++r0) {
+                        if (!(rem[c] & (1u << r0))) continue;
+                        int vr1 = r0 + 1;
+                        while (vr1 < 7 && (rem[c] & (1u << vr1))) ++vr1;
+                        u8 vmask = static_cast<u8>((1u << vr1) - (1u << r0));
+                        int vc1 = c + 1;
+                        while (vc1 < 5 && ((rem[vc1] & vmask) == vmask)) ++vc1;
+
+                        int hc1 = c + 1;
+                        while (hc1 < 5 && (rem[hc1] & (1u << r0))) ++hc1;
+                        int hr1 = r0 + 1;
+                        while (hr1 < 7) {
+                            bool ok = true;
+                            for (int k = c; k < hc1; ++k) if (!(rem[k] & (1u << hr1))) { ok = false; break; }
+                            if (!ok) break;
+                            ++hr1;
                         }
+
+                        int ec = vc1, er = vr1;
+                        if ((hr1 - r0) * (hc1 - c) > (vr1 - r0) * (vc1 - c)) { ec = hc1; er = hr1; }
+                        u8 cmask = static_cast<u8>((1u << er) - (1u << r0));
+                        for (int k = c; k < ec; ++k) rem[k] = static_cast<u8>(rem[k] & ~cmask);
+
+                        f32 qw = (static_cast<f32>(ec - c) + 0.05f) * px;
+                        f32 qh = (static_cast<f32>(er - r0) + 0.05f) * py;
+                        if (shadow) {
+                            quad(cx + (c + 0.5f) * px, y + (r0 + 0.5f) * py, qw, qh, 0.02f, 0.02f, 0.04f, a * 0.75f);
+                        }
+                        quad(cx + c * px, y + r0 * py, qw, qh, r, g, b, a);
                     }
                 }
             }
@@ -705,8 +727,8 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
     ui.text_wrapped(0.445f, 0.626f, 0.46f, 0.062f, 0.017f, 0.027f, sc.objective, 1.0f, 0.94f, 0.72f);
 
     // Wrapped Controls Quick-Card strictly inside dialogue panel!
-    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [CTRL/C] CROUCH BEHIND COVER | [V] 1P/3P | [M] MAP", 0.76f, 0.88f, 1.0f);
-    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK (IN HOUSES!) | [F9] ENDING", 0.96f, 0.74f, 0.96f);
+    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [1-5] UNLOCK ARSENAL | [CTRL/C] CROUCH | [V] 1P/3P | [M] MAP", 0.76f, 0.88f, 1.0f);
+    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK | FIND DJ BOOTHS & TRIP PLANTS!", 0.96f, 0.74f, 0.96f);
 
     // 5. Pulsing Retro Press-Start Footer!
     f32 pulse = 0.65f + 0.35f * std::sin(t * 6.5f);
@@ -1004,8 +1026,8 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
                 if (typing_field == 1) cfg.window_width  = clamp_val(v, 640u, 7680u);
                 if (typing_field == 2) cfg.window_height = clamp_val(v, 360u, 4320u);
                 cfg.res_preset = ResolutionPreset::Custom;
-                std::snprintf(status_msg, sizeof(status_msg), "CUSTOM RES: %uX%u", cfg.window_width, cfg.window_height);
-                saved_flash = 1.8f;
+                std::snprintf(status_msg, sizeof(status_msg), "CUSTOM %uX%u READY - CLICK APPLY BELOW!", cfg.window_width, cfg.window_height);
+                saved_flash = 3.0f;
             }
             typing_field = 0;
         }
@@ -1016,10 +1038,10 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
     if (ev.nav_up)   cursor = (cursor + count - 1) % count;
     if (ev.nav_down) cursor = (cursor + 1) % count;
 
-    // Optional Mouse Hover & Click over vertical menu rows!
-    if (ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f && ev.mouse_y_01 >= 0.22f && ev.mouse_y_01 <= 0.86f) {
+    // Optional Mouse Hover & Click over vertical menu rows (aligned with list_top = 0.215f)!
+    if (ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f && ev.mouse_y_01 >= 0.215f && ev.mouse_y_01 <= 0.83f) {
         f32 row_h = 0.60f / static_cast<f32>(count);
-        i32 hit = static_cast<i32>((ev.mouse_y_01 - 0.22f) / row_h);
+        i32 hit = static_cast<i32>((ev.mouse_y_01 - 0.215f) / row_h);
         if (hit >= 0 && hit < count) {
             cursor = hit;
         }
@@ -1163,6 +1185,8 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             int p = (static_cast<int>(cfg.res_preset) + (dir != 0 ? dir : 1) + 7) % 7;
             cfg.res_preset = static_cast<ResolutionPreset>(p);
             resolution_preset_dims(cfg.res_preset, cfg.window_width, cfg.window_height);
+            std::snprintf(status_msg, sizeof(status_msg), "SELECTED %uX%u - CLICK [APPLY VIDEO & HDR] BELOW!", cfg.window_width, cfg.window_height);
+            saved_flash = 3.0f;
         } else if (cursor == 6 && activate) {
             typing_field = 1;
             std::snprintf(edit_buf, sizeof(edit_buf), "%u", cfg.window_width);
@@ -1172,6 +1196,9 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         } else if (cursor == 8 && (dir != 0 || activate)) {
             int h = (static_cast<int>(cfg.hdr_mode) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.hdr_mode = static_cast<HdrMode>(h);
+            std::snprintf(status_msg, sizeof(status_msg), "HDR: %s - CLICK [APPLY VIDEO & HDR] BELOW!",
+                          cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR10/EDR" : "AUTO"));
+            saved_flash = 3.0f;
         } else if (cursor == 9 && (dir != 0 || activate)) {
             int q = (static_cast<int>(cfg.graphics_quality) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.graphics_quality = static_cast<GraphicsQuality>(q);
@@ -1196,9 +1223,11 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         } else if (cursor == 15 && activate) {
             act.apply_video_res = true;
             act.save_config_now = true;
-            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u & SAVED!",
-                          cfg.fullscreen ? "FULLSCREEN" : "WINDOWED", cfg.window_width, cfg.window_height);
-            saved_flash = 2.2f;
+            std::snprintf(status_msg, sizeof(status_msg), "APPLIED %s %uX%u (%s) & SAVED!",
+                          cfg.fullscreen ? "FULLSCREEN" : "WINDOWED",
+                          cfg.window_width, cfg.window_height,
+                          cfg.hdr_mode == HdrMode::Sdr ? "SDR" : (cfg.hdr_mode == HdrMode::Hdr10 ? "HDR" : "AUTO"));
+            saved_flash = 2.6f;
         } else if (cursor == 16 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
@@ -1268,11 +1297,11 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
     }
 
-    // Right FPS + HDR + Camera Mode + Automap + Menu Hint
-    std::snprintf(buf, sizeof(buf), "%.0f FPS | %s | [V] %s | [M] MAP | [ESC]",
-                  fps, hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
-    f32 rw = ui.text_width(buf, 0.017f);
-    ui.text(0.986f - rw, 0.017f, 0.017f, buf, 0.90f, 0.96f, 1.00f);
+    // Right FPS + Live 3D Resolution + HDR + Camera Mode + Automap + Menu Hint
+    std::snprintf(buf, sizeof(buf), "%.0f FPS | %uX%u | %s | [V] %s | [M] | [ESC]",
+                  fps, clamp_val(cfg.window_width, 640u, 5120u), clamp_val(cfg.window_height, 360u, 2880u),
+                  hdr_label ? hdr_label : "HDR", world.third_person ? "3P" : "1P");
+    ui.text_fit(0.71f, 0.017f, 0.278f, 0.016f, buf, 0.90f, 0.96f, 1.00f);
 
     // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
     if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
@@ -1442,31 +1471,40 @@ void build_hud_and_menu_ui(
     // CENTER MEDALLION: Animated Classic Doom Gingerbread Man Portrait!
     draw_gingerbread_face(ui, 0.50f, dy + 0.076f, 0.124f, world);
 
-    // RIGHT WING: Friendship Arsenal 4-Weapon Ammo Cards!
+    // RIGHT WING: Progressive 5-Weapon Friendship Arsenal Cards (Flute -> Candy -> Popper -> Confetti Grenade -> Cream BFG)!
     {
-        struct WCard { const char* tag; char ammo[16]; bool active; f32 r, g, b; };
-        WCard cards[4] = {
-            {"1 FLUTE",  "INF", world.active_weapon == WeaponSlot::ChristmasFlute,       1.00f, 0.82f, 0.24f},
-            {"2 CANDY",  "",    world.active_weapon == WeaponSlot::CandyThrower,         0.98f, 0.22f, 0.30f},
-            {"3 POPPER", "",    world.active_weapon == WeaponSlot::PartyPopper,          1.00f, 0.38f, 0.88f},
-            {"4 CREAM",  "",    world.active_weapon == WeaponSlot::WhippedCreamLauncher, 0.96f, 0.98f, 1.00f},
+        struct WCard { WeaponSlot slot; const char* tag; char ammo[12]; f32 r, g, b; };
+        WCard cards[5] = {
+            {WeaponSlot::ChristmasFlute,          "1 FLUTE", "INF", 1.00f, 0.82f, 0.24f},
+            {WeaponSlot::CandyThrower,            "2 CANDY", "",    0.98f, 0.22f, 0.30f},
+            {WeaponSlot::PartyPopper,             "3 POPPR", "",    1.00f, 0.38f, 0.88f},
+            {WeaponSlot::ConfettiGrenadeLauncher, "4 GRNAD", "",    0.26f, 0.96f, 0.72f},
+            {WeaponSlot::WhippedCreamLauncher,    "5 CREAM", "",    0.96f, 0.98f, 1.00f},
         };
         std::snprintf(cards[1].ammo, sizeof(cards[1].ammo), "%d", world.ammo_candy);
         std::snprintf(cards[2].ammo, sizeof(cards[2].ammo), "%d", world.ammo_confetti);
-        std::snprintf(cards[3].ammo, sizeof(cards[3].ammo), "%d", world.ammo_cream);
+        std::snprintf(cards[3].ammo, sizeof(cards[3].ammo), "%d", world.ammo_grenade);
+        std::snprintf(cards[4].ammo, sizeof(cards[4].ammo), "%d", world.ammo_cream);
 
-        for (int k = 0; k < 4; ++k) {
-            f32 cx = 0.605f + static_cast<f32>(k) * 0.095f;
-            f32 cw = 0.088f;
+        for (int k = 0; k < 5; ++k) {
+            f32 cx = 0.592f + static_cast<f32>(k) * 0.080f;
+            f32 cw = 0.075f;
             f32 cy = dy + 0.022f;
             f32 ch = 0.105f;
-            if (cards[k].active) {
+            bool owned  = world.has_weapon(cards[k].slot);
+            bool active = owned && (world.active_weapon == cards[k].slot);
+            if (active) {
                 ui.box_framed(cx, cy, cw, ch, 0.0035f, 1.0f, 0.84f, 0.24f, 1.0f, 0.42f, 0.08f, 0.12f, 0.96f);
+            } else if (owned) {
+                ui.box_framed(cx, cy, cw, ch, 0.0020f, 0.44f, 0.38f, 0.28f, 0.80f, 0.07f, 0.05f, 0.06f, 0.86f);
             } else {
-                ui.box_framed(cx, cy, cw, ch, 0.0020f, 0.42f, 0.34f, 0.24f, 0.75f, 0.07f, 0.05f, 0.06f, 0.85f);
+                ui.box_framed(cx, cy, cw, ch, 0.0015f, 0.22f, 0.24f, 0.30f, 0.52f, 0.04f, 0.04f, 0.06f, 0.65f);
             }
-            ui.text_centered(cx + cw * 0.5f, cy + 0.015f, 0.016f, cards[k].tag, cards[k].r, cards[k].g, cards[k].b);
-            ui.text_centered(cx + cw * 0.5f, cy + 0.052f, 0.032f, cards[k].ammo, 1.0f, 1.0f, 1.0f);
+            f32 dim = owned ? 1.0f : 0.40f;
+            ui.text_centered_fit(cx + cw * 0.5f, cy + 0.015f, cw - 0.008f, 0.015f, cards[k].tag, cards[k].r * dim, cards[k].g * dim, cards[k].b * dim);
+            ui.text_centered_fit(cx + cw * 0.5f, cy + 0.052f, cw - 0.008f, owned ? 0.030f : 0.016f,
+                                 owned ? cards[k].ammo : "LOCK",
+                                 owned ? 1.0f : 0.52f, owned ? 1.0f : 0.58f, owned ? 1.0f : 0.68f);
         }
     }
 
@@ -1542,6 +1580,19 @@ void build_hud_and_menu_ui(
             to_map(world.level.keys[k].pos.x, world.level.keys[k].pos.z, kx, ky);
             ui.dot(kx, ky, 0.008f, col.x, col.y, col.z, 1.0f);
         }
+        // Interactive Party Stations across the Mega-Map (Elf DJ Disco Booths, Hallucination Plants & 8-Bit Gifts!)
+        for (const auto& sp : world.level.special_props) {
+            f32 sx, sy;
+            to_map(sp.pos.x, sp.pos.z, sx, sy);
+            if (sp.kind == SpecialPropKind::ElfDjBooth) {
+                ui.dot(sx, sy, 0.0068f, 1.00f, 0.22f, 0.88f, 0.96f);
+                ui.dot(sx, sy, 0.0032f, 1.00f, 0.90f, 0.24f, 1.00f);
+            } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
+                ui.dot(sx, sy, 0.0062f, 0.24f, 1.00f, 0.42f, 0.95f);
+            } else {
+                ui.dot(sx, sy, 0.0052f, 0.24f, 0.90f, 1.00f, 0.92f);
+            }
+        }
         // Exit Gate / North Pole Map Piece Star!
         Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;
         f32 gx, gy;
@@ -1555,7 +1606,7 @@ void build_hud_and_menu_ui(
         to_map(ppos.x + pfwd.x * 14.0f, ppos.z + pfwd.z * 14.0f, fx, fy);
         ui.dot(fx, fy, 0.0045f, 1.0f, 0.96f, 0.30f, 1.0f);
         ui.dot(px, py, 0.0080f, 1.0f, 1.0f, 1.0f, 1.0f);
-        ui.text_centered(mx0 + mw * 0.5f, my0 + mh - 0.022f, 0.012f, "WHITE:YOU | GRN:EXIT | DOTS:KEYS", 0.78f, 0.90f, 1.0f);
+        ui.text_centered_fit(mx0 + mw * 0.5f, my0 + mh - 0.022f, mw - 0.016f, 0.012f, "WHT:YOU | GRN:EXIT/TRIP | PNK:DJ | KEYS", 0.78f, 0.90f, 1.0f);
     }
 
     // ==================== 5. INTERACTIVE PROCEDURAL CONFIG MENU (ESC / F10) ====================
@@ -1654,7 +1705,7 @@ void build_hud_and_menu_ui(
         }
         std::snprintf(rows[14], sizeof(rows[14]), "   CAMERA VIEW      : < %s > [V]",
                       cfg.third_person ? "3RD-PERSON" : "1ST-PERSON");
-        std::snprintf(rows[15], sizeof(rows[15]), "APPLY VIDEO & SAVE CONFIG.INI");
+        std::snprintf(rows[15], sizeof(rows[15]), ">>> APPLY VIDEO, RES & HDR + SAVE <<<");
         std::snprintf(rows[16], sizeof(rows[16]), "<- BACK TO MAIN MENU");
     }
 
@@ -1665,13 +1716,18 @@ void build_hud_and_menu_ui(
     for (i32 r = 0; r < count; ++r) {
         f32 ry = list_top + static_cast<f32>(r) * row_h;
         bool sel = (r == ui_state.cursor);
+        bool is_apply = (ui_state.page == MenuPage::Advanced && r == 15);
         if (sel) {
-            ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0025f, 1.0f, 0.84f, 0.24f, 1.0f, 0.42f, 0.08f, 0.14f, 0.94f);
-            ui.text(0.205f, ry + row_h * 0.16f, font_h, ">", 1.0f, 0.88f, 0.24f);
-            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 1.0f, 0.98f, 0.92f);
+            ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0025f, 1.0f, 0.84f, 0.24f, 1.0f,
+                          is_apply ? 0.08f : 0.42f, is_apply ? 0.48f : 0.08f, is_apply ? 0.22f : 0.14f, 0.96f);
+            ui.text(0.205f, ry + row_h * 0.16f, font_h, ">", 1.0f, 0.88f, 0.24f, 1.0f, false);
+            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 1.0f, 0.98f, 0.92f, 1.0f, false);
+        } else if (is_apply) {
+            ui.box_framed(0.19f, ry, 0.62f, row_h * 0.86f, 0.0020f, 0.28f, 0.98f, 0.58f, 0.92f, 0.06f, 0.28f, 0.16f, 0.86f);
+            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 0.88f, 1.00f, 0.90f, 1.0f, false);
         } else {
             ui.quad(0.19f, ry, 0.62f, row_h * 0.86f, 0.08f, 0.13f, 0.24f, 0.45f);
-            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 0.78f, 0.88f, 0.98f);
+            ui.text_fit(0.228f, ry + row_h * 0.16f, 0.565f, font_h, rows[r], 0.78f, 0.88f, 0.98f, 1.0f, false);
         }
     }
 

@@ -187,28 +187,26 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.19 (TRUE MEGA-MAPS 2.5x–3.3x Bigger + Watertight All-10-Maps Seal + Roof-Aware 3D Falling Snow!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.20 (Confetti Grenade Launcher, Progressive 5-Weapon Unlocks & Steep Damage, "Next Level" C64 VIC-II Sky Tricks, 4× Disco & Hallucination Stations/Map, Fixed HDR/Apply Video Config!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ + WinMM 48 kHz Audio — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Metal EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New & Fixed in M1.19:**
-          * **TRUE MEGA-MAPS Across ALL 10 Levels (~2.5×–3.3× Bigger! True 5–10 Min Exploration!):**
-            * **Map 1 (\`Peppermint Outpost Mega-Village\`):** Expanded to **312m × 378m** across **7 huge districts** — **3×3** Lower House Maze, **4×4 (16-house!)** East Village Maze, Frozen Igloo Highlands (6 connected Hollow Igloos + 4 Snow Hills), Twin-Skybridge Crossroads, NEW North Evergreen Promenade & Twin Sniper Barracks, Far-North Belltower Citadel, 48 creatures, 3 Bubble-Blower Jetpacks & **5 Hidden Secret Areas**!
-            * **Maps 2, 4, 6, 7, 9, 10 (\`Themed Cross-Axis Mega-Fortresses\`):** Expanded to **332m × 326m** — 4-House South Foyer Boulevard, 120m Mega-West Wing (Sunken Ice Cellar + Far-West Snow Highlands & Red Key Igloo Citadel), 120m Mega-East Wing (**4×4 16-House Maze** + Indoor Blue Key), and **Twin-Chamber 152m North Sanctum & Exit Citadel**, 48 creatures + Bosses & **5 Secret Areas**!
-            * **Maps 3, 5, 8 (\`Pure 6DoF Sky Mega-Canyons\`):** Expanded **3.3× in 3D flight volume** to **360m × 140m × 560m** — **5** Vertical Descent Flight Shafts, **12** Flight Gate Arches, **3** Sky-Train Viaducts, **16** Floating Toy Islands, **20** Hot-Air Balloons, **36** Nasty Birds, **44** Valley Floor Village Props, **30-segment** Aurora River & **5 Hidden Crystal Secret Grottoes**!
-            * **Auto-Scaling Doom Automap (\`M\`):** Dynamically fits every Mega-Map to the exact world bounds!
-          * **100% Watertight Sealed Boundaries Across ALL 10 Maps (BFS Flood-Fill Verified in CI!):** Sealed every open corner junction in Map 1 & all Mega-Maps, added half-thickness corner overlaps, outer perimeter **Jetpack Sky-Cap** barriers, overlapped 6DoF 3D corners, and a void safety net — mathematically verified by 1m×1m BFS flood-fill over **20,000+ reachable tiles per FPS map**!
-          * **Live Roof-Aware 3D Falling Snow (\`L1, L2, L3, L7, L8\`):** Sparkling crystalline 3D snowflakes drift and swirl through outdoor snow villages, blizzards & moonlit 6DoF canyons while staying completely dry inside Enterable Houses, Igloos, Tunnels, Gazebos & warm indoor levels (\`L4, L5, L6, L9, L10\`)!
+          **What's New & Fixed in M1.20:**
+          * **NEW Bouncing 3D Confetti Grenade Launcher (\`Key 4\`, shifting Whipped Cream BFG to \`Key 5\`):** Revolving festive grenade drum fires arcing, floor/wall-bouncing glitter confetti grenades that detonate on direct hit or 1.65s fuse into a huge 7m Rainbow Confetti Cloud + golden shockwave burst!
+          * **Progressive Weapon Unlocks + Steep 5-Tier Joy Damage Curve:** Earn your friendship arsenal level-by-level instead of starting with everything (\`L1\`: start with Flute only, unlock CandyThrower; \`L2\`: unlock Party Popper; \`L3/L4\`: unlock Confetti Grenade Launcher; \`L5/L6\`: unlock Whipped Cream BFG; \`L7–L10\`: full 5-weapon arsenal). Harder weapons hit dramatically harder: **Flute 18 → Candy 42 (2.3×) → Party Popper 92 (5.1×) → Confetti Grenade 185 (10.3×) → Whipped Cream BFG 360 (20×)**!
+          * **4× More Elf DJ Disco Booths & Rainbow Hallucination Plants Across ALL 10 Mega-Maps:** Now **10–11 interactive party stations per Mega-Map** (4 Elf DJ Disco Booths + 4 Rainbow Hallucination Plants + 2–3 Retro 8-Bit Gifts) spread across every village, maze, wing & 6DoF canyon, and marked live on the \`M\` Doom Automap!
+          * **"Next Level" by The Performers (2023) C64 VIC-II Hardware Demoscene Sky Suite:** Authentic **Metallic Raster Bars**, **FLD (Flexible Line Distance)**, **FLI (Flexible Line Interpretation)**, **Tech-Tech** horizontal scanline shearing, and **VSP (Variable Screen Positioning)** scrolling planes woven across all 10 skies — and surging into live overdrive during Disco Party & Hallucination Mode!
+          * **Fixed Disappearing HDR Option + Live Resolution/HDR Apply Button:** Root-caused disappearing \`HDR OUTPUT\` & hidden \`APPLY\` row to 2 MB UI vertex-buffer overflow on the 17-row Advanced Menu; added vertical run-length glyph quad merging (~3× fewer UI vertices) + expanded \`ui_vb\` to 6 MB on both Metal & Vulkan! Highlighted **\`>>> APPLY VIDEO, RES & HDR + SAVE <<<\`** in emerald-gold, added live 3D resolution readout in top HUD, and wired instant live Resolution + HDR10/EDR ↔ SDR switching on both macOS Metal and Windows Vulkan!
 
-          **Controls:** \`F9\` Watch Cartoon Ending • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (find in houses!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF
+          **Controls:** \`1–5\` Progressive Friendship Arsenal (Flute / Candy / Party Popper / Confetti Grenade / Whipped Cream BFG) • \`F9\` Watch Cartoon Ending • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`Tab\` FPS ↔ 6DoF
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.19 TRUE MEGA-MAPS, Watertight Seal & 3D Falling Snow (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.20 Confetti Grenades, Progressive Weapons, C64 Next Level Skies & Fixed HDR/Res Apply (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.19 TRUE MEGA-MAPS, Watertight Seal & 3D Falling Snow (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.20 Confetti Grenades, Progressive Weapons, C64 Next Level Skies & Fixed HDR/Res Apply (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

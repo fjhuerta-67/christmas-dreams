@@ -95,7 +95,8 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x12: g_input->req_weapon      = 0; break;  // 1: Flute
         case 0x13: g_input->req_weapon      = 1; break;  // 2: CandyThrower
         case 0x14: g_input->req_weapon      = 2; break;  // 3: Party Popper
-        case 0x15: g_input->req_weapon      = 3; break;  // 4: Whipped Cream BFG
+        case 0x15: g_input->req_weapon      = 3; break;  // 4: Confetti Grenade Launcher
+        case 0x17: g_input->req_weapon      = 4; break;  // 5: Whipped Cream BFG
         case 0x30: g_input->req_toggle_mode = true; break;  // Tab
         case 0x7A: g_input->req_mode_fps    = true; break;  // F1
         case 0x78: g_input->req_mode_6dof   = true; break;  // F2

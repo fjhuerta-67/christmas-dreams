@@ -131,10 +131,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (kc >= KeyCode::Num0 && kc <= KeyCode::Num9) {
                     g_w32.input->menu_ev.typed_digit = static_cast<char>('0' + (static_cast<int>(kc) - static_cast<int>(KeyCode::Num0)));
                 }
-                if (wp == '1') g_w32.input->req_weapon      = 0;
-                if (wp == '2') g_w32.input->req_weapon      = 1;
-                if (wp == '3') g_w32.input->req_weapon      = 2;
-                if (wp == '4') g_w32.input->req_weapon      = 3;
+                if (wp == '1') g_w32.input->req_weapon      = 0;  // 1: Flute
+                if (wp == '2') g_w32.input->req_weapon      = 1;  // 2: CandyThrower
+                if (wp == '3') g_w32.input->req_weapon      = 2;  // 3: Party Popper
+                if (wp == '4') g_w32.input->req_weapon      = 3;  // 4: Confetti Grenade Launcher
+                if (wp == '5') g_w32.input->req_weapon      = 4;  // 5: Whipped Cream BFG
                 if (wp == VK_TAB)    g_w32.input->req_toggle_mode       = true;
                 if (wp == VK_F1)     g_w32.input->req_mode_fps          = true;
                 if (wp == VK_F2)     g_w32.input->req_mode_6dof         = true;

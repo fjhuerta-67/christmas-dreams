@@ -35,8 +35,12 @@ struct RendererVk {
 
     VkSwapchainKHR             swapchain        = VK_NULL_HANDLE;
     VkFormat                   swapchain_format = VK_FORMAT_B8G8R8A8_SRGB;
+    VkFormat                   post_rp_format   = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR            swapchain_cs     = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     VkExtent2D                 extent           = {1280, 720};
+    VkExtent2D                 hdr_extent       = {1280, 720};
+    HdrMode                    applied_hdr_mode = HdrMode::Auto;
+    bool                       applied_uncapped = false;
     std::vector<VkImage>       swap_images;
     std::vector<VkImageView>   swap_views;
     std::vector<VkFramebuffer> post_fbs;

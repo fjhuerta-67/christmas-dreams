@@ -24,7 +24,7 @@ struct UnifiedInput {
     bool sprint_boost  = false;
     bool level_horizon = false;
     bool fire_pulse    = false;
-    i32  select_weapon = -1;     // 0..3 selects Friendship Arsenal slot (-1 = no change)
+    i32  select_weapon = -1;     // 0..4 selects Friendship Arsenal slot (-1 = no change)
 };
 
 struct TargetEntity {
@@ -85,6 +85,13 @@ struct BubbleParticle {
     bool popped  = false;
 };
 
+struct ConfettiBurst {
+    Vec3 pos;
+    f32  age     = 0.0f;
+    f32  max_age = 0.72f;
+    u32  seed    = 1u;
+};
+
 struct GameWorld {
     LevelData                     level;
     FpsController                 fps;
@@ -93,9 +100,11 @@ struct GameWorld {
     std::vector<PickupEntity>     pickups;
     std::vector<ProjectileEntity> projectiles;
     std::vector<BubbleParticle>   bubbles;
+    std::vector<ConfettiBurst>    confetti_bursts;
     std::vector<bool>             secret_found;
     PulseTracer                   last_pulse{};
-    WeaponSlot                    active_weapon = WeaponSlot::CandyThrower;
+    WeaponSlot                    active_weapon      = WeaponSlot::ChristmasFlute;
+    u8                            weapons_owned_mask = 0x01u;  // Bit 0..4: Flute always owned; earn 2..5 progressively!
 
     // Optional Findable Bubble-Blower Jetpack Equipment + Crisp Popping Event Hook (ready for M3 Audio!)
     bool has_jetpack        = false;
@@ -104,9 +113,10 @@ struct GameWorld {
 
     // Dashboard Ammo, Lives, Non-violent Cookie Crispness & Active Buff Timers!
     i32  lives               = 3;
-    i32  ammo_candy          = 60;   // Max 120 (CandyThrower)
-    i32  ammo_confetti       = 16;   // Max 40  (Party Popper)
-    i32  ammo_cream          = 4;    // Max 12  (Whipped Cream BFG)
+    i32  ammo_candy          = 0;    // Max 120 (CandyThrower — unlock L1!)
+    i32  ammo_confetti       = 0;    // Max 40  (Party Popper — unlock L2!)
+    i32  ammo_grenade        = 0;    // Max 20  (Confetti Grenade Launcher — unlock L3/L4!)
+    i32  ammo_cream          = 0;    // Max 12  (Whipped Cream BFG — unlock L5/L6!)
     f32  crumb_meter         = 100.0f;
     f32  invincible_timer    = 0.0f; // Ultimate Christmas Treat Jar (20s / 15s / 10s / 6s!)
     f32  super_cocoa_timer   = 0.0f; // 10s Turbo Speed + Double Joy Power!
@@ -171,6 +181,7 @@ struct GameWorld {
     f32  current_crt_intensity() const;
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
+    bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }
     const TargetEntity* active_boss() const;
 
     u32         allies_count() const;
