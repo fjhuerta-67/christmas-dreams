@@ -321,7 +321,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(a.level_checksum == b.level_checksum);
         CHECK(a.level_index == lv);
         CHECK(a.secrets.size() >= 5u);
-        CHECK(a.special_props.size() >= 10u);
+        CHECK(a.special_props.size() == 4u);  // M4 Balanced FX: 1 hidden Elf DJ Club + 3 rotating Mode Props!
         CHECK(a.targets.size() >= 36u);
         CHECK(a.vertices.size() > 2000u);
         prev_checksums[lv - 1u] = a.level_checksum;
@@ -330,32 +330,34 @@ void test_dashboard_config_menu_and_treat_jar() {
         }
     }
 
-    // 5. Verify all 4 Interactive World Situations (8-Bit Gift, Low-Crumb CRT TV, Hallucination Plant & Lowering 3D Disco Ball!)
+    // 5. Verify M4 Rebalanced Interactive World Situations (8-Bit 11s, Low-Crumb CRT TV, Short Trip 8.5s, Earned Club Disco 14s, Blizzard Snow 12s!)
     GameWorld fxw{};
     fxw.load_level_index(1u, 20261225ULL);
-    CHECK(fxw.level.special_props.size() >= 10u);
+    CHECK(fxw.level.special_props.size() == 4u);
     auto find_sp = [&](SpecialPropKind k) -> Vec3 {
         for (const auto& sp : fxw.level.special_props) if (sp.kind == k) return sp.pos;
         return {};
     };
-    // Touch #1: Retro 8-Bit Gift -> "8-BIT MODE ACTIVATED!"
+    // Touch #1: Retro 8-Bit Gift -> "8-BIT MODE ACTIVATED! (11S)"
     fxw.fps.pos = find_sp(SpecialPropKind::Retro8BitGift) + Vec3{0.0f, 1.0f, 0.0f};
     fxw.step(idle, cfg);
-    CHECK(fxw.fx_8bit_timer > 19.0f);
-    // Touch #3: Rainbow Hallucination Plant -> "HALLUCINATION MODE!"
-    fxw.fps.pos = find_sp(SpecialPropKind::HallucinationPlant) + Vec3{0.0f, 1.0f, 0.0f};
+    CHECK(fxw.fx_8bit_timer > 10.0f && fxw.fx_8bit_timer <= 11.1f);
+    // Touch #2: Blizzard Snow Crystal -> "BLIZZARD WHITEOUT SNOWSTORM! (12S)"
+    fxw.fps.pos = find_sp(SpecialPropKind::BlizzardCrystal) + Vec3{0.0f, 1.0f, 0.0f};
     fxw.step(idle, cfg);
-    CHECK(fxw.fx_halluc_timer > 19.0f);
-    // Touch #4: Elf DJ Booth -> Lowers 3D Mirror Disco Ball smoothly!
+    CHECK(fxw.fx_snow_timer > 11.0f && fxw.fx_snow_timer <= 12.1f);
+    // Touch #3: Hidden Elf DJ Club -> Lowers 3D Mirror Disco Ball smoothly (14s)!
     fxw.fps.pos = find_sp(SpecialPropKind::ElfDjBooth) + Vec3{0.0f, 1.0f, 0.0f};
     f32 top_y = fxw.disco_anchor_pos.y;
     for (int i = 0; i < 60; ++i) fxw.step(idle, cfg);
-    CHECK(fxw.fx_disco_timer > 22.0f);
+    CHECK(fxw.fx_disco_timer > 12.5f && fxw.fx_disco_timer <= 14.1f);
     CHECK(fxw.disco_drop_t > 0.5f);
     CHECK(fxw.disco_ball_pos.y < top_y - 3.5f);
     // Situation #2: Low Crumb Energy (<= 25%) automatically enables Old-School CRT Television!
     fxw.crumb_meter = 18.0f;
+    fxw.toggle_special_fx(3u);  // Also test punchy 8.5s Hallucination Sugar Rush!
     fxw.step(idle, cfg);
+    CHECK(fxw.fx_halluc_timer > 7.5f && fxw.fx_halluc_timer <= 8.6f);
     CHECK(fxw.current_crt_intensity() > 0.5f);
     SceneUniforms fxu{};
     fxw.fill_scene_uniforms(cfg, fxw.curr_cam_pos, fxw.curr_cam_rot, 16.0f / 9.0f, false, 2, fxu);
@@ -521,10 +523,10 @@ void test_dashboard_config_menu_and_treat_jar() {
         for (int i = 0; i < 40; ++i) crw.step(idle, cfg);
         CHECK(!crw.fps.crouching && crw.fps.eye_position().y > 1.45f);
 
-        // Verify Lush 6DoF Flying Wonderland (Sky Train Viaducts, Hot-Air Balloons, Wreaths, Clouds, Garlands, Pterodactyl Wings!)
+        // Verify Lush *Descent* 3D Voxel Tunnel 6DoF Caverns (Wreath Portals, Shaft Rings, Icicle Chandeliers & Pterodactyl Wings!)
         GameWorld fw{};
         fw.load_level_index(3u, 20261225ULL);
-        CHECK(fw.level.vertices.size() > 35000u);
+        CHECK(fw.level.vertices.size() > 15000u);
         std::vector<PbrVertex> fv;
         std::vector<u32> fi;
         fw.targets.clear();
@@ -601,8 +603,8 @@ void test_dashboard_config_menu_and_treat_jar() {
         for (int i = 0; i < 45; ++i) jw.step(idle, cfg);
         CHECK(jw.fps.grounded && jw.fps.pos.y > 5.0f && jw.fps.pos.y < 5.7f);
 
-        // 11E: Fire the Bubble-Blower Jetpack! Soars above rooftop height, spawns rainbow 3D bubbles & pops them!
-        jw.fps.reset({0.0f, 0.6f, 22.0f}, 0.0f);
+        // 11E: Fire the Bubble-Blower Jetpack in open courtyard sky outside the NW Sniper House! Soars above +4.8m rooftops!
+        jw.fps.reset({-10.0f, 0.6f, -18.0f}, 0.0f);
         f32 peak_jet_y = 0.0f;
         std::size_t max_bubbles = 0;
         for (int i = 0; i < 75; ++i) {
@@ -655,10 +657,10 @@ void test_dashboard_config_menu_and_treat_jar() {
         // 12B: Befriending Santa Claus in L10 triggers campaign_victory -> auto-plays Cartoon Ending!
         CHECK(l10w.campaign_victory);
 
-        // 12C: Rich 6DoF Canyon Wall Pilasters, Cathedral Star Windows, Polar River & Valley Village Floor!
+        // 12C: Rich *Descent* 3D Tunnel Network Caverns (Vertical Elevator Shafts, Wreath Portals, Orientation Rails & Chandeliers!)
         LevelData l3_rich{};
         generate_level_by_index(3u, 20261225ULL, l3_rich);
-        CHECK(l3_rich.vertices.size() > 50000u);
+        CHECK(l3_rich.vertices.size() > 15000u && l3_rich.colliders.size() >= 35u);
 
         // 12D: Old-School Pre-Level Gingerbread Briefing & 5-Scene Limited-Motion Cartoon Ending UI!
         UiState cut_ui{};
@@ -766,9 +768,110 @@ void test_dashboard_config_menu_and_treat_jar() {
             generate_level_by_index(lv, 20261225ULL, ld);
 
             if (ld.mode == LevelMode::Flight6DoF) {
-                // Verify all 6 enclosing 3D canyon walls/floor/ceiling seal the entire 360x140x560m 6DoF Mega-Map!
-                CHECK(ld.colliders.size() >= 6u);
-                CHECK(ld.map_piece_pos.z < -240.0f && ld.spawn_pos.z > 240.0f);
+                // True 3D BFS Flood-Fill on EVERY *Descent* 3D Voxel Tunnel Map (L3, L5, L8)!
+                // Verifies: (1) Watertight 6-face shell (ZERO leaks), (2) Spawn->MapPiece straight line BLOCKED by solid rock,
+                // (3) Key-gated 3D navigability: Spawn -> Red Key -> Blue Key -> (Gold Key on L5/L8) -> Map Piece Reactor Sanctum!
+                constexpr int kGX = 7, kGY = 4, kGZ = 11;
+                constexpr f32 kCell = 24.0f, kHalf = 12.0f;
+                constexpr f32 kHx = kGX * kHalf, kHy = kGY * kHalf, kHz = kGZ * kHalf;
+                auto cc = [&](int x, int y, int z) -> Vec3 {
+                    return {-kHx + (static_cast<f32>(x) + 0.5f) * kCell,
+                            -kHy + (static_cast<f32>(y) + 0.5f) * kCell,
+                            -kHz + (static_cast<f32>(z) + 0.5f) * kCell};
+                };
+                auto cell_of = [&](const Vec3& p, int& ox, int& oy, int& oz) {
+                    ox = clamp_val(static_cast<int>(std::floor((p.x + kHx) / kCell)), 0, kGX - 1);
+                    oy = clamp_val(static_cast<int>(std::floor((p.y + kHy) / kCell)), 0, kGY - 1);
+                    oz = clamp_val(static_cast<int>(std::floor((p.z + kHz) / kCell)), 0, kGZ - 1);
+                };
+                auto blocked_3d = [&](const Vec3& p, u8 owned_keys_mask) -> bool {
+                    for (const auto& b : ld.colliders) {
+                        if (p.x >= b.min.x - 1.5f && p.x <= b.max.x + 1.5f &&
+                            p.y >= b.min.y - 1.5f && p.y <= b.max.y + 1.5f &&
+                            p.z >= b.min.z - 1.5f && p.z <= b.max.z + 1.5f) {
+                            return true;
+                        }
+                    }
+                    for (const auto& dr : ld.locked_doors) {
+                        if ((owned_keys_mask & (1u << static_cast<u8>(dr.color))) != 0u) continue;
+                        const auto& b = dr.closed_box;
+                        if (p.x >= b.min.x - 1.5f && p.x <= b.max.x + 1.5f &&
+                            p.y >= b.min.y - 1.5f && p.y <= b.max.y + 1.5f &&
+                            p.z >= b.min.z - 1.5f && p.z <= b.max.z + 1.5f) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                auto bfs_3d = [&](u8 owned_mask, bool vis_out[kGX][kGY][kGZ]) -> u32 {
+                    for (int x = 0; x < kGX; ++x)
+                        for (int y = 0; y < kGY; ++y)
+                            for (int z = 0; z < kGZ; ++z) vis_out[x][y][z] = false;
+                    int sx, sy, sz;
+                    cell_of(ld.spawn_pos, sx, sy, sz);
+                    struct C3 { int x, y, z; };
+                    std::vector<C3> q;
+                    q.push_back({sx, sy, sz});
+                    vis_out[sx][sy][sz] = true;
+                    static constexpr int dx6[6] = {1, -1, 0, 0, 0, 0};
+                    static constexpr int dy6[6] = {0, 0, 1, -1, 0, 0};
+                    static constexpr int dz6[6] = {0, 0, 0, 0, 1, -1};
+                    for (std::size_t h = 0; h < q.size(); ++h) {
+                        C3 c = q[h];
+                        Vec3 pc = cc(c.x, c.y, c.z);
+                        for (int d = 0; d < 6; ++d) {
+                            int nx = c.x + dx6[d], ny = c.y + dy6[d], nz = c.z + dz6[d];
+                            if (nx < 0 || nx >= kGX || ny < 0 || ny >= kGY || nz < 0 || nz >= kGZ) continue;
+                            if (vis_out[nx][ny][nz]) continue;
+                            Vec3 pn = cc(nx, ny, nz);
+                            if (blocked_3d(pn, owned_mask) || blocked_3d((pc + pn) * 0.5f, owned_mask)) continue;
+                            vis_out[nx][ny][nz] = true;
+                            q.push_back({nx, ny, nz});
+                        }
+                    }
+                    return static_cast<u32>(q.size());
+                };
+                CHECK(ld.colliders.size() >= 35u);
+                CHECK(ld.keys.size() >= 2u && ld.locked_doors.size() >= 2u);
+                // Verify Spawn -> Map Piece straight line is SOLIDLY BLOCKED by Descent rock tunnels!
+                Vec3 seg = ld.map_piece_pos - ld.spawn_pos;
+                f32  seg_d = length(seg);
+                Vec3 sdir  = seg * (1.0f / max_val(seg_d, 0.001f));
+                bool los_blocked = false;
+                for (const auto& b : ld.colliders) {
+                    f32 ht = 0.0f;
+                    if (ray_vs_aabb(ld.spawn_pos, sdir, seg_d, b, ht)) { los_blocked = true; break; }
+                }
+                CHECK(los_blocked);
+
+                // Stage 0 (0 keys): Red Key reachable, Map Piece SEALED behind locked iris bulkheads!
+                bool v3[kGX][kGY][kGZ];
+                u32 c0 = bfs_3d(0u, v3);
+                CHECK(c0 >= 15u);
+                int rkx, rky, rkz, bkx, bky, bkz, mpx, mpy, mpz;
+                cell_of(ld.keys[0].pos, rkx, rky, rkz);
+                cell_of(ld.keys[1].pos, bkx, bky, bkz);
+                cell_of(ld.map_piece_pos, mpx, mpy, mpz);
+                CHECK(v3[rkx][rky][rkz]);       // Red Key reachable in Band 0!
+                CHECK(!v3[bkx][bky][bkz]);      // Blue Key sealed behind Red Iris Bulkhead!
+                CHECK(!v3[mpx][mpy][mpz]);      // Map Piece sealed behind final Iris Bulkhead!
+
+                // Stage 1 (Red Key): Blue Key now reachable, Map Piece still sealed!
+                u32 c1 = bfs_3d(1u << static_cast<u8>(KeyColor::PeppermintRed), v3);
+                CHECK(c1 > c0 && v3[bkx][bky][bkz]);
+                CHECK(!v3[mpx][mpy][mpz]);
+
+                // Stage 2 (All Keys): Map Piece Reactor Sanctum 100% 3D navigable across all 4 vertical floors!
+                u8 all_k = (1u << 0u) | (1u << 1u) | (1u << 2u);
+                u32 c2 = bfs_3d(all_k, v3);
+                CHECK(c2 > c1 && v3[mpx][mpy][mpz]);
+                if (ld.keys.size() >= 3u) {
+                    int gkx, gky, gkz;
+                    cell_of(ld.keys[2].pos, gkx, gky, gkz);
+                    bool v_rb[kGX][kGY][kGZ];
+                    bfs_3d((1u << 0u) | (1u << 1u), v_rb);
+                    CHECK(v_rb[gkx][gky][gkz] && !v_rb[mpx][mpy][mpz]);  // Gold Key unlocked by Blue Door!
+                }
                 continue;
             }
 
@@ -852,18 +955,20 @@ void test_dashboard_config_menu_and_treat_jar() {
 
     // 15. Verify M1.20: Progressive Weapon Unlocks, Confetti Grenade Launcher, 5-Tier Damage, Multi-Disco/Trip & Config HDR/Apply Fix!
     {
-        // 15A: Progressive weapon unlock ladder across campaign levels!
-        GameWorld p1{}, p2{}, p3{}, p5{}, p7{};
+        // 15A: Strict Level-Gated weapon unlock ladder across campaign levels!
+        GameWorld p1{}, p2{}, p3{}, p5{}, p7{}, p8{};
         p1.load_level_index(1u, 20261225ULL);
         p2.load_level_index(2u, 20261225ULL);
         p3.load_level_index(3u, 20261225ULL);
         p5.load_level_index(5u, 20261225ULL);
         p7.load_level_index(7u, 20261225ULL);
+        p8.load_level_index(8u, 20261225ULL);
         CHECK(p1.has_weapon(WeaponSlot::ChristmasFlute) && !p1.has_weapon(WeaponSlot::CandyThrower) && !p1.has_weapon(WeaponSlot::PartyPopper));
         CHECK(p2.has_weapon(WeaponSlot::CandyThrower) && !p2.has_weapon(WeaponSlot::PartyPopper));
         CHECK(p3.has_weapon(WeaponSlot::PartyPopper) && !p3.has_weapon(WeaponSlot::ConfettiGrenadeLauncher));
         CHECK(p5.has_weapon(WeaponSlot::ConfettiGrenadeLauncher) && !p5.has_weapon(WeaponSlot::WhippedCreamLauncher));
-        CHECK(p7.has_weapon(WeaponSlot::WhippedCreamLauncher));
+        CHECK(p7.has_weapon(WeaponSlot::ConfettiGrenadeLauncher) && !p7.has_weapon(WeaponSlot::WhippedCreamLauncher));  // BFG debuts inside L7 Gold Vault!
+        CHECK(p8.has_weapon(WeaponSlot::WhippedCreamLauncher));
 
         // Finding a PeppermintCandyJar on L1 unlocks CandyThrower and auto-equips it!
         bool found_candy_pk = false;
@@ -877,17 +982,17 @@ void test_dashboard_config_menu_and_treat_jar() {
         }
         CHECK(found_candy_pk && p1.has_weapon(WeaponSlot::CandyThrower) && p1.active_weapon == WeaponSlot::CandyThrower);
 
-        // 15B: Bouncing Confetti Grenade Launcher (Slot 4) + Steep 5-Tier Damage Scaling!
+        // 15B: Bouncing Confetti Grenade Launcher (Slot 4) + Steep 5-Tier Damage Scaling (against Flute-vulnerable CandyCane)!
         GameWorld gw{};
-        gw.load_level_index(7u, 20261225ULL);  // Full 5-weapon arsenal unlocked
+        gw.load_level_index(9u, 20261225ULL);  // Full 5-weapon FPS arsenal unlocked
         gw.targets.clear();
-        TargetEntity bear{};
-        bear.kind       = CastKind::PolarBear;
-        bear.max_joy    = 1000.0f;
-        bear.base_pos   = gw.fps.eye_position() + gw.fps.camera_rotation().forward() * 9.0f;
-        bear.pos        = bear.base_pos;
-        bear.patrol_amp = 0.0f;
-        gw.targets.push_back(bear);
+        TargetEntity cane{};
+        cane.kind       = CastKind::CandyCane;
+        cane.max_joy    = 1000.0f;
+        cane.base_pos   = gw.fps.eye_position() + gw.fps.camera_rotation().forward() * 9.0f;
+        cane.pos        = cane.base_pos;
+        cane.patrol_amp = 0.0f;
+        gw.targets.push_back(cane);
 
         // Fire 1 Flute shot (Tier 1)
         gw.active_weapon = WeaponSlot::ChristmasFlute;
@@ -941,16 +1046,15 @@ void test_dashboard_config_menu_and_treat_jar() {
         MenuActions mact = mui.handle_menu(apply_ev, cfg, 0.016f);
         CHECK(mact.apply_video_res && mact.save_config_now);
 
-        // 15D: Every single Mega-Map L1..L10 has >= 4 Elf DJ Disco Booths & >= 4 Rainbow Hallucination Plants!
+        // 15D: M4 Balanced FX — Every single Mega-Map L1..L10 has STRICTLY 1 Hidden Elf DJ Club + 3 Rotating Mode Props (= 4)!
         for (u32 lv = 1u; lv <= 10u; ++lv) {
             LevelData ld{};
             generate_level_by_index(lv, 20261225ULL, ld);
-            u32 dj_cnt = 0, tr_cnt = 0;
+            u32 dj_cnt = 0;
             for (const auto& sp : ld.special_props) {
-                if (sp.kind == SpecialPropKind::ElfDjBooth)       ++dj_cnt;
-                if (sp.kind == SpecialPropKind::HallucinationPlant) ++tr_cnt;
+                if (sp.kind == SpecialPropKind::ElfDjBooth) ++dj_cnt;
             }
-            CHECK(dj_cnt >= 4u && tr_cnt >= 4u);
+            CHECK(dj_cnt == 1u && ld.special_props.size() == 4u);
         }
     }
 
@@ -1231,6 +1335,233 @@ void test_dashboard_config_menu_and_treat_jar() {
         UnifiedInput fire_s{}; fire_s.fire_pulse = true;
         sw.step(fire_s, def_cfg);
         CHECK(!sw.pending_sfx.empty() && sw.pending_sfx[0].kind == SfxKind::WeaponFlute);
+    }
+
+    // 18. Verify M4.0 "The Fun Overhaul": RoomGuard Stealth/Ambush, Strict Weapon Immunities, Scarce Arsenal, 7 FX Modes & 40-60 Hz Adaptive Atmos!
+    {
+        // 18A: ZERO Instant Spawn Rushes across ALL 10 Levels (Sheltered Vestibule & 6DoF Airlock keep enemies in RoomGuard!)
+        for (u32 lv = 1u; lv <= 10u; ++lv) {
+            GameWorld rw{};
+            rw.load_level_index(lv, 20261225ULL);
+            for (int i = 0; i < 120; ++i) rw.step(idle, cfg);  // Stand still at spawn for 2 full seconds!
+            u32 alerted_reg = 0;
+            for (const auto& t : rw.targets) {
+                if (t.alerted && t.kind != CastKind::Pterodactyl && t.kind != CastKind::SantaBoss) ++alerted_reg;
+            }
+            CHECK(alerted_reg == 0u);  // ZERO enemies rush spawn!
+        }
+
+        // Quiet Flute vs Loud Weapon Doom P_NoiseAlert + Doom Key-Pickup Ambush Closet!
+        GameWorld stw{};
+        stw.load_level_index(9u, 20261225ULL);
+        stw.targets.clear();
+        // Place a hidden guard tucked behind a wall 14m to the East (blocked from direct spawn LOS)
+        TargetEntity hidden_guard{};
+        hidden_guard.kind       = CastKind::CandyCane;
+        hidden_guard.base_pos   = stw.fps.pos + Vec3{14.0f, 0.0f, 0.0f};
+        hidden_guard.pos        = hidden_guard.base_pos;
+        hidden_guard.patrol_amp = 2.0f;
+        hidden_guard.max_joy    = 80.0f;
+        hidden_guard.alerted    = false;
+        stw.targets.push_back(hidden_guard);
+        for (int i = 0; i < 45; ++i) stw.step(idle, cfg);
+        CHECK(!stw.targets[0].alerted);  // Still hidden in RoomGuard!
+
+        // Fire QUIET Christmas Flute [1] -> guard remains UNALERTED!
+        stw.active_weapon = WeaponSlot::ChristmasFlute;
+        UnifiedInput fire_q{}; fire_q.fire_pulse = true;
+        stw.step(fire_q, cfg);
+        CHECK(!stw.targets[0].alerted);
+
+        // Fire LOUD Party Popper [3] -> Doom P_NoiseAlert wakes the hidden guard!
+        stw.fire_cooldown = 0.0f;
+        UnifiedInput fire_l{}; fire_l.select_weapon = 2; fire_l.fire_pulse = true;
+        stw.step(fire_l, cfg);
+        CHECK(stw.targets[0].alerted);
+
+        // Doom Key-Pickup Ambush Closet: grabbing a Holiday Key wakes nearby hidden guards & spikes 40 Hz tension!
+        GameWorld kaw{};
+        kaw.load_level_index(2u, 20261225ULL);
+        kaw.targets.clear();
+        TargetEntity closet_g{};
+        closet_g.kind       = CastKind::GigglyElf;
+        closet_g.base_pos   = kaw.level.keys[0].pos + Vec3{12.0f, 0.0f, 0.0f};
+        closet_g.pos        = closet_g.base_pos;
+        closet_g.patrol_amp = 2.0f;
+        closet_g.max_joy    = 80.0f;
+        closet_g.alerted    = false;
+        kaw.targets.push_back(closet_g);
+        kaw.fps.reset(kaw.level.keys[0].pos, 0.0f);
+        kaw.step(idle, cfg);
+        CHECK(kaw.has_key(kaw.level.keys[0].color) && kaw.targets[0].alerted && kaw.ambush_spike_timer > 1.2f);
+
+        // 18B: Strict Weapon-vs-Enemy Immunity Matrix + ArmorRicochet (*TINK-BOING!*)
+        GameWorld imw{};
+        imw.load_level_index(9u, 20261225ULL);
+        auto test_immunity = [&](CastKind kind, WeaponSlot w, f32 dist, bool expect_damage) {
+            imw.targets.clear();
+            imw.pending_sfx.clear();
+            imw.fire_cooldown = 0.0f;
+            TargetEntity e{};
+            e.kind       = kind;
+            e.max_joy    = 500.0f;
+            e.base_pos   = imw.fps.eye_position() + imw.fps.camera_rotation().forward() * dist;
+            e.pos        = e.base_pos;
+            e.patrol_amp = 0.0f;
+            imw.targets.push_back(e);
+            imw.active_weapon = w;
+            UnifiedInput fs{}; fs.fire_pulse = true;
+            imw.step(fs, cfg);
+            bool ricochet = false;
+            for (const auto& s : imw.pending_sfx) if (s.kind == SfxKind::ArmorRicochet) ricochet = true;
+            if (expect_damage) {
+                CHECK(imw.targets[0].joy > 1.0f && !ricochet);
+            } else {
+                CHECK(imw.targets[0].joy < 0.01f && ricochet);
+            }
+        };
+        test_immunity(CastKind::CandyCane, WeaponSlot::ChristmasFlute, 8.0f, true);
+        test_immunity(CastKind::GigglyElf, WeaponSlot::ChristmasFlute, 8.0f, false);  // Elf immune to Flute!
+        test_immunity(CastKind::GigglyElf, WeaponSlot::CandyThrower,   8.0f, true);   // Candy beats Elf!
+        test_immunity(CastKind::Penguin,   WeaponSlot::CandyThrower,   8.0f, false);  // Penguin immune to Candy!
+        test_immunity(CastKind::Penguin,   WeaponSlot::PartyPopper,    8.0f, true);   // Popper beats Penguin!
+        test_immunity(CastKind::PolarBear, WeaponSlot::ChristmasFlute, 8.0f, false);  // Bear immune to Flute!
+        test_immunity(CastKind::PolarBear, WeaponSlot::CandyThrower,   8.0f, false);  // Bear immune to Candy!
+        test_immunity(CastKind::PolarBear, WeaponSlot::PartyPopper,    8.0f, false);  // Bear immune to Popper!
+        test_immunity(CastKind::PolarBear, WeaponSlot::WhippedCreamLauncher, 8.0f, true);  // Cream BFG crushes Bear!
+
+        // 18C: Strict Level-Gated Arsenal (Zero Soft-Locks & Replay Strips Higher Weapons!)
+        LevelData l1d{}, l2d{}, l7d{};
+        generate_level_by_index(1u, 20261225ULL, l1d);
+        generate_level_by_index(2u, 20261225ULL, l2d);
+        generate_level_by_index(7u, 20261225ULL, l7d);
+        for (const auto& pk : l1d.pickups) {
+            CHECK(pk.kind != PickupKind::PartyConfettiBox && pk.kind != PickupKind::ConfettiGrenadeCrate && pk.kind != PickupKind::WhippedCreamTank);
+        }
+        for (const auto& t : l1d.targets) {
+            CHECK(t.kind == CastKind::CandyCane || t.kind == CastKind::GigglyElf);  // L1 zero unwinnable foes!
+        }
+        for (const auto& pk : l2d.pickups) {
+            CHECK(pk.kind != PickupKind::ConfettiGrenadeCrate && pk.kind != PickupKind::WhippedCreamTank);
+        }
+        bool l7_has_bfg_vault = false;
+        for (const auto& pk : l7d.pickups) if (pk.kind == PickupKind::WhippedCreamTank) l7_has_bfg_vault = true;
+        CHECK(l7_has_bfg_vault);
+        GameWorld stripw{};
+        stripw.load_level_index(8u, 20261225ULL);
+        CHECK(stripw.has_weapon(WeaponSlot::WhippedCreamLauncher));
+        stripw.load_level_index(1u, 20261225ULL);
+        CHECK(stripw.has_weapon(WeaponSlot::ChristmasFlute) && !stripw.has_weapon(WeaponSlot::CandyThrower) && !stripw.has_weapon(WeaponSlot::WhippedCreamLauncher));
+
+        // 18D: All 7 Reality-Bending FX Modes + F4 Cycle + flags_pad[1] Packing + Indoor Blizzard Snow!
+        GameWorld m4fx{};
+        m4fx.load_level_index(4u, 20261225ULL);  // Dry indoor factory!
+        m4fx.targets.clear(); m4fx.pickups.clear(); m4fx.level.special_props.clear();
+        m4fx.level.keys.clear(); m4fx.level.locked_doors.clear();
+        std::vector<PbrVertex> dry_v, bliz_v;
+        std::vector<u32> dry_i, bliz_i;
+        m4fx.build_dynamic_mesh(m4fx.curr_cam_pos, m4fx.curr_cam_rot, dry_v, dry_i);
+
+        // Activate Blizzard (5), Noir (6), Flat 2D (7) -> check flags_pad[1] byte packing & indoor blizzard snow!
+        m4fx.toggle_special_fx(5u);
+        m4fx.toggle_special_fx(6u);
+        m4fx.toggle_special_fx(7u);
+        m4fx.step(idle, cfg);
+        SceneUniforms u4{};
+        m4fx.fill_scene_uniforms(cfg, m4fx.curr_cam_pos, m4fx.curr_cam_rot, 16.0f / 9.0f, false, 2, u4);
+        CHECK((u4.flags_pad[1] & 0xFFu) > 200u);          // Blizzard Snowstorm weight packed!
+        CHECK(((u4.flags_pad[1] >> 8u) & 0xFFu) > 200u);  // 1940s Holiday Noir B&W packed!
+        CHECK(((u4.flags_pad[1] >> 16u) & 0xFFu) > 200u); // Flat 2D Comic Mode packed!
+        m4fx.build_dynamic_mesh(m4fx.curr_cam_pos, m4fx.curr_cam_rot, bliz_v, bliz_i);
+        CHECK(bliz_v.size() > dry_v.size() + 180u);       // Dense Blizzard 3D Snowstorm active even indoors!
+        // Cycle all 7 modes + All-Off (8 presses total) via F4 (slot 8) cleanly back to 0!
+        for (int c = 0; c < 8; ++c) m4fx.toggle_special_fx(8u);
+        CHECK(m4fx.fx_cycle_cursor == 0u);
+
+        // 18E: Adaptive Home-Theater 40-60 Hz Low-Vitality Heartbeat, 40 Hz Danger Tension, Concert-Pitch Tempo & Visual-Matched FX Audio!
+        GameWorld atw{};
+        atw.load_level_index(10u, 20261225ULL);
+        atw.crumb_meter = 15.0f;  // Critical low vitality -> strong 40-60 Hz LUB-DUB heartbeat + CRT RGB pink noise!
+        atw.fx_halluc_timer = 6.0f;
+        atw.fx_noir_timer   = 6.0f;
+        // Move Santa close to trigger boss atmosphere telemetry
+        atw.targets.back().pos = atw.fps.pos + Vec3{18.0f, 0.0f, 0.0f};
+        AudioAtmosphere aa = atw.compute_audio_atmosphere(true);
+        CHECK(aa.low_vitality > 0.80f);
+        CHECK(aa.boss > 0.65f && aa.has_threat);
+        CHECK(aa.fx_halluc > 0.90f && aa.fx_crt_rgb > 0.50f && aa.fx_noir > 0.90f);
+        // Inactive during pause menu / cutscenes -> clean silence!
+        AudioAtmosphere aa_menu = atw.compute_audio_atmosphere(false);
+        CHECK(aa_menu.low_vitality == 0.0f && aa_menu.boss == 0.0f && aa_menu.fx_halluc == 0.0f);
+
+        // 1) Dynamic Concert-Pitch Tempo Escalation: Danger+Boss advances music_position_samples() faster than Calm!
+        SoundEngine se_calm{}, se_tense{};
+        se_calm.set_volumes(0.95f, 0.85f, 0.0f);
+        se_tense.set_volumes(0.95f, 0.85f, 0.0f);
+        se_calm.set_track(MusicTrack::Level1_JingleBells);
+        se_tense.set_track(MusicTrack::Level1_JingleBells);
+        AudioAtmosphere calm_a{}, tense_a{};
+        tense_a.tension = 0.95f;
+        tense_a.boss    = 1.00f;
+        se_calm.set_atmosphere(calm_a);
+        se_tense.set_atmosphere(tense_a);
+        std::vector<f32> abuf(24000u * 12u, 0.0f);  // 0.5s @ 48 kHz 7.1.4!
+        se_calm.render_interleaved_f32(abuf.data(), 24000u, 12u, SpatialAudioMode::Spherical);
+        se_tense.render_interleaved_f32(abuf.data(), 24000u, 12u, SpatialAudioMode::Spherical);
+        CHECK(se_tense.music_position_samples() > se_calm.music_position_samples() * 1.14);  // Smooth tempo acceleration!
+
+        // 2) Low-Vitality 40-60 Hz LFE Heartbeat & 40 Hz Danger Swell pump pure sub-bass straight into .1 LFE (ch[3])!
+        SoundEngine se_hb{};
+        se_hb.set_volumes(1.0f, 0.0f, 0.0f);  // Music & SFX muted -> isolate pure Atmosphere LFE!
+        se_hb.set_track(MusicTrack::Silent);
+        AudioAtmosphere hb_a{};
+        hb_a.low_vitality = 1.0f;
+        hb_a.tension      = 0.85f;
+        hb_a.has_threat   = true;
+        hb_a.threat_pos   = {8.0f, 0.0f, 0.0f};  // Hidden threat lurking to player's RIGHT (+X)!
+        ListenerPose alp{}; alp.pos = {0, 0, 0}; alp.rot = Quat::identity();
+        se_hb.set_listener(alp);
+        se_hb.set_atmosphere(hb_a);
+        se_hb.render_interleaved_f32(abuf.data(), 24000u, 12u, SpatialAudioMode::Spherical);
+        f32 hb_lfe_e = 0.0f, drone_l_e = 0.0f, drone_r_e = 0.0f;
+        for (u32 f = 0; f < 24000u; ++f) {
+            f32 s = abuf[f * 12u + 3u];
+            hb_lfe_e += s * s;
+            drone_l_e += abuf[f * 12u + 6u] * abuf[f * 12u + 6u];  // Side-Left
+            drone_r_e += abuf[f * 12u + 7u] * abuf[f * 12u + 7u];  // Side-Right
+        }
+        CHECK(hb_lfe_e > 18.0f);            // Visceral 40-60 Hz heartbeat + 40 Hz swell on Home Theater .1 LFE!
+        CHECK(drone_r_e > drone_l_e * 2.5f); // Spherical foreboding drone localizes strongly to Right surround!
+
+        // 3) Hallucination Mode: Dual 360-deg Circling Doppler Swooshes across Surrounds & Overhead Ceiling Atmos!
+        SoundEngine se_hal{};
+        se_hal.set_volumes(1.0f, 0.0f, 0.0f);
+        se_hal.set_track(MusicTrack::Silent);
+        AudioAtmosphere hal_a{}; hal_a.fx_halluc = 1.0f;
+        se_hal.set_atmosphere(hal_a);
+        se_hal.render_interleaved_f32(abuf.data(), 24000u, 12u, SpatialAudioMode::Spherical);
+        f32 sur_e = 0.0f, ceil_e = 0.0f;
+        for (u32 f = 0; f < 24000u; ++f) {
+            for (u32 c = 4u; c <= 7u; ++c)  sur_e  += abuf[f * 12u + c] * abuf[f * 12u + c];
+            for (u32 c = 8u; c <= 11u; ++c) ceil_e += abuf[f * 12u + c] * abuf[f * 12u + c];
+        }
+        CHECK(sur_e > 0.25f && ceil_e > 0.20f);  // Audible swirling swooshes orbiting surrounds & ceiling!
+
+        // 4) Classic CRT / RGB Mode: Warm Voss Pink Noise (low-freq energy > high-freq diff energy) + 60 Hz Hum!
+        SoundEngine se_crt{};
+        se_crt.set_volumes(1.0f, 0.0f, 0.0f);
+        se_crt.set_track(MusicTrack::Silent);
+        AudioAtmosphere crt_a{}; crt_a.fx_crt_rgb = 1.0f;
+        se_crt.set_atmosphere(crt_a);
+        se_crt.render_interleaved_f32(abuf.data(), 24000u, 12u, SpatialAudioMode::Spherical);
+        f32 sig_e = 0.0f, diff_e = 0.0f, prev_s = 0.0f;
+        for (u32 f = 0; f < 24000u; ++f) {
+            f32 s = abuf[f * 12u + 0u];
+            sig_e  += s * s;
+            diff_e += (s - prev_s) * (s - prev_s);
+            prev_s = s;
+        }
+        CHECK(sig_e > 0.25f && sig_e > diff_e * 1.8f);  // True warm pink-noise spectral tilt (not harsh white static)!
     }
 }
 

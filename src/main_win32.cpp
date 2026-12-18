@@ -316,6 +316,7 @@ int main() {
             lpose.biome = AcousticBiome::SnowPlaza;
         }
         audio.set_listener(lpose);
+        audio.set_atmosphere(world.compute_audio_atmosphere(!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None));
         for (const auto& ev : world.pending_sfx) {
             audio.push_event(ev);
         }

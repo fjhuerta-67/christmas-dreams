@@ -14,18 +14,57 @@ bool level_has_falling_snow(u32 lvl) {
     return (lvl == 1u || lvl == 2u || lvl == 3u || lvl == 7u || lvl == 8u);
 }
 
-// Progressive Doom-style Friendship Arsenal unlock baseline per level:
-//   L1: Flute ONLY (find CandyThrower in L1!)
-//   L2: Flute + Candy (find Party Popper in L2!)
-//   L3-L4: + Party Popper (find Confetti Grenade Launcher in L3/L4!)
-//   L5-L6: + Confetti Grenade Launcher (find Whipped Cream BFG in L5/L6!)
-//   L7-L10: Full 5-weapon Friendship Arsenal!
+// Strict Level-Gated Doom-style Friendship Arsenal progression:
+//   L1: Flute ONLY (unlock CandyThrower [2] inside House #2; weapons 3-5 DO NOT spawn!)
+//   L2: Flute + Candy (unlock Party Popper [3] inside Red-Key Armory; weapons 4-5 DO NOT spawn!)
+//   L3-L4: + Party Popper (unlock Confetti Grenade Launcher [4] in guarded vault; BFG locked!)
+//   L5-L7: + Confetti Grenade Launcher (Whipped Cream BFG [5] debuts inside L7 Gold-Key Glacier Vault!)
+//   L8-L10: Full 5-weapon Friendship Arsenal with scarce heavy ammo!
 u8 baseline_weapons_for_level(u32 lvl) {
     if (lvl <= 1u) return 0x01u;
     if (lvl == 2u) return 0x03u;
     if (lvl <= 4u) return 0x07u;
-    if (lvl <= 6u) return 0x0Fu;
+    if (lvl <= 7u) return 0x0Fu;
     return 0x1Fu;
+}
+
+u8 max_weapons_for_level(u32 lvl) {
+    if (lvl <= 1u) return 0x03u;  // L1: max Flute + Candy
+    if (lvl == 2u) return 0x07u;  // L2: max Flute + Candy + Popper
+    if (lvl <= 6u) return 0x0Fu;  // L3-L6: max up to Confetti Grenade Launcher
+    return 0x1Fu;                 // L7-L10: BFG unlocked!
+}
+
+u32 count_wall_blocks(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) {
+    Vec3 d = b - a;
+    f32 dist = length(d);
+    if (dist < 0.25f) return 0u;
+    Vec3 dir = d * (1.0f / dist);
+    u32 hits = 0u;
+    f32 t = 0.0f;
+    for (const auto& box : cols) {
+        if (box.max.y - box.min.y < 1.55f) continue;  // Low cover/stairs never muffle loud weapons!
+        if (ray_vs_aabb(a, dir, dist - 0.4f, box, t)) {
+            ++hits;
+            if (hits >= 2u) return hits;
+        }
+    }
+    return hits;
+}
+
+const char* immunity_hint_for_cast(CastKind k, u32 boss_phase) {
+    switch (k) {
+        case CastKind::GigglyElf:
+        case CastKind::NastyBird:   return "ARMORED! FLUTE BOUNCED - USE [2] CANDY OR HIGHER!";
+        case CastKind::Penguin:     return "TOUGH PENGUIN! USE [3] PARTY POPPER OR HIGHER!";
+        case CastKind::Reindeer:    return "HEAVY ANTLERS! USE [4] GRENADE, [5] CREAM OR CLOSE [3]!";
+        case CastKind::PolarBear:   return "POLAR BEAR ARMOR! USE [4] GRENADE OR [5] CREAM BFG!";
+        case CastKind::Pterodactyl: return "CRYSTAL SCALES! USE [3] POPPER OR HIGHER!";
+        case CastKind::SantaBoss:   return (boss_phase >= 3u) ? "SANTA PHASE 3 SHIELD! USE [4] GRENADE OR [5] CREAM!"
+                                                              : "SANTA ARMOR! USE [3] POPPER, [4] GRENADE OR [5] CREAM!";
+        case CastKind::CandyCane:   break;
+    }
+    return "SWITCH TO A STRONGER WEAPON!";
 }
 
 bool enemy_has_los(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) {
@@ -58,6 +97,30 @@ bool move_enemy_solid(Vec3& pos, f32 radius, const Vec3& delta, const std::vecto
 
 }  // namespace
 
+bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase, f32 hit_dist) {
+    switch (kind) {
+        case CastKind::CandyCane:
+            return true;  // Vulnerable to ALL weapons (1..5) — ideal stealth Flute target!
+        case CastKind::GigglyElf:
+        case CastKind::NastyBird:
+            return weapon != WeaponSlot::ChristmasFlute;  // Immune to Flute [1]; needs Candy [2]+!
+        case CastKind::Penguin:
+        case CastKind::Pterodactyl:
+            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::PartyPopper);  // Needs Popper [3]+!
+        case CastKind::Reindeer:
+            if (static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher)) return true;
+            return (weapon == WeaponSlot::PartyPopper) && (hit_dist <= 9.5f);  // Close point-blank Popper or [4]/[5]!
+        case CastKind::PolarBear:
+            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher);  // [4]/[5] ONLY!
+        case CastKind::SantaBoss:
+            if (boss_phase >= 3u) {
+                return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::ConfettiGrenadeLauncher);
+            }
+            return static_cast<u8>(weapon) >= static_cast<u8>(WeaponSlot::PartyPopper);
+    }
+    return true;
+}
+
 void GameWorld::load_level(LevelMode mode, u64 seed) {
     load_level_index(mode == LevelMode::Flight6DoF ? 3u : 1u, seed, PickupRuleMode::All7Standard);
 }
@@ -72,12 +135,15 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     targets.reserve(level.targets.size());
     for (const auto& sp : level.targets) {
         TargetEntity e{};
-        e.kind         = sp.kind;
-        e.base_pos     = sp.pos;
-        e.pos          = sp.pos;
-        e.patrol_axis  = sp.patrol_axis;
-        e.patrol_amp   = sp.patrol_amp;
-        e.patrol_speed = sp.patrol_speed;
+        e.kind            = sp.kind;
+        e.ai_state        = EnemyAiState::RoomGuard;
+        e.alerted         = false;
+        e.los_lost_timer  = 0.0f;
+        e.base_pos        = sp.pos;
+        e.pos             = sp.pos;
+        e.patrol_axis     = sp.patrol_axis;
+        e.patrol_amp      = sp.patrol_amp;
+        e.patrol_speed    = sp.patrol_speed;
         e.radius          = sp.radius;
         e.max_joy         = sp.max_joy;
         e.attack_cooldown = 1.1f + static_cast<f32>(targets.size() % 5) * 0.35f;
@@ -141,19 +207,26 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
 
-    // Progressive weapon unlock: L1 starts with Flute ONLY; advancing levels preserves earned weapons!
+    // Strict Level-Gated Arsenal: replaying/jumping to an earlier level strips higher-tier weapons!
     u8 base_w = baseline_weapons_for_level(level.level_index);
-    weapons_owned_mask = (level.level_index <= 1u) ? 0x01u : static_cast<u8>(weapons_owned_mask | base_w);
+    u8 cap_w  = max_weapons_for_level(level.level_index);
+    if (level.level_index <= 1u || level.level_index < loaded_level_index || loaded_level_index == 0u) {
+        weapons_owned_mask = base_w;
+    } else {
+        weapons_owned_mask = static_cast<u8>((weapons_owned_mask | base_w) & cap_w);
+    }
+    loaded_level_index = level.level_index;
+    ricochet_hint_cd   = 0.0f;
     if (!has_weapon(active_weapon)) {
         active_weapon = WeaponSlot::ChristmasFlute;
     }
 
     last_pulse          = {};
     lives               = 3;
-    ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? max_val(ammo_candy, 50)   : 0;
-    ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? max_val(ammo_confetti, 14): 0;
-    ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? max_val(ammo_grenade, 6)  : 0;
-    ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? max_val(ammo_cream, 4)    : 0;
+    ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? clamp_val(max_val(ammo_candy, 36), 0, 120)   : 0;
+    ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? clamp_val(max_val(ammo_confetti, 10), 0, 40) : 0;
+    ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? clamp_val(max_val(ammo_grenade, 6), 0, 20)   : 0;
+    ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? clamp_val(max_val(ammo_cream, 3), 0, 12)     : 0;
     crumb_meter         = 100.0f;
     invincible_timer    = 0.0f;
     super_cocoa_timer   = 0.0f;
@@ -161,6 +234,11 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     fx_crt_test_timer   = 0.0f;
     fx_halluc_timer     = 0.0f;
     fx_disco_timer      = 0.0f;
+    fx_snow_timer       = 0.0f;
+    fx_noir_timer       = 0.0f;
+    fx_2d_timer         = 0.0f;
+    blizzard_wind_cd    = 0.0f;
+    fx_cycle_cursor     = 0u;
     disco_drop_t        = 0.0f;
     disco_anchor_pos    = {0.0f, 14.5f, 0.0f};
     disco_ball_pos      = disco_anchor_pos;
@@ -172,6 +250,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         }
     }
     low_crumb_tv_alert  = false;
+    ambush_spike_timer  = 0.0f;
     nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
@@ -237,7 +316,8 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     confetti_bursts.clear();
     eaten_crumbs.clear();
     pending_sfx.clear();
-    voice_chatter_cd = 0.8f;
+    voice_chatter_cd    = 0.8f;
+    ambush_spike_timer  = 0.0f;
     secret_found.clear();
     special_cooldown.clear();
     key_collected.clear();
@@ -356,6 +436,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     fx_crt_test_timer   = max_val(0.0f, fx_crt_test_timer - kSimDt);
     fx_halluc_timer     = max_val(0.0f, fx_halluc_timer - kSimDt);
     fx_disco_timer      = max_val(0.0f, fx_disco_timer - kSimDt);
+    fx_snow_timer       = max_val(0.0f, fx_snow_timer - kSimDt);
+    fx_noir_timer       = max_val(0.0f, fx_noir_timer - kSimDt);
+    fx_2d_timer         = max_val(0.0f, fx_2d_timer - kSimDt);
+    blizzard_wind_cd    = max_val(0.0f, blizzard_wind_cd - kSimDt);
+    ambush_spike_timer  = max_val(0.0f, ambush_spike_timer - kSimDt);
+    ricochet_hint_cd    = max_val(0.0f, ricochet_hint_cd - kSimDt);
     nibble_cooldown     = max_val(0.0f, nibble_cooldown - kSimDt);
     face_happy_timer    = max_val(0.0f, face_happy_timer - kSimDt);
     face_hurt_timer     = max_val(0.0f, face_hurt_timer - kSimDt);
@@ -375,8 +461,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             active_weapon = req;
         } else {
             static const char* kLockHint[5] = {
-                "", "FIND CANDYTHROWER IN L1!", "FIND PARTY POPPER IN L2+!",
-                "FIND CONFETTI GRENADE LAUNCHER IN L3+!", "FIND WHIPPED CREAM BFG IN L5+!"
+                "", "FIND CANDYTHROWER [2] INSIDE HOUSE #2 (L1)!", "FIND PARTY POPPER [3] IN RED-KEY ARMORY (L2)!",
+                "FIND CONFETTI GRENADE [4] IN L3/L4 VAULT!", "FIND WHIPPED CREAM BFG [5] IN L7 GOLD VAULT!"
             };
             std::snprintf(pickup_banner, sizeof(pickup_banner), "LOCKED! %s", kLockHint[in.select_weapon]);
             pickup_banner_timer = 2.4f;
@@ -819,7 +905,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         std::snprintf(pickup_banner, sizeof(pickup_banner), "EXIT GATE REACHED! PRESS ] FOR NEXT LEVEL!");
     }
 
-    // Classic Doom Holiday Key Collection (Peppermint Red, Glacier Blue, Golden Star)!
+    // Classic Doom Holiday Key Collection + Doom Key-Pickup Ambush Closet Wake-Up!
     const f32 key_r = (level.mode == LevelMode::OnFootFPS) ? 2.6f : 6.0f;
     for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
         if (key_collected[k]) continue;
@@ -829,7 +915,27 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             face_happy_timer     = 2.2f;
             pickup_banner_timer  = 3.4f;
             emit_sfx(SfxKind::KeyFanfare, level.keys[k].pos, {}, 1.05f, 1.0f, true);
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "GOT THE %s!", key_color_name(level.keys[k].color));
+            // Classic Doom Key-Pickup Ambush Closet: wake nearby unalerted guards on the same floor/tunnel!
+            u32 woke = 0u;
+            const f32 amb_r  = (level.mode == LevelMode::OnFootFPS) ? 26.0f : 34.0f;
+            const f32 amb_dy = (level.mode == LevelMode::OnFootFPS) ? 5.5f  : 26.0f;
+            for (auto& g : targets) {
+                if (g.is_ally || g.alerted || g.patrol_amp <= 0.01f ||
+                    g.kind == CastKind::Pterodactyl || g.kind == CastKind::SantaBoss) continue;
+                Vec3 gd = g.pos - player_pos;
+                if (length(gd) <= amb_r && std::fabs(gd.y) <= amb_dy) {
+                    g.alerted        = true;
+                    g.ai_state       = EnemyAiState::Chase;
+                    g.los_lost_timer = 0.0f;
+                    ++woke;
+                }
+            }
+            if (woke > 0u) {
+                ambush_spike_timer = max_val(ambush_spike_timer, 1.80f);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "GOT %s! AMBUSH AROUND THE BEND!", key_color_name(level.keys[k].color));
+            } else {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "GOT THE %s!", key_color_name(level.keys[k].color));
+            }
         }
     }
 
@@ -865,37 +971,63 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
     if (doors_changed) rebuild_active_colliders();
 
-    // Situation #1, #3, #4: Touch Sculpted Interactive World Situations (8-Bit Gift, Rainbow Plant, Elf DJ Booth)!
+    // All 7 Interactive Reality-Bending World Situations (Rebalanced Punchy Durations & 1 Earned Elf DJ Club Room!)
     for (std::size_t i = 0; i < level.special_props.size() && i < special_cooldown.size(); ++i) {
         if (special_cooldown[i] > 0.0f) continue;
         const auto& sp = level.special_props[i];
         Vec3 check_c = sp.pos + Vec3{0.0f, (level.mode == LevelMode::OnFootFPS) ? 1.0f : 0.0f, 0.0f};
         if (length(player_pos - check_c) <= sp.trigger_radius) {
             face_happy_timer    = 2.0f;
-            pickup_banner_timer = 3.4f;
+            pickup_banner_timer = 3.2f;
+            special_cooldown[i] = 5.0f;
             if (sp.kind == SpecialPropKind::Retro8BitGift) {
-                fx_8bit_timer       = 20.0f;
-                special_cooldown[i] = 4.0f;
+                fx_8bit_timer = 11.0f;
                 add_score(500u, "8-BIT PARTY!");
                 emit_sfx(SfxKind::PickupChime, sp.pos, {}, 1.0f, 1.35f, false);
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED! (11S)");
             } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
-                fx_halluc_timer     = 20.0f;
-                special_cooldown[i] = 4.0f;
-                add_score(500u, "HALLUCINATION!");
+                fx_halluc_timer = 8.5f;
+                add_score(500u, "SUGAR TRIP!");
                 emit_sfx(SfxKind::PacPowerSurge, sp.pos, {}, 1.0f, 0.9f, false);
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
-            } else {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! 8.5S SUGAR RUSH!");
+            } else if (sp.kind == SpecialPropKind::ElfDjBooth) {
                 Vec3 new_anchor = {sp.pos.x, sp.disco_anchor_y, sp.pos.z};
                 if (length(disco_anchor_pos - new_anchor) > 2.5f) disco_drop_t = 0.0f;
-                fx_disco_timer      = 24.0f;
-                special_cooldown[i] = 5.0f;
-                disco_anchor_pos    = new_anchor;
-                add_score(500u, "DISCO PARTY!");
+                fx_disco_timer   = 14.0f;
+                disco_anchor_pos = new_anchor;
+                add_score(750u, "SECRET DJ CLUB!");
                 emit_sfx(SfxKind::SecretFlourish, sp.pos, {}, 1.05f, 1.0f, false);
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "HIDDEN ELF DJ CLUB! 14S DISCO BALL!");
+            } else if (sp.kind == SpecialPropKind::BlizzardCrystal) {
+                fx_snow_timer    = 12.0f;
+                blizzard_wind_cd = 0.0f;
+                add_score(500u, "BLIZZARD MODE!");
+                emit_sfx(SfxKind::BlizzardWind, player_pos + Vec3{0.0f, 6.0f, 0.0f}, {}, 1.05f, 1.0f, false);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "BLIZZARD WHITEOUT SNOWSTORM! (12S)");
+            } else if (sp.kind == SpecialPropKind::NoirFilmReel) {
+                fx_noir_timer = 12.0f;
+                add_score(500u, "HOLIDAY NOIR!");
+                emit_sfx(SfxKind::PickupChime, sp.pos, {}, 0.95f, 0.78f, false);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "1940S HOLIDAY NOIR B&W MODE! (12S)");
+            } else if (sp.kind == SpecialPropKind::RetroTvConsole) {
+                fx_crt_test_timer = 12.0f;
+                add_score(500u, "CLASSIC CRT TV!");
+                emit_sfx(SfxKind::PickupChime, sp.pos, {}, 0.95f, 1.12f, false);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "CLASSIC VINTAGE CRT TV MODE! (12S)");
+            } else {
+                fx_2d_timer = 12.0f;
+                add_score(500u, "FLAT 2D COMIC!");
+                emit_sfx(SfxKind::PickupChime, sp.pos, {}, 1.0f, 1.24f, false);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "FLAT 2D COMIC / PAPER MODE! (12S)");
             }
         }
+    }
+    // Howling swirling Polar Wind across Atmos surround & ceiling height channels during Blizzard Snowstorm!
+    if (fx_snow_timer > 0.0f && blizzard_wind_cd <= 0.0f) {
+        f32 ang = sim_time * 1.9f;
+        Vec3 wind_p = player_pos + Vec3{std::cos(ang) * 9.0f, 5.5f, std::sin(ang) * 9.0f};
+        emit_sfx(SfxKind::BlizzardWind, wind_p, {-std::sin(ang) * 14.0f, 0.0f, std::cos(ang) * 14.0f}, 0.82f, 0.92f + 0.16f * std::sin(ang), false);
+        blizzard_wind_cd = 1.20f;
     }
 
     // Smooth mechanical winch lowering & retracting of the 3D Mirror Disco Ball!
@@ -1014,6 +1146,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     // Helper applying Joy + Hit-Flash + Boss Phase Transitions + Celebratory Banners!
     auto apply_joy = [&](TargetEntity& target, f32 amt, const Vec3& push_from) {
         if (target.is_ally) return;
+        target.alerted   = true;
         target.joy       = min_val(target.max_joy, target.joy + amt);
         target.hit_flash = 1.0f;
         if (target.patrol_amp > 0.01f && target.kind != CastKind::Pterodactyl && target.kind != CastKind::SantaBoss) {
@@ -1077,6 +1210,24 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     };
 
+    auto apply_weapon_joy = [&](TargetEntity& target, WeaponSlot w, f32 amt, const Vec3& push_from, f32 hit_dist) -> bool {
+        if (target.is_ally) return false;
+        target.alerted = true;
+        if (!weapon_can_affect_cast(w, target.kind, target.boss_phase, hit_dist)) {
+            // Strict 0% Immunity Bounce -> crisp metallic *TINK-BOING!* SFX + white shield flash + tactical HUD hint!
+            target.hit_flash = 0.75f;
+            emit_sfx(SfxKind::ArmorRicochet, target.pos, {}, 1.05f, 1.0f, false);
+            if (ricochet_hint_cd <= 0.0f) {
+                ricochet_hint_cd    = 1.45f;
+                pickup_banner_timer = 2.4f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "%s", immunity_hint_for_cast(target.kind, target.boss_phase));
+            }
+            return false;
+        }
+        apply_joy(target, amt, push_from);
+        return true;
+    };
+
     auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
         if (invincible_timer > 0.0f || nibble_cooldown > 0.0f) return;
         nibble_cooldown = 0.95f;  // Fair anti-pileup nibble grace window!
@@ -1105,23 +1256,58 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                          : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 1.18f
                          : (cfg.difficulty == DifficultyLevel::SantasOven) ? 1.38f : 1.0f;
 
-    // Anti-Horde Encounter Pacing (Classic Doom Eternal / Halo Attack-Token Squad Cap!):
-    // Always selects the CLOSEST N visible regular enemies so open courtyards NEVER turn into unfair dogpiles!
+    // Classic Doom P_NoiseAlert: loud weapons wake room guards in the same wing (<= 1 interior wall); Flute [1] is QUIET!
+    auto alert_nearby_guards = [&](const Vec3& noise_pos, f32 noise_radius) {
+        for (auto& g : targets) {
+            if (g.is_ally || g.alerted || g.patrol_amp <= 0.01f) continue;
+            Vec3 dp = g.pos - noise_pos;
+            if (length(dp) > noise_radius) continue;
+            if (std::fabs(dp.y) > (is_6dof_lvl ? 28.0f : 4.2f)) continue;
+            if (count_wall_blocks(noise_pos + Vec3{0.0f, 0.75f, 0.0f}, g.pos + Vec3{0.0f, 0.75f, 0.0f}, active_colliders) <= 1u) {
+                g.alerted        = true;
+                g.ai_state       = EnemyAiState::Chase;
+                g.los_lost_timer = 0.0f;
+            }
+        }
+    };
+
+    // 0. Room-Guard Ambush Sight Check + Anti-Horde Attack-Token Squad Cap (ONLY alerted enemies engage!)
+    // Enemies start tucked inside rooms/behind blind bends in RoomGuard state -> ZERO instant spawn rushes!
     const u32 max_squad_attackers = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 2u
                                   : (cfg.difficulty == DifficultyLevel::FestiveBaker) ? 3u
                                   : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 4u : 5u;
     f32 squad_d[6] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
     i32 squad_i[6] = {-1, -1, -1, -1, -1, -1};
-    if (sim_time > 1.10f) {
+    if (sim_time > 0.55f) {
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
-            const auto& cand = targets[idx];
+            auto& cand = targets[idx];
             if (cand.is_ally || cand.patrol_amp <= 0.01f ||
                 cand.kind == CastKind::Pterodactyl || cand.kind == CastKind::SantaBoss) continue;
             Vec3 dp = player_pos - cand.pos;
             f32 dist_c = length(dp);
-            f32 agg_r  = (cand.kind == CastKind::NastyBird) ? 36.0f : (cand.kind == CastKind::Reindeer ? 26.0f : 22.0f);
-            if (dist_c >= agg_r || std::fabs(dp.y) >= (is_6dof_lvl ? 40.0f : 6.0f)) continue;
-            if (!enemy_has_los(cand.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders)) continue;
+            f32 sight_r = is_6dof_lvl ? 28.0f : (cand.alerted ? 24.0f : 18.5f);
+            f32 dy_lim  = is_6dof_lvl ? 24.0f : 4.2f;
+            bool has_los = (dist_c < sight_r) && (std::fabs(dp.y) < dy_lim) &&
+                           enemy_has_los(cand.pos + Vec3{0, 0.75f, 0}, player_aim_pos, active_colliders);
+            if (!cand.alerted) {
+                if (has_los) {
+                    cand.alerted        = true;
+                    cand.ai_state       = EnemyAiState::Chase;
+                    cand.los_lost_timer = 0.0f;
+                    ambush_spike_timer  = max_val(ambush_spike_timer, 1.35f);
+                } else {
+                    continue;  // Remains peacefully hidden in RoomGuard ambush!
+                }
+            }
+            if (!has_los) {
+                cand.los_lost_timer += kSimDt;
+                if (cand.los_lost_timer > 8.5f && dist_c > 24.0f) {
+                    cand.alerted  = false;
+                    cand.ai_state = EnemyAiState::RoomGuard;
+                }
+                continue;
+            }
+            cand.los_lost_timer = 0.0f;
             u32 worst = 0;
             for (u32 s = 1; s < max_squad_attackers; ++s) if (squad_d[s] > squad_d[worst]) worst = s;
             if (dist_c < squad_d[worst]) {
@@ -1257,15 +1443,35 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             continue;
         }
 
-        // REGULAR CAST AI (Cover-aware + Closest-N Squad Aggro Cap -> duck behind forts/hedges or gazebos!)
+        // REGULAR CAST AI: Hidden RoomGuard Ambush -> Wakes on LOS or Loud Weapons (P_NoiseAlert)!
+        if (!t.alerted) {
+            t.ai_state = EnemyAiState::RoomGuard;
+            // Subtle in-room sentinel sway (max 0.85m) so guards stay hidden inside their room/alcove!
+            f32 phase = sim_time * t.patrol_speed * 0.55f + static_cast<f32>(i) * 1.1f;
+            f32 r_amp = min_val(t.patrol_amp, 0.85f);
+            Vec3 desired = t.base_pos + t.patrol_axis * (std::sin(phase) * r_amp);
+            Vec3 step_v  = desired - t.pos;
+            f32 slen = length(step_v);
+            if (slen > 0.02f) {
+                move_enemy_solid(t.pos, t.radius, step_v * (min_val(slen, 2.2f * kSimDt) / slen), active_colliders, is_6dof_lvl);
+            }
+            // Even an unalerted guard reacts if the player literally bumps right into them!
+            if (length(player_pos - t.pos) < (t.radius + 1.4f)) {
+                t.alerted = true;
+                ambush_spike_timer = max_val(ambush_spike_timer, 1.35f);
+            } else {
+                continue;
+            }
+        }
+
         bool in_squad = false;
         for (u32 s = 0; s < max_squad_attackers; ++s) {
             if (squad_i[s] == static_cast<i32>(i)) { in_squad = true; break; }
         }
         bool sees_player = in_squad ||
-                           ((sim_time > 1.10f) && (dist_p < 6.8f) &&
-                            (std::fabs(to_p.y) < (is_6dof_lvl ? 40.0f : 6.0f)) &&
-                            enemy_has_los(t.pos + Vec3{0, 0.65f, 0}, player_aim_pos, active_colliders));
+                           ((sim_time > 0.55f) && (dist_p < 7.2f) &&
+                            (std::fabs(to_p.y) < (is_6dof_lvl ? 24.0f : 4.2f)) &&
+                            enemy_has_los(t.pos + Vec3{0, 0.75f, 0}, player_aim_pos, active_colliders));
 
         if (t.ai_state == EnemyAiState::Stunned) {
             if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;
@@ -1410,16 +1616,17 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
 
     auto explode_confetti_grenade = [&](const Vec3& pos, f32 power, i32 direct_idx) {
-        constexpr f32 kBlastR = 7.0f;
+        constexpr f32 kBlastR = 7.2f;
+        alert_nearby_guards(pos, 38.0f);  // Loud confetti explosion alerts nearby wing guards!
         if (direct_idx >= 0 && static_cast<std::size_t>(direct_idx) < targets.size()) {
-            apply_joy(targets[static_cast<std::size_t>(direct_idx)], power, pos);
+            apply_weapon_joy(targets[static_cast<std::size_t>(direct_idx)], WeaponSlot::ConfettiGrenadeLauncher, power, pos, 0.0f);
         }
         for (std::size_t ti = 0; ti < targets.size(); ++ti) {
             if (static_cast<i32>(ti) == direct_idx || targets[ti].is_ally) continue;
             f32 dist = length(targets[ti].pos - pos);
             if (dist <= kBlastR) {
                 f32 fall = 1.0f - (dist / (kBlastR * 1.25f));
-                apply_joy(targets[ti], (power * 0.78f) * fall, pos);
+                apply_weapon_joy(targets[ti], WeaponSlot::ConfettiGrenadeLauncher, (power * 0.78f) * fall, pos, dist);
             }
         }
         if (confetti_bursts.size() < 10u) {
@@ -1522,6 +1729,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             gr.owner_id  = -1;
             gr.from_ally = true;
             if (projectiles.size() < 48u) projectiles.push_back(gr);
+            alert_nearby_guards(player_pos, 26.0f);  // Loud mortar thoomp!
             emit_sfx(SfxKind::WeaponConfettiGrenadeLaunch, muzzle, dir * 18.0f, 1.05f, 1.0f, true);
             last_pulse.start      = muzzle;
             last_pulse.end        = muzzle + dir * 2.2f;
@@ -1530,16 +1738,17 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             last_pulse.max_ttl    = 0.16f;
             last_pulse.hit_target = false;
         } else {
-            // 5-Tier Dramatically Scaled Joy Damage Curve:
-            //   1 Flute = 18  |  2 Candy = 42 (2.3x)  |  3 Popper = 92 (5.1x)  |  4 Confetti Grenade = 185 (10.3x)  |  5 Cream BFG = 360 (20x!)
-            f32 cd_sec = 0.14f, joy_dmg = 18.0f, splash_r = 0.0f, fx_ttl = 0.20f;
+            // 5-Tier Dramatically Scaled Joy Damage Curve + Quiet Flute vs Loud Weapon P_NoiseAlert:
+            //   1 Flute = 18 (QUIET!)  |  2 Candy = 42 (24m)  |  3 Popper = 92 (32m)  |  4 Grenade = 185 (38m)  |  5 Cream BFG = 360 (44m)
+            f32 cd_sec = 0.14f, joy_dmg = 18.0f, splash_r = 0.0f, fx_ttl = 0.20f, noise_r = 0.0f;
             switch (active_weapon) {
-                case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
-                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
-                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
-                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; --ammo_cream;    emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
+                case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; noise_r =  0.0f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
+                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; noise_r = 24.0f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
+                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; noise_r = 32.0f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
+            if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
             if (cocoa_boost) joy_dmg *= 2.0f;
             fire_cooldown = cd_sec;
 
@@ -1566,16 +1775,18 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             Vec3 impact = origin + dir * best_t;
             bool any_hit = false;
             if (hit_idx >= 0) {
-                apply_joy(targets[static_cast<std::size_t>(hit_idx)], joy_dmg, origin);
-                any_hit = true;
+                if (apply_weapon_joy(targets[static_cast<std::size_t>(hit_idx)], active_weapon, joy_dmg, origin, best_t)) {
+                    any_hit = true;
+                }
             }
             if (splash_r > 0.0f) {
                 for (std::size_t i = 0; i < targets.size(); ++i) {
                     if (static_cast<i32>(i) == hit_idx || targets[i].is_ally) continue;
                     f32 dist = length(targets[i].pos - impact);
                     if (dist <= splash_r) {
-                        apply_joy(targets[i], joy_dmg * (0.68f * (1.0f - dist / (splash_r * 1.25f))), impact);
-                        any_hit = true;
+                        if (apply_weapon_joy(targets[i], active_weapon, joy_dmg * (0.68f * (1.0f - dist / (splash_r * 1.25f))), impact, length(targets[i].pos - origin))) {
+                            any_hit = true;
+                        }
                     }
                 }
             }
@@ -1703,43 +1914,83 @@ const TargetEntity* GameWorld::active_boss() const {
     return nullptr;
 }
 
-void GameWorld::toggle_special_fx(u32 slot_1_to_4) {
+void GameWorld::toggle_special_fx(u32 slot_1_to_8) {
+    if (slot_1_to_8 == 8u) {
+        // F4: Cycle cleanly through all 7 Reality-Bending Modes (Snowstorm -> Noir -> Flat 2D -> 8-Bit -> CRT -> Trip -> Disco -> Off!)
+        static constexpr u32 kCycleOrder[7] = {5u, 6u, 7u, 1u, 2u, 3u, 4u};
+        fx_8bit_timer = fx_crt_test_timer = fx_halluc_timer = fx_disco_timer = 0.0f;
+        fx_snow_timer = fx_noir_timer = fx_2d_timer = 0.0f;
+        if (fx_cycle_cursor < 7u) {
+            u32 next_slot = kCycleOrder[fx_cycle_cursor++];
+            toggle_special_fx(next_slot);
+        } else {
+            fx_cycle_cursor     = 0u;
+            pickup_banner_timer = 2.4f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "ALL REALITY FX OFF - PURE HDR!");
+        }
+        return;
+    }
     pickup_banner_timer = 3.0f;
-    if (slot_1_to_4 == 1u) {
+    if (slot_1_to_8 == 1u) {
         if (fx_8bit_timer > 0.0f) {
             fx_8bit_timer = 0.0f;
             std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE OFF - BACK TO HDR!");
         } else {
-            fx_8bit_timer = 20.0f;
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED!");
+            fx_8bit_timer = 11.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "8-BIT MODE ACTIVATED! (11S)");
         }
-    } else if (slot_1_to_4 == 2u) {
+    } else if (slot_1_to_8 == 2u) {
         if (fx_crt_test_timer > 0.0f) {
             fx_crt_test_timer = 0.0f;
             std::snprintf(pickup_banner, sizeof(pickup_banner), "OLD TV MODE OFF!");
         } else {
-            fx_crt_test_timer = 20.0f;
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "OLD-SCHOOL CRT TV MODE!");
+            fx_crt_test_timer = 12.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "CLASSIC VINTAGE CRT TV MODE! (12S)");
         }
-    } else if (slot_1_to_4 == 3u) {
+    } else if (slot_1_to_8 == 3u) {
         if (fx_halluc_timer > 0.0f) {
             fx_halluc_timer = 0.0f;
             std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE OFF!");
         } else {
-            fx_halluc_timer = 20.0f;
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! SUGAR RUSH TRIP!");
+            fx_halluc_timer = 8.5f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "HALLUCINATION MODE! 8.5S SUGAR RUSH!");
         }
-    } else if (slot_1_to_4 == 4u) {
+    } else if (slot_1_to_8 == 4u) {
         if (fx_disco_timer > 0.0f) {
             fx_disco_timer = 0.0f;
             std::snprintf(pickup_banner, sizeof(pickup_banner), "DISCO BALL RETRACTING!");
         } else {
-            fx_disco_timer = 24.0f;
+            fx_disco_timer = 14.0f;
             Vec3 p = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
             Vec3 fwd = curr_cam_rot.forward();
             disco_anchor_pos = {p.x + fwd.x * 7.0f, p.y + 13.0f, p.z + fwd.z * 7.0f};
             disco_ball_pos   = disco_anchor_pos;
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! DISCO BALL DEPLOYED!");
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF DJ PARTY! 14S DISCO BALL!");
+        }
+    } else if (slot_1_to_8 == 5u) {
+        if (fx_snow_timer > 0.0f) {
+            fx_snow_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "BLIZZARD SNOWSTORM CLEARING!");
+        } else {
+            fx_snow_timer    = 12.0f;
+            blizzard_wind_cd = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "BLIZZARD WHITEOUT SNOWSTORM! (12S)");
+        }
+    } else if (slot_1_to_8 == 6u) {
+        if (fx_noir_timer > 0.0f) {
+            fx_noir_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "1940S NOIR B&W OFF!");
+        } else {
+            fx_noir_timer = 12.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "1940S HOLIDAY NOIR B&W MODE! (12S)");
+        }
+    } else if (slot_1_to_8 == 7u) {
+        if (fx_2d_timer > 0.0f) {
+            fx_2d_timer = 0.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "FLAT 2D COMIC MODE OFF!");
+        } else {
+            fx_2d_timer = 12.0f;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "FLAT 2D COMIC / PAPER MODE! (12S)");
         }
     }
 }
@@ -1876,15 +2127,16 @@ void GameWorld::build_dynamic_mesh(
         sculpt_soap_bubble(verts, indices, b.pos, b.radius, b.hue, b.popped, pop_t);
     }
 
-    // 1A-4. Live Roof-Aware 3D Falling Snowflakes on Snowy Outdoor & Moonlit Canyon Levels (L1, L2, L3, L7, L8)!
-    if (level_has_falling_snow(level.level_index)) {
+    // 1A-4. Live Roof-Aware 3D Falling Snowflakes (Outdoor snowy levels OR magical Blizzard Whiteout FX Mode!)
+    const bool fx_blizzard_on = (fx_snow_timer > 0.0f);
+    if (level_has_falling_snow(level.level_index) || fx_blizzard_on) {
         const bool is_6dof_snow = (level.mode == LevelMode::Flight6DoF);
-        const bool blizzard     = (level.level_index == 2u || level.level_index == 7u || level.level_index == 8u);
-        const int  flake_count  = is_6dof_snow ? 240 : (blizzard ? 225 : 180);
-        const f32  span_xz      = is_6dof_snow ? 48.0f : 34.0f;
-        const f32  span_y       = is_6dof_snow ? 30.0f : 18.0f;
-        const f32  fall_spd     = is_6dof_snow ? (blizzard ? 5.2f : 4.0f) : (blizzard ? 3.5f : 2.5f);
-        const f32  wind_x       = blizzard ? 1.85f : 0.75f;
+        const bool blizzard     = fx_blizzard_on || (level.level_index == 2u || level.level_index == 7u || level.level_index == 8u);
+        const int  flake_count  = fx_blizzard_on ? 380 : (is_6dof_snow ? 240 : (blizzard ? 225 : 180));
+        const f32  span_xz      = fx_blizzard_on ? 26.0f : (is_6dof_snow ? 48.0f : 34.0f);
+        const f32  span_y       = fx_blizzard_on ? 15.0f : (is_6dof_snow ? 30.0f : 18.0f);
+        const f32  fall_spd     = fx_blizzard_on ? 6.2f : (is_6dof_snow ? (blizzard ? 5.2f : 4.0f) : (blizzard ? 3.5f : 2.5f));
+        const f32  wind_x       = fx_blizzard_on ? 4.85f : (blizzard ? 1.85f : 0.75f);
         const Vec3 cam_r        = cam_rot.right();
         const Vec3 cam_u        = cam_rot.up();
         const Vec3 nrm          = -cam_f;
@@ -1915,8 +2167,8 @@ void GameWorld::build_dynamic_mesh(
             if (z_fwd < 1.35f || z_fwd > (is_6dof_snow ? 34.0f : 22.0f)) continue;
             if (std::fabs(dot(d, cam_r)) > z_fwd * 1.55f + 1.5f) continue;
 
-            // Keep snow cleanly OUTSIDE covered Gingerbread Houses, Hollow Igloos, Tunnels & Gazebos!
-            if (!is_6dof_snow) {
+            // Keep ambient snow outside covered roofs, while Blizzard FX swirls magically even indoors!
+            if (!is_6dof_snow && !fx_blizzard_on) {
                 bool under_roof = false;
                 for (const auto& box : level.colliders) {
                     if (box.min.y > fy && box.min.y < fy + 7.5f && (box.max.y - box.min.y) < 3.5f &&
@@ -1962,9 +2214,13 @@ void GameWorld::build_dynamic_mesh(
         f32 dist = 0.0f;
         if (!in_view(sp.pos, 2.8f, 145.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 28.0f);
-        bool is_on = (sp.kind == SpecialPropKind::Retro8BitGift && fx_8bit_timer > 0.0f) ||
+        bool is_on = (sp.kind == SpecialPropKind::Retro8BitGift      && fx_8bit_timer > 0.0f) ||
                      (sp.kind == SpecialPropKind::HallucinationPlant && fx_halluc_timer > 0.0f) ||
-                     (sp.kind == SpecialPropKind::ElfDjBooth && fx_disco_timer > 0.0f);
+                     (sp.kind == SpecialPropKind::ElfDjBooth         && fx_disco_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::BlizzardCrystal    && fx_snow_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::NoirFilmReel       && fx_noir_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::RetroTvConsole     && fx_crt_test_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::Comic2dBook        && fx_2d_timer > 0.0f);
         sculpt_special_prop(verts, indices, sp.kind, sp.pos, sim_time, is_on);
     }
     if (disco_drop_t > 0.02f) {
@@ -2285,6 +2541,93 @@ void GameWorld::fill_scene_uniforms(
     f32 w_halluc = clamp_val(fx_halluc_timer * 0.85f, 0.0f, 1.0f);
     u.fx_weights      = Vec4(w_8bit, w_crt, w_halluc, disco_drop_t);
     u.disco_pos_phase = Vec4(disco_ball_pos, sim_time * 1.95f);
+
+    // Pack the 3 new M4 Reality-Bending FX weights cleanly into unused flags_pad[1] (0 bytes struct growth!):
+    //   bits 0..7 = Blizzard Snowstorm, bits 8..15 = 1940s Holiday Noir B&W, bits 16..23 = Flat 2D Comic Mode!
+    u32 b_snow = static_cast<u32>(clamp_val(fx_snow_timer * 1.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_noir = static_cast<u32>(clamp_val(fx_noir_timer * 1.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_2d   = static_cast<u32>(clamp_val(fx_2d_timer   * 1.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u.flags_pad[1] = (b_snow & 0xFFu) | ((b_noir & 0xFFu) << 8u) | ((b_2d & 0xFFu) << 16u);
+}
+
+AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay) const {
+    AudioAtmosphere out{};
+    if (!active_gameplay || is_eaten()) return out;
+
+    const Vec3 player_pos = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    const bool is_6dof    = (level.mode == LevelMode::Flight6DoF);
+
+    // 1. Low-Vitality 40 Hz - 60 Hz Sub-Bass Heartbeat (ramps smoothly below 50% Crumb Energy -> 1.0 at <= 10%!)
+    if (crumb_meter < 50.0f) {
+        out.low_vitality = clamp_val((50.0f - crumb_meter) * (1.0f / 40.0f), 0.0f, 1.0f);
+    }
+
+    // 2. Lurking Around-the-Bend Danger, Surprise Ambush & Boss Telemetry -> 40 Hz LFE + Dynamic Tempo + Directional Drone!
+    f32 best_threat_score = 0.0f;
+    for (const auto& t : targets) {
+        if (t.is_ally) continue;
+        Vec3 d  = t.pos - player_pos;
+        f32 dist = length(d);
+
+        // Active Bosses (L2 Pterodactyl / L10 3-Phase Santa Claus)
+        if (t.kind == CastKind::Pterodactyl || t.kind == CastKind::SantaBoss) {
+            if (dist < 68.0f) {
+                f32 prox = clamp_val(1.0f - (dist - 14.0f) / 54.0f, 0.35f, 1.0f);
+                f32 ph_b = (t.kind == CastKind::SantaBoss)
+                               ? (t.boss_phase >= 3u ? 1.00f : (t.boss_phase == 2u ? 0.86f : 0.72f))
+                               : 0.80f;
+                f32 bval = ph_b * (0.65f + 0.35f * prox);
+                if (bval > out.boss) out.boss = bval;
+                if (bval + 0.30f > best_threat_score) {
+                    best_threat_score = bval + 0.30f;
+                    out.threat_pos    = t.pos;
+                    out.has_threat    = true;
+                }
+            }
+            continue;
+        }
+
+        if (t.patrol_amp <= 0.01f && !level.is_pacman_secret) continue;
+        if (!is_6dof && std::fabs(d.y) > 5.2f) continue;
+
+        if (level.is_pacman_secret) {
+            if (t.ai_state != EnemyAiState::Stunned && dist < 20.0f) {
+                f32 p = clamp_val(1.0f - dist / 20.0f, 0.0f, 1.0f) * 0.78f;
+                if (p > out.tension) out.tension = p;
+                if (p > best_threat_score) { best_threat_score = p; out.threat_pos = t.pos; out.has_threat = true; }
+            }
+        } else if (t.alerted) {
+            // Actively chasing / ambushing threat -> strong dynamic tempo, bass punch & 40 Hz swell!
+            f32 eng_r = is_6dof ? 38.0f : 24.0f;
+            if (dist < eng_r) {
+                f32 p = 0.42f + 0.44f * clamp_val(1.0f - dist / eng_r, 0.0f, 1.0f);
+                if (p > out.tension) out.tension = p;
+                if (p > best_threat_score) { best_threat_score = p; out.threat_pos = t.pos; out.has_threat = true; }
+            }
+        } else {
+            // Hidden RoomGuard lurking just around the bend -> subtle eerie 40 Hz foreboding + directional drone!
+            f32 lurk_r = is_6dof ? 28.0f : 16.5f;
+            if (dist < lurk_r) {
+                f32 p = 0.18f + 0.32f * clamp_val(1.0f - dist / lurk_r, 0.0f, 1.0f);
+                if (p > out.tension) out.tension = p;
+                if (p > best_threat_score) { best_threat_score = p; out.threat_pos = t.pos; out.has_threat = true; }
+            }
+        }
+    }
+
+    // Immediate crisp jump-scare bass swell when an ambush guard pops out or Key-Pickup Closet wakes!
+    if (ambush_spike_timer > 0.0f) {
+        out.tension = clamp_val(out.tension + clamp_val(ambush_spike_timer, 0.0f, 1.0f) * 0.34f, 0.0f, 1.0f);
+    }
+
+    // 3. Visual-Matched Spherical FX Audio Layers (7 modes -> circling swooshes, RGB pink noise, noir projector, polar wind!)
+    out.fx_halluc  = (fx_halluc_timer > 0.0f) ? clamp_val(fx_halluc_timer * 0.55f, 0.0f, 1.0f) : 0.0f;
+    out.fx_crt_rgb = current_crt_intensity();
+    out.fx_noir    = (fx_noir_timer   > 0.0f) ? clamp_val(fx_noir_timer   * 0.55f, 0.0f, 1.0f) : 0.0f;
+    out.fx_8bit    = (fx_8bit_timer   > 0.0f) ? clamp_val(fx_8bit_timer   * 0.55f, 0.0f, 1.0f) : 0.0f;
+    out.fx_snow    = (fx_snow_timer   > 0.0f) ? clamp_val(fx_snow_timer   * 0.55f, 0.0f, 1.0f) : 0.0f;
+    out.fx_2d      = (fx_2d_timer     > 0.0f) ? clamp_val(fx_2d_timer     * 0.55f, 0.0f, 1.0f) : 0.0f;
+    return out;
 }
 
 }  // namespace cd

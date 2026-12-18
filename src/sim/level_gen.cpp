@@ -38,23 +38,7 @@ void merge_chunks(LevelData& out, const std::vector<MeshChunk>& chunks) {
     }
 }
 
-// Solid Prop Builders (ZERO walking through houses, igloos, trees, presents, candy canes, snowmen or lamps!)
-void add_house_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
-                     const Vec3& base, f32 w, f32 d, f32 h, f32 yaw) {
-    prop_add_gingerbread_house(v, idx, base, w, d, h, yaw);
-    f32 c = std::fabs(std::cos(yaw)), s = std::fabs(std::sin(yaw));
-    f32 ex = (w * 0.5f * c + d * 0.5f * s) * 0.94f;
-    f32 ez = (w * 0.5f * s + d * 0.5f * c) * 0.94f;
-    cols.push_back({{base.x - ex, base.y, base.z - ez}, {base.x + ex, base.y + h + 2.2f, base.z + ez}});
-}
-
-void add_igloo_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
-                     const Vec3& base, f32 r, f32 yaw) {
-    prop_add_snow_igloo(v, idx, base, r, yaw);
-    f32 hr = r * 0.86f;
-    cols.push_back({{base.x - hr, base.y, base.z - hr}, {base.x + hr, base.y + r * 0.96f, base.z + hr}});
-}
-
+// Solid Prop Builders (ZERO walking through trees, presents, candy canes, snowmen or lamps!)
 void add_tree_solid(std::vector<PbrVertex>& v, std::vector<u32>& idx, std::vector<Aabb>& cols,
                     const Vec3& base, f32 h, f32 r) {
     prop_add_christmas_tree(v, idx, base, h, r);
@@ -168,12 +152,14 @@ void add_light(LevelData& out, const Vec3& pos, f32 radius, const Vec3& color, f
 }
 
 void add_secret(LevelData& out, const Vec3& center, f32 radius, PickupKind reward, const char* label) {
+    (void)reward;
     SecretZone sz{};
     sz.center = center;
     sz.radius = radius;
     std::snprintf(sz.label, sizeof(sz.label), "%s", label ? label : "HIDDEN CHRISTMAS ALCOVE");
     out.secrets.push_back(sz);
-    out.pickups.push_back({reward, center + Vec3{0.0f, 1.1f, 0.0f}});
+    // Classic Wolfenstein/Doom Secret Visual Tell: subtle pulsing emerald-gold star beacon marking every secret alcove!
+    mesh_add_sphere(out.vertices, out.indices, center + Vec3{0.0f, 2.85f, 0.0f}, {0.22f, 0.22f, 0.22f}, 6, 4, {0.26f, 1.0f, 0.72f}, MAT_ORNAMENT_BRASS, 5.2f);
 }
 
 void add_wall_with_door(
@@ -685,148 +671,211 @@ void add_courtyard_gazebo(
     mesh_add_sphere(out.vertices, out.indices, {cx, base_y + h - 0.30f, cz}, {0.30f, 0.30f, 0.30f}, 7, 5, {1.0f, 0.82f, 0.24f}, MAT_ORNAMENT_BRASS, 7.5f);
 }
 
-// 100% VISIBLE, ARCHITECTURAL PHYSICAL BOUNDARIES FOR ALL 3 PURE 6DoF LEVELS (ZERO INVISIBLE WALLS!)
-// Enriched with Glacial Cliff Buttresses, Cathedral Star Windows, Speed Rails & Full Christmas Valley Floor!
-void add_visible_6dof_enclosure(
-    LevelData& out, f32 hx, f32 hy, f32 hz,
-    const Vec3& floor_col, MaterialId floor_mat,
-    const Vec3& wall_col, MaterialId wall_mat,
-    const Vec3& rib_col, const Vec3& beacon_col,
-    bool enclosed_ceiling) {
-    // Solid floor & ceiling colliders (overlapped 4m past every 3D corner so flying can NEVER clip out!)
-    add_subdivided_floor_rect(out, -hx, -hz, hx, hz, -hy, 16, 20, floor_col, floor_mat);
-    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, {hx + 4.0f, -hy, hz + 4.0f}});
-    out.colliders.push_back({{-hx - 4.0f,  hy,        -hz - 4.0f}, {hx + 4.0f,  hy + 4.0f, hz + 4.0f}});
-    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, {-hx,        hy + 4.0f, hz + 4.0f}});
-    out.colliders.push_back({{ hx,        -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, hz + 4.0f}});
-    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, -hz}});
-    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f,  hz},        { hx + 4.0f, hy + 4.0f,  hz + 4.0f}});
-
-    // Visible outer canyon cliff walls + multi-tier glowing parallax speed rails (floor, abyss, sky & crown!)
-    for (int s = 0; s < 6; ++s) {
-        f32 za = -hz + static_cast<f32>(s) * (2.0f * hz / 6.0f);
-        f32 zb = za + (2.0f * hz / 6.0f);
-        mesh_add_box(out.vertices, out.indices, {-hx - 3.0f, -hy, za}, {-hx, hy, zb}, wall_col, wall_mat);
-        mesh_add_box(out.vertices, out.indices, { hx, -hy, za}, { hx + 3.0f, hy, zb}, wall_col, wall_mat);
-        const f32 rail_ys[4] = {-hy + 22.0f, -2.0f, 30.0f, hy - 2.0f};
-        for (int ri = 0; ri < 4; ++ri) {
-            f32 ry = rail_ys[ri];
-            Vec3 rc = (ri % 2 == 0) ? beacon_col : Vec3{1.0f, 0.96f, 0.96f};
-            MaterialId rm = (ri % 2 == 0) ? MAT_ORNAMENT_BRASS : MAT_CANDY_CANE;
-            f32 em = (ri % 2 == 0) ? 3.2f : 1.1f;
-            mesh_add_box(out.vertices, out.indices, {-hx + 0.1f, ry, za}, {-hx + 1.1f, ry + 1.6f, zb}, rc, rm, em);
-            mesh_add_box(out.vertices, out.indices, { hx - 1.1f, ry, za}, { hx - 0.1f, ry + 1.6f, zb}, rc, rm, em);
+// Classic Doom / Romero "Tease Before You Give" Grated Window:
+// Solid physical collider (you can't walk through yet!), but open bars let you SPOT the Key or BFG vault inside!
+void add_tease_grate_window(
+    LevelData& out, f32 cx, f32 y0, f32 cz, f32 width, f32 height, bool along_x,
+    const Vec3& bar_col, const Vec3& frame_col) {
+    f32 hw = width * 0.5f;
+    if (along_x) {
+        add_collider_and_rt(out, {cx - hw, y0, cz - 0.36f}, {cx + hw, y0 + height, cz + 0.36f}, MAT_GLACIAL_ICE, false);
+        mesh_add_box(out.vertices, out.indices, {cx - hw, y0, cz - 0.32f}, {cx + hw, y0 + 0.95f, cz + 0.32f}, frame_col, MAT_ICING_CREAM);
+        mesh_add_box(out.vertices, out.indices, {cx - hw, y0 + height - 0.45f, cz - 0.32f}, {cx + hw, y0 + height, cz + 0.32f}, frame_col, MAT_ICING_CREAM);
+        for (int b = -2; b <= 2; ++b) {
+            f32 bx = cx + static_cast<f32>(b) * (width * 0.18f);
+            mesh_add_cylinder(out.vertices, out.indices, {bx, y0 + 0.95f, cz}, {bx, y0 + height - 0.45f, cz}, 0.09f, 0.09f, 6, bar_col, MAT_ORNAMENT_BRASS, 1.8f);
         }
-    }
-    mesh_add_box(out.vertices, out.indices, {-hx, -hy, -hz - 3.0f}, {hx, hy, -hz}, wall_col, wall_mat);
-    mesh_add_box(out.vertices, out.indices, {-hx, -hy,  hz}, {hx, hy,  hz + 3.0f}, wall_col, wall_mat);
-
-    // Towering Sculpted Glacial Cliff Buttresses, Glowing Crystal Veins & Cathedral Rose-Window Medallions!
-    const Vec3 snow_ledge{0.94f, 0.98f, 1.00f};
-    const Vec3 gold_star{1.00f, 0.84f, 0.24f};
-    const Vec3 aurora_cyan{0.24f, 0.94f, 1.00f};
-    constexpr int kButtresses = 15;
-    for (int b = 0; b < kButtresses; ++b) {
-        f32 bz = -hz + 20.0f + static_cast<f32>(b) * ((2.0f * hz - 40.0f) / static_cast<f32>(kButtresses - 1));
-        for (f32 side : {-1.0f, 1.0f}) {
-            f32 wx = side * hx;
-            f32 in_dir = -side;
-            f32 x_a = min_val(wx, wx + in_dir * 8.5f);
-            f32 x_b = max_val(wx, wx + in_dir * 8.5f);
-            // Full-height stepped cliff pilaster jutting 8.5m into the mega-canyon!
-            mesh_add_box(out.vertices, out.indices, {x_a, -hy, bz - 4.4f}, {x_b, hy, bz + 4.4f}, wall_col * 0.88f, wall_mat);
-            // Glowing vertical aurora crystal energy vein inlaid down the pilaster face!
-            f32 vx0 = min_val(wx + in_dir * 8.5f, wx + in_dir * 9.4f);
-            f32 vx1 = max_val(wx + in_dir * 8.5f, wx + in_dir * 9.4f);
-            mesh_add_box(out.vertices, out.indices, {vx0, -hy + 4.0f, bz - 0.8f}, {vx1, hy - 4.0f, bz + 0.8f},
-                         (b % 2 == 0) ? beacon_col : aurora_cyan, MAT_ORNAMENT_BRASS, 3.4f);
-            // Frosted snowy cliff balconies jutting out at mid-height & upper cliff!
-            f32 lx0 = min_val(wx, wx + in_dir * 14.0f);
-            f32 lx1 = max_val(wx, wx + in_dir * 14.0f);
-            mesh_add_box(out.vertices, out.indices, {lx0, -34.0f, bz - 6.5f}, {lx1, -30.5f, bz + 6.5f}, snow_ledge, MAT_POWDER_SNOW);
-            mesh_add_box(out.vertices, out.indices, {lx0,  22.0f, bz - 6.5f}, {lx1,  25.5f, bz + 6.5f}, snow_ledge, MAT_POWDER_SNOW);
+    } else {
+        add_collider_and_rt(out, {cx - 0.36f, y0, cz - hw}, {cx + 0.36f, y0 + height, cz + hw}, MAT_GLACIAL_ICE, false);
+        mesh_add_box(out.vertices, out.indices, {cx - 0.32f, y0, cz - hw}, {cx + 0.32f, y0 + 0.95f, cz + hw}, frame_col, MAT_ICING_CREAM);
+        mesh_add_box(out.vertices, out.indices, {cx - 0.32f, y0 + height - 0.45f, cz - hw}, {cx + 0.32f, y0 + height, cz + hw}, frame_col, MAT_ICING_CREAM);
+        for (int b = -2; b <= 2; ++b) {
+            f32 bz = cz + static_cast<f32>(b) * (width * 0.18f);
+            mesh_add_cylinder(out.vertices, out.indices, {cx, y0 + 0.95f, bz}, {cx, y0 + height - 0.45f, bz}, 0.09f, 0.09f, 6, bar_col, MAT_ORNAMENT_BRASS, 1.8f);
         }
-        // Giant Illuminated Cathedral Christmas Star Medallions mounted on the canyon walls between pilasters!
-        if (b + 1 < kButtresses) {
-            f32 mz = bz + ((2.0f * hz - 40.0f) / static_cast<f32>(kButtresses - 1)) * 0.5f;
-            for (f32 side : {-1.0f, 1.0f}) {
-                f32 wx = side * (hx - 1.2f);
-                Vec3 wcol = (b % 2 == 0) ? gold_star : beacon_col;
-                mesh_add_torus_ring(out.vertices, out.indices, {wx,  34.0f, mz}, {0, 0, 1}, {0, 1, 0}, 9.5f, 0.90f, 16, 5, wcol, MAT_ORNAMENT_BRASS, 3.8f);
-                mesh_add_sphere(out.vertices, out.indices,     {wx,  34.0f, mz}, {1.6f, 3.4f, 3.4f}, 8, 6, aurora_cyan, MAT_GLACIAL_ICE, 4.6f);
-                mesh_add_torus_ring(out.vertices, out.indices, {wx, -34.0f, mz}, {0, 0, 1}, {0, 1, 0}, 8.8f, 0.85f, 16, 5, aurora_cyan, MAT_ORNAMENT_BRASS, 3.4f);
-            }
-        }
-    }
-    // Monumental North & South End-Wall Arctic Gate Buttresses + Giant Glowing North Star Crests!
-    for (f32 end_s : {-1.0f, 1.0f}) {
-        f32 ez = end_s * (hz - 1.5f);
-        for (f32 sx : {-110.0f, -45.0f, 45.0f, 110.0f}) {
-            mesh_add_box(out.vertices, out.indices, {sx - 6.0f, -hy, ez - 4.0f}, {sx + 6.0f, hy, ez + 4.0f}, wall_col * 0.86f, wall_mat);
-        }
-        mesh_add_torus_ring(out.vertices, out.indices, {0.0f,  30.0f, ez - end_s * 1.5f}, {1, 0, 0}, {0, 1, 0}, 18.0f, 1.15f, 20, 6, gold_star, MAT_ORNAMENT_BRASS, 4.6f);
-        mesh_add_torus_ring(out.vertices, out.indices, {0.0f, -30.0f, ez - end_s * 1.5f}, {1, 0, 0}, {0, 1, 0}, 16.0f, 1.05f, 20, 6, beacon_col, MAT_ORNAMENT_BRASS, 4.2f);
-    }
-
-    // LUSH CHRISTMAS VALLEY FLOOR (-hy): Winding Glowing Polar River, Snow Foothills, Pine Forest & Cozy Village Hamlet!
-    // 1. Meandering Glowing Frozen Polar Aurora River snaking down the full 560m mega-canyon valley!
-    constexpr int kRiverSegs = 30;
-    for (int i = 0; i < kRiverSegs; ++i) {
-        f32 z0 = -hz + static_cast<f32>(i) * (2.0f * hz / static_cast<f32>(kRiverSegs));
-        f32 z1 = z0 + (2.0f * hz / static_cast<f32>(kRiverSegs)) + 1.0f;
-        f32 rx = std::sin(z0 * 0.019f) * 44.0f;
-        mesh_add_box(out.vertices, out.indices, {rx - 15.0f, -hy + 0.05f, z0}, {rx + 15.0f, -hy + 0.65f, z1}, {0.22f, 0.86f, 1.00f}, MAT_GLACIAL_ICE, 1.55f);
-        mesh_add_box(out.vertices, out.indices, {rx - 19.0f, -hy, z0}, {rx - 15.0f, -hy + 1.5f, z1}, snow_ledge, MAT_POWDER_SNOW);
-        mesh_add_box(out.vertices, out.indices, {rx + 15.0f, -hy, z0}, {rx + 19.0f, -hy + 1.5f, z1}, snow_ledge, MAT_POWDER_SNOW);
-    }
-    // 2. Stepped Snowy Mountain Foothills & Glacial Ridges along both valley edges (real 3D valley topography!)
-    for (int f = 0; f < 18; ++f) {
-        f32 side = (f % 2 == 0) ? -1.0f : 1.0f;
-        f32 fz = -hz + 24.0f + static_cast<f32>(f) * ((2.0f * hz - 48.0f) / 17.0f);
-        f32 fx = side * (hx - 28.0f - static_cast<f32>(f % 3) * 10.0f);
-        f32 fh = 9.5f + static_cast<f32>(f % 3) * 5.0f;
-        add_snow_hill(out, fx, fz, 26.0f, 18.0f, -hy, fh, 4, snow_ledge, MAT_POWDER_SNOW);
-    }
-    // 3. Miniature North Pole Pine Forest, Cozy Lit Gingerbread Cabins & Giant Candy-Cane Mile Markers on the Valley Floor!
-    for (int k = 0; k < 44; ++k) {
-        f32 side = (k % 2 == 0) ? -1.0f : 1.0f;
-        f32 tz = -hz + 20.0f + static_cast<f32>(k) * ((2.0f * hz - 40.0f) / 43.0f);
-        f32 river_x = std::sin(tz * 0.019f) * 44.0f;
-        f32 tx = clamp_val(river_x + side * (30.0f + static_cast<f32>((k * 7) % 5) * 16.0f), -hx + 18.0f, hx - 18.0f);
-        if (k % 4 == 0) {
-            prop_add_gingerbread_house(out.vertices, out.indices, {tx, -hy, tz}, 10.0f, 8.6f, 6.5f, side > 0 ? -1.4f : 1.4f);
-        } else if (k % 4 == 1) {
-            prop_add_giant_candy_cane(out.vertices, out.indices, {tx, -hy, tz}, 15.0f, 0.90f, side * 1.2f, true);
-        } else {
-            prop_add_christmas_tree(out.vertices, out.indices, {tx, -hy, tz}, 14.5f + static_cast<f32>(k % 3) * 3.5f, 4.6f);
-        }
-    }
-
-    // Overhead giant arched vault ribs + twin longitudinal glowing Aurora Spine Beams!
-    int rib_count = 11;
-    for (int r = 0; r < rib_count; ++r) {
-        f32 rz = -hz + 26.0f + static_cast<f32>(r) * ((2.0f * hz - 52.0f) / static_cast<f32>(rib_count - 1));
-        mesh_add_box(out.vertices, out.indices, {-hx, hy - 2.5f, rz - 2.4f}, {hx, hy + 0.5f, rz + 2.4f}, rib_col, wall_mat);
-        mesh_add_box(out.vertices, out.indices, {-hx + 2.0f, hy - 3.3f, rz - 0.7f}, {hx - 2.0f, hy - 2.5f, rz + 0.7f}, beacon_col, MAT_ORNAMENT_BRASS, 3.0f);
-    }
-    for (f32 sx : {-62.0f, 62.0f}) {
-        mesh_add_box(out.vertices, out.indices, {sx - 2.4f, hy - 2.8f, -hz}, {sx + 2.4f, hy + 0.4f, hz}, rib_col, wall_mat);
-        mesh_add_box(out.vertices, out.indices, {sx - 0.8f, hy - 3.5f, -hz}, {sx + 0.8f, hy - 2.8f, hz}, aurora_cyan, MAT_ORNAMENT_BRASS, 2.8f);
-    }
-    if (enclosed_ceiling) {
-        mesh_add_box(out.vertices, out.indices, {-hx, hy, -hz}, {hx, hy + 2.5f, hz}, wall_col * 0.85f, wall_mat);
     }
 }
 
-struct SpecialRec { u8 kind; f32 x, z, trig, anchor_y; };
+struct SpecialRec { u8 kind; f32 x, y, z, trig, anchor_y; };
 void add_specials_fps(LevelData& out, const SpecialRec* s, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i) {
         SpecialPropKind k = static_cast<SpecialPropKind>(s[i].kind);
-        out.special_props.push_back({k, {s[i].x, 0.0f, s[i].z}, s[i].trig, s[i].anchor_y});
+        out.special_props.push_back({k, {s[i].x, s[i].y, s[i].z}, s[i].trig, s[i].anchor_y});
         if (k == SpecialPropKind::ElfDjBooth) {
-            out.colliders.push_back({{s[i].x - 1.9f, 0.0f, s[i].z - 0.8f}, {s[i].x + 1.9f, 1.75f, s[i].z + 0.8f}});
+            out.colliders.push_back({{s[i].x - 1.9f, s[i].y, s[i].z - 0.8f}, {s[i].x + 1.9f, s[i].y + 1.75f, s[i].z + 0.8f}});
         }
     }
+}
+
+// M4 Architectural Primitive #1: Watertight Wall with Offset Doorway (creates authentic Wolfenstein/Doom blind bends!)
+void add_wall_with_offset_door(
+    LevelData& out,
+    f32 x0, f32 z0, f32 x1, f32 z1,
+    f32 y0, f32 y1, f32 thick,
+    bool along_x, bool has_door, f32 door_shift, f32 door_half_w, f32 door_h,
+    const Vec3& wall_col, MaterialId wall_mat,
+    const Vec3& trim_col, MaterialId trim_mat) {
+    if (!has_door) {
+        add_wall_with_door(out, x0, z0, x1, z1, y0, y1, thick, along_x, false, 0.0f, 0.0f, wall_col, wall_mat, trim_col, trim_mat);
+        return;
+    }
+    const f32 ht = thick * 0.5f;
+    if (along_x) {
+        f32 mid = clamp_val((x0 + x1) * 0.5f + door_shift, x0 + door_half_w + 0.8f, x1 - door_half_w - 0.8f);
+        if (mid - door_half_w > x0 + 0.4f) {
+            add_solid_box(out, {x0 - ht, y0, z0 - ht}, {mid - door_half_w, y1, z0 + ht}, wall_col, wall_mat, 0.0f, true);
+        }
+        if (mid + door_half_w < x1 - 0.4f) {
+            add_solid_box(out, {mid + door_half_w, y0, z0 - ht}, {x1 + ht, y1, z0 + ht}, wall_col, wall_mat, 0.0f, true);
+        }
+        if (y1 > y0 + door_h + 0.35f) {
+            add_solid_box(out, {mid - door_half_w, y0 + door_h, z0 - ht}, {mid + door_half_w, y1, z0 + ht}, trim_col, trim_mat, 0.0f, false);
+        }
+    } else {
+        f32 mid = clamp_val((z0 + z1) * 0.5f + door_shift, z0 + door_half_w + 0.8f, z1 - door_half_w - 0.8f);
+        if (mid - door_half_w > z0 + 0.4f) {
+            add_solid_box(out, {x0 - ht, y0, z0 - ht}, {x0 + ht, y1, mid - door_half_w}, wall_col, wall_mat, 0.0f, true);
+        }
+        if (mid + door_half_w < z1 - 0.4f) {
+            add_solid_box(out, {x0 - ht, y0, mid + door_half_w}, {x0 + ht, y1, z1 + ht}, wall_col, wall_mat, 0.0f, true);
+        }
+        if (y1 > y0 + door_h + 0.35f) {
+            add_solid_box(out, {x0 - ht, y0 + door_h, mid - door_half_w}, {x0 + ht, y1, mid + door_half_w}, trim_col, trim_mat, 0.0f, false);
+        }
+    }
+}
+
+// M4 Architectural Primitive #2: Claustrophobic Wolfenstein/Doom/Duke3D Multi-Story Room-Corridor Wing!
+// Builds interconnected walled rooms with OFFSET blind-bend doorways, interior lanterns, waist-high crates,
+// optional solid walkable 2nd-story ceiling floor + upper walled sniper rooms & climbable staircases!
+void add_wolfenstein_room_grid(
+    LevelData& out,
+    f32 x0, f32 z0, f32 x1, f32 z1, f32 y0,
+    int cols_n, int rows_n, f32 story_h,
+    bool roof_with_second_story, bool enclose_outer,
+    Rng& rng,
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m) {
+    constexpr int kMaxG = 5;
+    cols_n = clamp_val(cols_n, 2, kMaxG);
+    rows_n = clamp_val(rows_n, 2, kMaxG);
+    bool vis[kMaxG * kMaxG] = {};
+    bool wall_r[kMaxG * kMaxG];
+    bool wall_d[kMaxG * kMaxG];
+    for (int i = 0; i < cols_n * rows_n; ++i) { wall_r[i] = true; wall_d[i] = true; }
+
+    // Recursive Backtracker guarantees 100% of rooms are connected, then opens 2 tactical Doom flanking loops!
+    int stack[kMaxG * kMaxG];
+    int sp = 0;
+    stack[sp++] = 0;
+    vis[0] = true;
+    while (sp > 0) {
+        int cur = stack[sp - 1];
+        int cx = cur % cols_n, cz = cur / cols_n;
+        int nbr[4], ndir[4], ncnt = 0;
+        if (cx + 1 < cols_n && !vis[cur + 1])      { nbr[ncnt] = cur + 1;      ndir[ncnt++] = 0; }
+        if (cx - 1 >= 0     && !vis[cur - 1])      { nbr[ncnt] = cur - 1;      ndir[ncnt++] = 1; }
+        if (cz + 1 < rows_n && !vis[cur + cols_n]) { nbr[ncnt] = cur + cols_n; ndir[ncnt++] = 2; }
+        if (cz - 1 >= 0     && !vis[cur - cols_n]) { nbr[ncnt] = cur - cols_n; ndir[ncnt++] = 3; }
+        if (ncnt == 0) { --sp; continue; }
+        int pick = static_cast<int>(rng.next_u32() % static_cast<u32>(ncnt));
+        int nxt = nbr[pick], dir = ndir[pick];
+        if (dir == 0) wall_r[cur] = false;
+        else if (dir == 1) wall_r[nxt] = false;
+        else if (dir == 2) wall_d[cur] = false;
+        else wall_d[nxt] = false;
+        vis[nxt] = true;
+        stack[sp++] = nxt;
+    }
+    // Punch 2 extra flanking loops so combat flows like classic Doom E1M2/E1M5!
+    for (int lp = 0; lp < 2; ++lp) {
+        int rx = static_cast<int>(rng.next_u32() % static_cast<u32>(cols_n - 1));
+        int rz = static_cast<int>(rng.next_u32() % static_cast<u32>(rows_n - 1));
+        if (lp % 2 == 0) wall_r[rz * cols_n + rx] = false;
+        else             wall_d[rz * cols_n + rx] = false;
+    }
+
+    const f32 cw  = (x1 - x0) / static_cast<f32>(cols_n);
+    const f32 ch  = (z1 - z0) / static_cast<f32>(rows_n);
+    const f32 th  = 0.72f;
+    const f32 dhw = min_val(2.25f, min_val(cw, ch) * 0.24f);
+    const f32 dh  = min_val(3.35f, story_h - 0.75f);
+
+    if (enclose_outer) {
+        // Perimeter shell with roomy centered entry arches on all 4 cardinal faces!
+        add_wall_with_offset_door(out, x0, z0, x1, z0, y0, y0 + story_h, th, true,  true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, x0, z1, x1, z1, y0, y0 + story_h, th, true,  true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, x0, z0, x0, z1, y0, y0 + story_h, th, false, true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, x1, z0, x1, z1, y0, y0 + story_h, th, false, true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
+    }
+
+    // Internal Wolfenstein room walls with alternating OFFSET blind-bend doorways!
+    for (int cz = 0; cz < rows_n; ++cz) {
+        for (int cx = 0; cx < cols_n; ++cx) {
+            int id = cz * cols_n + cx;
+            f32 rx0 = x0 + static_cast<f32>(cx) * cw;
+            f32 rz0 = z0 + static_cast<f32>(cz) * ch;
+            f32 rx1 = rx0 + cw;
+            f32 rz1 = rz0 + ch;
+            f32 shift = (((cx + cz) & 1) == 0 ? 1.0f : -1.0f) * min_val(cw, ch) * 0.19f;
+
+            if (cx + 1 < cols_n) {
+                add_wall_with_offset_door(out, rx1, rz0, rx1, rz1, y0, y0 + story_h, th, false, !wall_r[id], shift, dhw, dh, wall_c, wall_m, trim_c, trim_m);
+            }
+            if (cz + 1 < rows_n) {
+                add_wall_with_offset_door(out, rx0, rz1, rx1, rz1, y0, y0 + story_h, th, true,  !wall_d[id], -shift, dhw, dh, wall_c, wall_m, trim_c, trim_m);
+            }
+
+            // Glowing cozy overhead room lantern + tucked corner waist-high crouch cover crate!
+            f32 mx = (rx0 + rx1) * 0.5f;
+            f32 mz = (rz0 + rz1) * 0.5f;
+            mesh_add_sphere(out.vertices, out.indices, {mx, y0 + story_h - 0.35f, mz}, {0.30f, 0.30f, 0.30f}, 6, 4,
+                            ((cx + cz) & 1) ? Vec3{1.0f, 0.80f, 0.24f} : Vec3{0.26f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.2f);
+            if (((cx + cz) & 1) == 0) {
+                add_light(out, {mx, y0 + story_h - 0.55f, mz}, 26.0f, {1.0f, 0.80f, 0.30f}, 24.0f);
+                add_solid_box(out, {mx - 0.85f, y0, mz - 0.70f}, {mx + 0.85f, y0 + 1.15f, mz + 0.70f}, wall_c, wall_m, 0.0f, false);
+            }
+        }
+    }
+
+    // Optional Solid Walkable 2nd-Story Ceiling Deck + Upper Floor Room Partitions & Exterior Climbable Stairs!
+    if (roof_with_second_story) {
+        f32 ry0 = y0 + story_h;
+        f32 ry1 = ry0 + 0.45f;
+        add_solid_box(out, {x0 - 0.3f, ry0, z0 - 0.3f}, {x1 + 0.3f, ry1, z1 + 0.3f}, trim_c, trim_m, 0.0f, true);
+        // Upper floor 2x2 blind-bend tactical rooms on the 2nd story (y = ry1..ry1 + 4.1m)!
+        f32 mid_x = (x0 + x1) * 0.5f;
+        f32 mid_z = (z0 + z1) * 0.5f;
+        add_wall_with_offset_door(out, mid_x, z0 + 1.0f, mid_x, z1 - 1.0f, ry1, ry1 + 3.9f, 0.65f, false, true,  3.5f, 2.4f, 3.1f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, x0 + 1.0f, mid_z, x1 - 1.0f, mid_z, ry1, ry1 + 3.9f, 0.65f, true,  true, -3.5f, 2.4f, 3.1f, wall_c, wall_m, trim_c, trim_m);
+        // Waist-high (1.16m) sniper window parapets framing the 2nd-story deck!
+        add_solid_box(out, {x0, ry1, z0}, {x1, ry1 + 1.16f, z0 + 0.55f}, trim_c, trim_m, 0.0f, false);
+        add_solid_box(out, {x0, ry1, z1 - 0.55f}, {x1, ry1 + 1.16f, z1}, trim_c, trim_m, 0.0f, false);
+        // Climbable exterior stairs on the East flank rising cleanly to the 2nd story!
+        add_stairs(out, x1 + 1.85f, z1 - 2.0f, z0 + 4.0f, 1.55f, y0, ry1, 11, trim_c, trim_m);
+    }
+}
+
+// M4 Architectural Primitive #3: Sheltered Entry Vestibule (blocks ALL spawn LOS -> ZERO instant spawn rushes!)
+void add_sheltered_spawn_foyer(
+    LevelData& out, f32 cx, f32 cz, f32 y0,
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m) {
+    // Cozy 18m x 22m enclosed Entry Room around spawn (cz = 114 -> z in [98..126]) with blind-turn screen wall!
+    const f32 hw = 9.0f;
+    const f32 z_front = cz - 14.0f;
+    const f32 z_back  = cz + 11.5f;
+    const f32 h       = 4.65f;
+    add_solid_box(out, {cx - hw - 0.7f, y0, z_front}, {cx - hw, y0 + h, z_back}, wall_c, wall_m, 0.0f, true);
+    add_solid_box(out, {cx + hw,        y0, z_front}, {cx + hw + 0.7f, y0 + h, z_back}, wall_c, wall_m, 0.0f, true);
+    // Blind-turn screen wall straight ahead of spawn (leaves twin 3.6m flanking exits on Left & Right!)
+    add_solid_box(out, {cx - 5.2f, y0, z_front - 0.4f}, {cx + 5.2f, y0 + h, z_front + 0.45f}, wall_c, wall_m, 0.0f, true);
+    // Warm enclosed foyer roof slab + cozy golden welcome lantern!
+    add_solid_box(out, {cx - hw - 0.7f, y0 + h, z_front - 0.4f}, {cx + hw + 0.7f, y0 + h + 0.45f, z_back}, trim_c, trim_m, 0.0f, false);
+    mesh_add_sphere(out.vertices, out.indices, {cx, y0 + h - 0.35f, cz - 3.5f}, {0.36f, 0.36f, 0.36f}, 7, 5, {1.0f, 0.84f, 0.28f}, MAT_ORNAMENT_BRASS, 7.5f);
+    add_light(out, {cx, y0 + h - 0.6f, cz - 3.5f}, 24.0f, {1.0f, 0.80f, 0.30f}, 26.0f);
+    // Festive green holly wreath right on the blind-bend baffle wall!
+    mesh_add_torus_ring(out.vertices, out.indices, {cx, y0 + 2.6f, z_front + 0.56f}, {1, 0, 0}, {0, 1, 0}, 0.82f, 0.16f, 14, 5, {0.08f, 0.60f, 0.24f}, MAT_VELVET_WOOL, 0.25f);
 }
 
 void apply_pickup_rules(LevelData& out, PickupRuleMode rules) {
@@ -917,18 +966,28 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     };
     add_walls_batch(out, kL1IceWalls, 3, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
 
-    // Central Gingerbread Pavilion + Stairs + Centerpiece Tree + Crossroads Twin Skybridges!
+    // Central Gingerbread Pavilion + Sheltered Entry Vestibule (ZERO spawn LOS!) + Tight Village Alleys!
     add_solid_box(out, {-7.0f, 0.0f, -7.0f}, {7.0f, 2.0f, 7.0f}, col_gingerbread, MAT_GINGERBREAD, 0.0f, true);
     mesh_add_box(out.vertices, out.indices, {-7.3f, 1.98f, -7.3f}, {7.3f, 2.25f, 7.3f}, col_icing, MAT_ICING_CREAM);
     add_stairs(out, 0.0f, 11.5f, 7.0f, 2.6f, 0.0f, 2.0f, 5, col_icing, MAT_ICING_CREAM);
     add_stairs(out, 0.0f, -11.5f, -7.0f, 2.6f, 0.0f, 2.0f, 5, col_icing, MAT_ICING_CREAM);
     add_collider_and_rt(out, {-1.6f, 2.2f, -1.6f}, {1.6f, 9.5f, 1.6f}, MAT_VELVET_WOOL, true);
-    add_solid_box(out, {-34.0f, 3.8f, -132.0f}, {34.0f, 4.4f, -126.0f}, col_icing, MAT_ICING_CREAM, 0.0f, true);
-    add_stairs(out, -30.0f, -118.0f, -126.0f, 2.8f, 0.0f, 4.4f, 10, col_icing, MAT_ICING_CREAM);
-    add_stairs(out,  30.0f, -118.0f, -126.0f, 2.8f, 0.0f, 4.4f, 10, col_icing, MAT_ICING_CREAM);
-    add_solid_box(out, {-34.0f, 3.8f, -176.0f}, {34.0f, 4.4f, -170.0f}, col_icing, MAT_ICING_CREAM, 0.0f, true);
-    add_stairs(out, -30.0f, -184.0f, -176.0f, 2.8f, 0.0f, 4.4f, 10, col_icing, MAT_ICING_CREAM);
-    add_stairs(out,  30.0f, -184.0f, -176.0f, 2.8f, 0.0f, 4.4f, 10, col_icing, MAT_ICING_CREAM);
+
+    // Sheltered Entry Foyer enclosing spawn (0, 1.3, 22) -> left/right arched doors & north blind-bend screen wall!
+    add_wall_with_door(out, -7.6f, 11.8f, -7.6f, 31.2f, 0.0f, 4.55f, 0.72f, false, true, 1.95f, 3.2f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_wall_with_door(out,  7.6f, 11.8f,  7.6f, 31.2f, 0.0f, 4.55f, 0.72f, false, true, 1.95f, 3.2f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_solid_box(out, {-7.6f, 4.55f, 11.8f}, {7.6f, 4.98f, 31.2f}, col_icing, MAT_ICING_CREAM, 0.0f, false);
+    // North Pavilion Blind-Bend Screen Wall + Flank Village Alley Partitions (kills open-yard sniping on ground floor!)
+    add_solid_box(out, {-7.2f, 2.0f, -7.3f}, {7.2f, 5.4f, -6.5f}, col_gingerbread, MAT_GINGERBREAD, 0.0f, true);
+    add_wall_with_door(out, -13.2f, -11.5f, -13.2f, 11.5f, 0.0f, 4.35f, 0.68f, false, true, 2.1f, 3.2f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_wall_with_door(out,  13.2f, -11.5f,  13.2f, 11.5f, 0.0f, 4.35f, 0.68f, false, true, 2.1f, 3.2f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+
+    // District 3 & District 6 Claustrophobic Multi-Story Wolfenstein Village Keeps (NO wide-open yards!)
+    add_wolfenstein_room_grid(out, -24.0f, -184.0f, 24.0f, -120.0f, 0.0f, 2, 3, 4.35f, true,  true, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_wolfenstein_room_grid(out, -28.0f, -264.0f, 28.0f, -200.0f, 0.0f, 3, 2, 4.35f, true,  true, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    // District 7 Twin Guardhouse Corridor Walls framing the North Belltower Exit!
+    add_wall_with_offset_door(out, -24.0f, -318.0f, 24.0f, -318.0f, 0.0f, 4.6f, 0.8f, true, true, -6.0f, 2.8f, 3.4f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_wall_with_offset_door(out, -24.0f, -290.0f, 24.0f, -290.0f, 0.0f, 4.6f, 0.8f, true, true,  6.0f, 2.8f, 3.4f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
 
     // All Enterable Gingerbread Sniper Houses across Districts 1, 3, 6 & 7!
     static constexpr HouseRec kL1Houses[] = {
@@ -1032,20 +1091,12 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
             add_snowball_fort_solid(v, idx, cols, {-15.0f, 0.0f, -72.0f}, 3.4f,  0.15f);
             add_barricade_solid(v, idx, cols,     { 15.0f, 0.0f, -72.0f}, -0.15f);
         } else if (t == 2u) {
-            // District 3 Grand Crossroads Solid Monumental Tree + Ring of Gifts, Snowmen & Crouch Cover!
-            add_tree_solid(v, idx, cols, {0.0f, 0.0f, -152.0f}, 14.0f, 4.4f);
-            for (int k = 0; k < 8; ++k) {
-                f32 a = static_cast<f32>(k) * (kTwoPi / 8.0f);
-                add_present_solid(v, idx, cols, {std::cos(a) * 7.4f, 0.0f, -152.0f + std::sin(a) * 7.4f},
-                                  {2.0f, 1.8f, 2.0f}, wrap_pal[k % 5], rib_pal[k % 3], a);
-            }
+            // District 3 Perimeter Snowmen & Lampposts framing the 2-Story Crossroads Village Keep!
             for (int k = 0; k < 4; ++k) {
-                f32 sx = (k % 2 == 0) ? -32.0f : 32.0f;
+                f32 sx = (k % 2 == 0) ? -35.0f : 35.0f;
                 f32 sz = (k < 2) ? -136.0f : -168.0f;
                 add_snowman_solid(v, idx, cols, {sx, 0.0f, sz}, 1.3f, sx > 0 ? -1.2f : 1.2f);
-                add_lamp_solid(v, idx, cols, {sx * 0.65f, 0.0f, sz}, 5.4f, col_fairy_gold);
-                if (k % 2 == 0) add_snowball_fort_solid(v, idx, cols, {sx * 0.55f, 0.0f, sz + 6.0f}, 3.6f, sx > 0 ? -0.5f : 0.5f);
-                else            add_sleigh_solid(v, idx, cols,        {sx * 0.55f, 0.0f, sz - 5.0f}, sx > 0 ? 0.4f : -0.4f);
+                add_lamp_solid(v, idx, cols, {sx * 0.82f, 0.0f, sz}, 5.4f, col_fairy_gold);
             }
         } else if (t == 3u) {
             // District 4 (Mega West) Frozen Igloo Highlands — glowing pines, snowmen & crouch forts!
@@ -1099,52 +1150,68 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
 
     // Remove duplicate L1 single DJ collider (now emitted automatically by add_specials_fps for all 4 booths!)
 
-    // 48 Hungry Christmas Creatures spaced in fair 2-3 creature tactical pockets across ALL 7 MEGA-DISTRICTS!
-    const CastKind cycle[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
-    const Vec3 d1_spots[8] = {
-        {-13.5f, 1.0f, -2.0f}, { 13.5f, 1.0f, -2.0f}, {-13.5f, 1.0f, -20.0f}, { 13.5f, 1.0f, -20.0f},
-        {  0.0f, 1.0f,-16.5f}, {-21.5f, 1.0f, -1.5f}, { 21.5f, 1.0f,  -1.5f}, {  0.0f, 1.0f, -27.5f},
+    // M4 L1 ROOM-GUARD AMBUSH ROSTER (44 Creatures tucked INSIDE houses, rooms, rooftops & blind bends — ZERO spawn LOS!)
+    // Strictly L1-appropriate enemies: Candy Canes (quiet Flute [1]!) & Giggly Elves (CandyThrower [2] unlocked in House #2!)
+    // ZERO Penguins/Reindeer/Polar Bears on L1 so every enemy is 100% beatable with L1's Flute + CandyThrower!
+    const Vec3 d1_rooms[8] = {
+        { 16.0f, 1.0f,  15.0f},  // [0] CandyCane right outside House #2 (quiet Flute tutorial!)
+        { 21.5f, 1.0f,  15.0f},  // [1] GigglyElf guarding House #2 interior (CandyThrower room!)
+        {-21.5f, 1.0f,  15.0f},  // [2] CandyCane inside SW House
+        {-21.5f, 1.0f,  -1.5f},  // [3] GigglyElf inside West Hollow Igloo
+        { 21.5f, 1.0f,  -1.5f},  // [4] CandyCane inside East Hollow Igloo
+        {-21.5f, 1.0f, -18.0f},  // [5] GigglyElf guarding NW Jetpack Sniper House
+        { 21.5f, 1.0f, -18.0f},  // [6] CandyCane inside NE Sniper House
+        {  0.0f, 1.0f, -24.0f},  // [7] GigglyElf behind North blind-bend pavilion wall!
     };
     for (int i = 0; i < 8; ++i) {
-        add_target(out, cycle[i % 5], d1_spots[i], {(i % 2 ? 1.0f : 0.0f), 0.0f, (i % 2 ? 0.0f : 1.0f)}, 2.4f, 1.35f);
+        CastKind ck = (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf;
+        add_target(out, ck, d1_rooms[i], {(i % 2 ? 1.0f : 0.0f), 0.0f, (i % 2 ? 0.0f : 1.0f)}, 1.4f, 1.25f);
     }
-    // District 2 (Lower 3x3 Village Maze)
+    // District 2 (Lower 3x3 Enterable Village Maze — tucked INSIDE maze houses & rooftops!)
     for (int i = 0; i < 8; ++i) {
-        add_target(out, cycle[i % 4], {(i % 2 ? 9.0f : -9.0f), 1.0f, -44.0f - i * 8.5f}, {1, 0, 0}, 3.5f, 1.55f);
+        f32 mx = -20.5f + static_cast<f32>(i % 3) * 20.5f;
+        f32 mz = -48.0f - static_cast<f32>(i / 3) * 24.0f;
+        f32 my = (i == 2 || i == 6) ? 5.85f : 1.05f;  // Rooftop sniper guards!
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {mx, my, mz}, {1, 0, 0}, 1.5f, 1.35f);
     }
-    // District 3 (Grand Central Crossroads)
+    // District 3 (2-Story Crossroads Wolfenstein Keep — Ground rooms + 2nd-floor rooms at y=+5.85m!)
     for (int i = 0; i < 6; ++i) {
-        f32 a = static_cast<f32>(i) * (kTwoPi / 6.0f);
-        add_target(out, cycle[(i + 1) % 5], {std::cos(a) * 18.0f, 1.05f, -152.0f + std::sin(a) * 18.0f}, {1, 0, 0}, 3.5f, 1.5f);
+        f32 rx = (i % 2 == 0) ? -12.0f : 12.0f;
+        f32 rz = -130.0f - static_cast<f32>(i / 2) * 21.0f;
+        f32 ry = (i >= 4) ? 5.85f : 1.05f;
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {rx, ry, rz}, {0, 0, 1}, 1.4f, 1.35f);
     }
-    // District 4 (Mega West Frozen Igloo Highlands)
+    // District 4 (West Frozen Igloo Highlands — inside hollow igloos & behind hills)
+    for (int i = 0; i < 6; ++i) {
+        static constexpr f32 kIgPos[6][2] = {{-88,-128}, {-88,-148}, {-112,-152}, {-112,-172}, {-140,-142}, {-140,-162}};
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {kIgPos[i][0], 1.05f, kIgPos[i][1]}, {1, 0, 0}, 1.4f, 1.4f);
+    }
+    // District 5 (East 4x4 Village House Maze — inside houses & upstairs!)
     for (int i = 0; i < 8; ++i) {
-        f32 a = static_cast<f32>(i) * (kTwoPi / 8.0f);
-        add_target(out, (i % 3 == 0 ? CastKind::Reindeer : CastKind::Penguin), {-100.0f + std::cos(a) * 28.0f, 1.05f, -152.0f + std::sin(a) * 24.0f}, {std::sin(a), 0, -std::cos(a)}, 4.0f, 1.8f);
+        f32 hx = 62.5f + static_cast<f32>(i % 4) * 25.0f;
+        f32 hz = -122.0f - static_cast<f32>(i / 4) * 40.0f;
+        f32 hy = (i == 3 || i == 7) ? 5.85f : 1.05f;
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {hx, hy, hz}, {1, 0, 0}, 1.4f, 1.4f);
     }
-    // District 5 (Mega East 4x4 Village Maze)
+    // District 6 (2-Story North Keep) & District 7 (Belltower Guardhouses)
     for (int i = 0; i < 8; ++i) {
-        f32 a = static_cast<f32>(i) * (kTwoPi / 8.0f);
-        add_target(out, (i % 2 ? CastKind::Reindeer : CastKind::PolarBear), {100.0f + std::cos(a) * 28.0f, 1.1f, -152.0f + std::sin(a) * 24.0f}, {1, 0, 0}, 4.0f, 1.5f);
-    }
-    // District 6 (North Evergreen Promenade) & District 7 (Far North Belltower Citadel)
-    for (int i = 0; i < 5; ++i) {
-        add_target(out, cycle[i % 5], {-20.0f + i * 10.0f, 1.1f, -220.0f - (i % 2) * 26.0f}, {0, 0, 1}, 4.0f, 1.65f);
-    }
-    for (int i = 0; i < 5; ++i) {
-        add_target(out, cycle[(i + 2) % 5], {-22.0f + i * 11.0f, 1.1f, -292.0f - (i % 2) * 18.0f}, {1, 0, 0}, 4.0f, 1.7f);
+        f32 nx = (i < 4) ? (-18.0f + static_cast<f32>(i % 3) * 18.0f) : ((i % 2 == 0) ? -14.0f : 14.0f);
+        f32 nz = (i < 4) ? (-216.0f - static_cast<f32>(i / 3) * 32.0f) : (-282.0f - static_cast<f32>(i - 4) * 11.0f);
+        f32 ny = (i == 3) ? 5.85f : 1.05f;
+        add_target(out, (i % 2 == 0) ? CastKind::CandyCane : CastKind::GigglyElf, {nx, ny, nz}, {1, 0, 0}, 1.4f, 1.4f);
     }
 
-    // Progressive L1 Pickups: Start with Flute ONLY; discover & unlock Slot 2 CandyThrower in L1!
+    // Strict Level-Gated L1 Pickups: Flute [1] start -> unlock CandyThrower [2] inside House #2 (21.5, 15.0)!
+    // ZERO weapons 3-5 spawn on L1!
     out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 3.25f,    4.8f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  -7.2f, 1.10f,   18.0f}});  // Unlocks Slot 2 CandyThrower!
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   7.2f, 1.10f,   18.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  21.5f, 1.10f,   15.0f}});  // House #2: Unlocks CandyThrower [2]!
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, { -21.5f, 1.10f,   15.0f}});
     out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.10f,  -72.0f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  21.5f, 5.75f,   15.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {  12.0f, 1.10f, -152.0f}});
     out.pickups.push_back({PickupKind::SuperHotCocoa,      {-100.0f, 1.10f, -152.0f}});
     out.pickups.push_back({PickupKind::PeppermintCandyJar, {  87.5f, 1.10f, -142.0f}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 3.30f, -232.0f}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.10f, -296.0f}});
+    out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 5.85f, -232.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.10f, -304.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.5f, 1.15f,  -18.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      { 137.5f, 1.15f, -182.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      { -34.0f, 1.15f, -246.0f}});
@@ -1155,12 +1222,12 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_secret(out, { 146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::PeppermintCandyJar, "CANDY FOREST SECRET STASH!");
     add_secret(out, { -34.0f, 4.80f, -246.0f}, 4.5f, PickupKind::UltimateTreatJar, "BARRACKS SNIPER ROOFTOP LOFT!");
 
-    // 11 Interactive Party Stations across ALL 7 L1 Districts (4 Elf DJ Disco Booths, 4 Hallucination Plants, 3 8-Bit Gifts!)
+    // M4 Balanced Special FX: Strictly 1 Hidden Elf DJ Club Room + 3 Rotating Mode Props tucked inside houses/rooms!
     static constexpr SpecialRec kL1Specials[] = {
-        {0,  10.5f,   15.0f, 2.4f, 14.0f}, {1, -10.5f,   15.0f, 2.4f, 14.0f}, {2,  12.5f,    4.0f, 3.4f, 14.5f},
-        {1,   0.0f,  -56.0f, 2.6f, 14.0f}, {2,   0.0f, -138.0f, 3.4f, 14.5f}, {1, -76.0f, -152.0f, 2.6f, 14.0f},
-        {0,-118.0f, -138.0f, 2.5f, 14.0f}, {2,  87.5f, -142.0f, 3.4f, 14.5f}, {0, 112.5f, -162.0f, 2.5f, 14.0f},
-        {1,   0.0f, -214.0f, 2.6f, 14.0f}, {2,   0.0f, -288.0f, 3.4f, 14.5f},
+        {static_cast<u8>(SpecialPropKind::Retro8BitGift),   -21.5f, 0.0f,   15.0f, 2.4f, 14.0f},
+        {static_cast<u8>(SpecialPropKind::BlizzardCrystal), -112.0f, 0.0f, -172.0f, 2.6f, 14.0f},
+        {static_cast<u8>(SpecialPropKind::Comic2dBook),       34.0f, 0.0f, -304.0f, 2.5f, 14.0f},
+        {static_cast<u8>(SpecialPropKind::ElfDjBooth),       137.5f, 0.0f, -122.0f, 3.4f, 14.5f},  // 1 Hidden DJ Club Room!
     };
     add_specials_fps(out, kL1Specials, sizeof(kL1Specials) / sizeof(kL1Specials[0]));
 
@@ -1268,30 +1335,48 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     static constexpr f32 kTmTunnels[][3] = {{-21, 69.9f, 88.1f}, {21, 69.9f, 88.1f}, {-138, 4.1f, 18.0f}, {-138, -18.0f, -4.1f}};
     for (const auto& tn : kTmTunnels) add_double_decker_tunnel(out, tn[0], tn[1], tn[0], tn[2], 0.0f, 4.35f, 1.55f, wall_c, wall_m, trim_c, trim_m);
 
+    // Sheltered Entry Vestibule around Spawn (0, 1.3, 114) -> ZERO spawn LOS & ZERO instant spawn rushes!
+    add_sheltered_spawn_foyer(out, 0.0f, 114.0f, 0.0f, wall_c, wall_m, trim_c, trim_m);
+
+    const bool three_keys = (lvl >= 6u);
+
+    // Romero "Tease Before You Give" Grated Peep-Windows: spot the Red-Key Armory & Gold-Key Vault before unlocking!
+    add_tease_grate_window(out,  46.0f, 0.0f,  18.0f, 6.0f, 4.4f, false, key_color_rgb(KeyColor::PeppermintRed), trim_c);
+    add_tease_grate_window(out, -18.0f, 0.0f, -46.0f, 6.0f, 4.4f, true,  key_color_rgb(three_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue), trim_c);
+
     // Keys, Locked Holiday Doors & East 4x4 16-House Village Maze!
     add_key_spawn(out, KeyColor::PeppermintRed, {-138.0f, 1.35f, 0.0f});
     add_locked_door(out, KeyColor::PeppermintRed, {45.2f, 0.0f, -11.0f}, {46.8f, 8.5f, 11.0f}, 8.6f);
     add_village_house_maze(out, 52.0f, -42.0f, 160.0f, 42.0f, 0.0f, 4, 4, rng, wall_c, wall_m, trim_c, trim_m, false);
     add_key_spawn(out, KeyColor::GlacierBlue, {146.5f, 1.35f, -10.5f});
-    bool three_keys = (lvl >= 6u);
     add_locked_door(out, three_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue, {-11.0f, 0.0f, -46.8f}, {11.0f, 8.5f, -45.2f}, 8.6f);
 
-    // Rolling Snow Hills, Courtyard Shelter Gazebos & Tall Pine Cover Hedges across all zones!
-    static constexpr f32 kTmHills[][5] = {
-        {-118,-26,10,8.5f,2.4f}, {-118,26,10,8.5f,2.4f}, {-22,-138,9.5f,8,2.0f}, {22,-138,9.5f,8,2.0f}, {-18,18,8.5f,7.5f,1.8f}, {18,18,8.5f,7.5f,1.8f},
-    };
-    for (const auto& hl : kTmHills) add_snow_hill(out, hl[0], hl[1], hl[2], hl[3], 0.0f, hl[4], 4, floor_c, floor_m);
-    static constexpr GazeboRec kTmGazebos[] = {
-        {-11,84,2.9f}, {11,84,2.9f}, {-118,0,3.2f}, {-17,-156,3.1f}, {17,-156,3.1f}, {-14,32,3.0f}, {14,32,3.0f}, {-14,-32,3.0f}, {14,-32,3.0f},
-    };
-    add_gazebos_batch(out, kTmGazebos, sizeof(kTmGazebos) / sizeof(kTmGazebos[0]), wall_c, wall_m);
-    static constexpr HedgeRec kTmHedges[] = {
-        {-104,-10,2.6f,0.85f}, {-104,10,2.6f,0.85f}, {-9.5f,10,2.1f,0.80f}, {9.5f,10,2.1f,0.80f},
-        {-9.5f,-10.5f,2.1f,0.80f}, {9.5f,-10.5f,2.1f,0.80f}, {-11,-58,2.9f,0.85f}, {11,-58,2.9f,0.85f},
-    };
-    add_hedges_batch(out, kTmHedges, sizeof(kTmHedges) / sizeof(kTmHedges[0]));
+    // Rolling Snow Hills & Tactical Cover (customized per level — NOT every level the same!)
+    if (lvl == 7u || lvl == 2u) {
+        static constexpr f32 kTmHills[][5] = {
+            {-118,-26,10,8.5f,2.4f}, {-118,26,10,8.5f,2.4f}, {-22,-138,9.5f,8,2.0f}, {22,-138,9.5f,8,2.0f},
+        };
+        for (const auto& hl : kTmHills) add_snow_hill(out, hl[0], hl[1], hl[2], hl[3], 0.0f, hl[4], 4, floor_c, floor_m);
+    }
+    if (lvl == 7u) {
+        static constexpr GazeboRec kL7Gazebos[] = {
+            {-118,0,3.2f}, {-17,-156,3.1f}, {17,-156,3.1f}, {-14,32,3.0f}, {14,32,3.0f}, {-14,-32,3.0f}, {14,-32,3.0f},
+        };
+        add_gazebos_batch(out, kL7Gazebos, sizeof(kL7Gazebos) / sizeof(kL7Gazebos[0]), wall_c, wall_m);
+        static constexpr HedgeRec kL7Hedges[] = {
+            {-104,-10,2.6f,0.85f}, {-104,10,2.6f,0.85f}, {-9.5f,10,2.1f,0.80f}, {9.5f,10,2.1f,0.80f},
+            {-9.5f,-10.5f,2.1f,0.80f}, {9.5f,-10.5f,2.1f,0.80f},
+        };
+        add_hedges_batch(out, kL7Hedges, sizeof(kL7Hedges) / sizeof(kL7Hedges[0]));
+    } else {
+        // Claustrophobic South Guard Corridor & North Vault Baffle Rooms on indoor strongholds (L2, L4, L6, L9, L10)!
+        add_wall_with_offset_door(out, -16.0f,  78.0f, 16.0f,  78.0f, 0.0f, 4.5f, 0.72f, true, true, (lvl % 2 ? -4.5f : 4.5f), 2.5f, 3.3f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, -16.0f,  58.0f, 16.0f,  58.0f, 0.0f, 4.5f, 0.72f, true, true, (lvl % 2 ?  4.5f : -4.5f), 2.5f, 3.3f, wall_c, wall_m, trim_c, trim_m);
+        add_wolfenstein_room_grid(out, -26.0f, -112.0f, 26.0f, -54.0f, 0.0f, 2, 2, 4.35f, (lvl == 4u || lvl == 6u || lvl == 9u), true, rng, wall_c, wall_m, trim_c, trim_m);
+        add_wolfenstein_room_grid(out, -26.0f, -180.0f, 26.0f, -128.0f, 0.0f, 2, 2, 4.35f, false, true, rng, wall_c, wall_m, trim_c, trim_m);
+    }
 
-    // Elevated 2nd-Story Doom Balconies & Climbable Ramps inside the Grand Arena!
+    // Elevated 2nd-Story Doom Balconies & Climbable Ramps inside the Central Hall!
     add_solid_box(out, {-44.0f, 3.6f, -30.0f}, {-32.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_solid_box(out, { 32.0f, 3.6f, -30.0f}, { 44.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_stairs(out,  38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 10, trim_c, trim_m);
@@ -1307,88 +1392,88 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_stairs(out, -38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 10, trim_c, trim_m);
     }
 
-    // LEVEL-SPECIFIC SIGNATURE ARCHITECTURAL LANDMARKS (Makes EVERY level unmistakably unique!)
+    // DISTINCT PER-LEVEL MULTI-STORY ARCHITECTURAL LAYOUTS (L2, L4, L6, L7, L9, L10 — NOT EVERY LEVEL THE SAME!)
     const Vec3 wrap_pal[5] = {{0.90f, 0.08f, 0.16f}, {0.10f, 0.62f, 0.26f}, {0.12f, 0.42f, 0.92f}, {0.82f, 0.20f, 0.90f}, {1.00f, 0.76f, 0.16f}};
     const Vec3 rib_pal[3]  = {{0.94f, 0.08f, 0.14f}, {1.00f, 0.82f, 0.20f}, {0.98f, 0.98f, 1.0f}};
 
     if (lvl == 2u) {
-        // L2: 12 Towering Glacial Amphitheater Pillars + Glowing Crystal Pterodactyl Roost!
+        // L2: 3-STORY SAPPHIRE ICE GARRISON & CONCENTRIC CRYSTAL ROOST (y=-3.6m Dungeon, y=0m Cloister, y=+4.8m Gallery, y=+9.6m Overlook!)
         for (int k = 0; k < 12; ++k) {
             f32 a = static_cast<f32>(k) * (kTwoPi / 12.0f);
-            f32 px = std::cos(a) * 26.0f, pz = std::sin(a) * 26.0f;
-            add_solid_box(out, {px - 1.8f, 0.0f, pz - 1.8f}, {px + 1.8f, 15.0f, pz + 1.8f}, {0.42f, 0.84f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, k < 8);
+            f32 px = std::cos(a) * 24.0f, pz = std::sin(a) * 24.0f;
+            add_solid_box(out, {px - 1.9f, 0.0f, pz - 1.9f}, {px + 1.9f, 15.0f, pz + 1.9f}, {0.42f, 0.84f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, k < 8);
             mesh_add_sphere(out.vertices, out.indices, {px, 15.6f, pz}, {1.1f, 1.1f, 1.1f}, 8, 6, accent_c, MAT_ORNAMENT_BRASS, 6.0f);
         }
-        // Central Crystal Roost Pedestal where you befriend the Giant Pterodactyl!
-        add_solid_box(out, {-8.0f, 0.0f, -8.0f}, {8.0f, 2.4f, 8.0f}, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
-        add_stairs(out, 0.0f, 13.0f, 8.0f, 3.0f, 0.0f, 2.4f, 6, {0.92f, 0.98f, 1.0f}, MAT_POWDER_SNOW);
+        // Cloister Ring Partition Walls breaking up ground sightlines into ambush arcs!
+        add_wall_with_offset_door(out, -24.0f,  20.0f, 24.0f,  20.0f, 0.0f, 4.6f, 0.75f, true,  true,  4.0f, 2.8f, 3.4f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, -24.0f, -12.0f, 24.0f, -12.0f, 0.0f, 4.6f, 0.75f, true,  true, -4.0f, 2.8f, 3.4f, wall_c, wall_m, trim_c, trim_m);
+        // 3rd-Story (+9.2m) Crystal Roost Sniper Overlook climbed from East 2nd-Story Balcony!
+        add_solid_box(out, {22.0f, 8.8f, -16.0f}, {44.0f, 9.3f, 16.0f}, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
+        add_stairs(out, 38.0f, 26.0f, 16.0f, 2.8f, 4.4f, 9.3f, 10, trim_c, trim_m);
+        // Central Crystal Roost Pedestal where Giant Pterodactyl circles!
+        add_solid_box(out, {-7.0f, 0.0f, -7.0f}, {7.0f, 2.4f, 7.0f}, {0.55f, 0.90f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
+        add_stairs(out, 0.0f, 12.0f, 7.0f, 2.8f, 0.0f, 2.4f, 6, {0.92f, 0.98f, 1.0f}, MAT_POWDER_SNOW);
         mesh_add_torus_ring(out.vertices, out.indices, {0.0f, 6.5f, 0.0f}, {1, 0, 0}, {0, 0, 1}, 6.2f, 0.35f, 24, 8, accent_c, MAT_ORNAMENT_BRASS, 4.8f);
     } else if (lvl == 4u) {
-        // L4: Giant Peppermint Gear Wheels on the Factory Walls + Central 3D Whipped-Cream Metaball Fountain!
+        // L4: GINGERBREAD CANDY FACTORY — 100% ROOFED 2-STORY 3x3 INDUSTRIAL ROOM GRID + FROSTED HEATING DUCTS!
+        add_wolfenstein_room_grid(out, -28.0f, -16.0f, 28.0f, 36.0f, 0.0f, 3, 3, 4.35f, true, true, rng, wall_c, wall_m, trim_c, trim_m);
+        // Signature Enclosed Frosted Heating Ducts linking West/East Factory Wings at ground & upper levels!
+        add_double_decker_tunnel(out, -44.0f,  10.0f, -28.0f,  10.0f, 0.0f, 4.35f, 1.65f, trim_c, trim_m, {0.96f, 0.92f, 0.88f}, MAT_ICING_CREAM);
+        add_double_decker_tunnel(out,  28.0f,  10.0f,  44.0f,  10.0f, 0.0f, 4.35f, 1.65f, trim_c, trim_m, {0.96f, 0.92f, 0.88f}, MAT_ICING_CREAM);
         for (int k = -2; k <= 2; ++k) {
             f32 gz = static_cast<f32>(k) * 14.0f;
-            mesh_add_torus_ring(out.vertices, out.indices, {-44.0f, 9.5f, gz}, {0, 1, 0}, {0, 0, 1}, 4.8f, 0.55f, 16, 6, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.4f);
-            mesh_add_torus_ring(out.vertices, out.indices, { 44.0f, 9.5f, gz}, {0, 1, 0}, {0, 0, 1}, 4.8f, 0.55f, 16, 6, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.4f);
-        }
-        // Hovering 3D Whipped-Cream & Chrome Metaball Fountain right in the center!
-        add_solid_box(out, {-6.0f, 0.0f, -6.0f}, {6.0f, 1.8f, 6.0f}, {0.60f, 0.30f, 0.14f}, MAT_GINGERBREAD, 0.0f, true);
-        for (int m = 0; m < 7; ++m) {
-            f32 a = static_cast<f32>(m) * (kTwoPi / 7.0f);
-            Vec3 mp{std::cos(a) * 2.8f, 4.5f + std::sin(a * 2.0f) * 1.8f, std::sin(a) * 2.8f};
-            mesh_add_sphere(out.vertices, out.indices, mp, {1.45f, 1.35f, 1.45f}, 10, 7, {1.0f, 0.98f, 0.94f}, (m % 2 ? MAT_ICING_CREAM : MAT_ORNAMENT_BRASS), 0.6f);
+            mesh_add_torus_ring(out.vertices, out.indices, {-44.0f, 10.5f, gz}, {0, 1, 0}, {0, 0, 1}, 4.5f, 0.50f, 14, 5, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.4f);
+            mesh_add_torus_ring(out.vertices, out.indices, { 44.0f, 10.5f, gz}, {0, 1, 0}, {0, 0, 1}, 4.5f, 0.50f, 14, 5, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.4f);
         }
     } else if (lvl == 6u) {
-        // L6: Clockwork Toy Carousel Madness — Towering ABC Block Skyscrapers & Swirled Lollipop Forest!
-        for (int k = 0; k < 8; ++k) {
-            f32 a = static_cast<f32>(k) * (kTwoPi / 8.0f);
-            f32 bx = std::cos(a) * 22.0f, bz = std::sin(a) * 22.0f;
-            add_solid_box(out, {bx - 2.6f, 0.0f, bz - 2.6f}, {bx + 2.6f, 5.2f, bz + 2.6f}, wrap_pal[k % 5], MAT_TOY_ENAMEL, 0.2f, true);
-            add_solid_box(out, {bx - 2.2f, 5.2f, bz - 2.2f}, {bx + 2.2f, 9.6f, bz + 2.2f}, wrap_pal[(k + 2) % 5], MAT_TOY_ENAMEL, 0.25f, false);
-            add_lollipop_solid(out.vertices, out.indices, out.colliders, {bx * 0.62f, 0.0f, bz * 0.62f}, 7.2f, 2.0f, a, wrap_pal[(k + 1) % 5]);
-        }
-        // Central Surreal Carousel Canopy Ring + Solid Centerpiece Tree!
-        mesh_add_torus_ring(out.vertices, out.indices, {0.0f, 11.5f, 0.0f}, {1, 0, 0}, {0, 0, 1}, 12.0f, 0.65f, 26, 8, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f);
-        add_tree_solid(out.vertices, out.indices, out.colliders, {0.0f, 0.0f, 0.0f}, 11.0f, 3.6f);
+        // L6: CLOCKWORK TOY-BOX LABYRINTH — TIGHTEST 2-STORY 4x4 WOLFENSTEIN MADNESS MAZE (Zero long straightaways!)
+        add_wolfenstein_room_grid(out, -29.0f, -15.0f, 29.0f, 37.0f, 0.0f, 4, 3, 4.35f, true, true, rng, wall_c, wall_m, trim_c, trim_m);
+        // West Wing extra 2x2 Toy-Block Room Maze so every wing feels claustrophobic!
+        add_wolfenstein_room_grid(out, -128.0f, -34.0f, -94.0f, 34.0f, 0.0f, 2, 3, 4.35f, false, true, rng, wall_c, wall_m, trim_c, trim_m);
+        // Overhead Surreal Rainbow Carousel Canopy Ring hovering above the 2nd-story labyrinth!
+        mesh_add_torus_ring(out.vertices, out.indices, {0.0f, 12.5f, 10.0f}, {1, 0, 0}, {0, 0, 1}, 14.0f, 0.65f, 24, 7, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f);
     } else if (lvl == 7u) {
-        // L7: Polar Bear Glacier Palace — Royal Crimson Velvet Carpet + Mirrored Colonnade + Frozen Waterfalls!
+        // L7: POLAR BEAR GLACIER PALACE — HYBRID OUTDOOR FROZEN COURTYARD + UNDERGROUND CATACOMBS! (Deliberate outdoor contrast!)
         mesh_add_box(out.vertices, out.indices, {-4.5f, 0.02f, -192.0f}, {4.5f, 0.14f, 124.0f}, {0.90f, 0.06f, 0.14f}, MAT_VELVET_WOOL, 0.15f);
         for (int k = -3; k <= 3; ++k) {
             f32 z = static_cast<f32>(k) * 12.0f;
             add_solid_box(out, {-16.0f, 0.0f, z - 1.6f}, {-12.8f, 16.5f, z + 1.6f}, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
             add_solid_box(out, { 12.8f, 0.0f, z - 1.6f}, { 16.0f, 16.5f, z + 1.6f}, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
         }
-        // Frozen glowing waterfalls framing the Far-West & Far-East Palace walls!
+        // Underground Cellar Interior Labyrinth Walls inside the -3.6m West Ice Catacomb!
+        add_wall_with_offset_door(out, -75.0f, -18.0f, -75.0f, 18.0f, -3.6f, 0.0f, 0.72f, false, true, 3.0f, 2.2f, 3.1f, wall_c, wall_m, trim_c, trim_m);
         mesh_add_box(out.vertices, out.indices, {-164.5f, 0.0f, -16.0f}, {-162.5f, 17.5f, 16.0f}, {0.35f, 0.94f, 1.0f}, MAT_GLACIAL_ICE, 2.2f);
         mesh_add_box(out.vertices, out.indices, { 162.5f, 0.0f, -16.0f}, { 164.5f, 17.5f, 16.0f}, {0.35f, 0.94f, 1.0f}, MAT_GLACIAL_ICE, 2.2f);
     } else if (lvl == 9u) {
-        // L9: Neon Gift Vault — Towering 12m Solid Present Skyscrapers across the Mega-Vault!
-        const Vec3 towers[8] = {
-            {-22, 0, -22}, {22, 0, -22}, {-22, 0, 22}, {22, 0, 22},
-            {-154, 0, -34}, {-154, 0, 34}, {-34, 0, -182}, {34, 0, -182},
-        };
-        for (int k = 0; k < 8; ++k) {
-            Vec3 sz{8.5f, 11.5f, 8.5f};
-            prop_add_wrapped_present(out.vertices, out.indices, towers[k], sz, wrap_pal[k % 5], rib_pal[k % 3], 0.0f);
-            add_collider_and_rt(out, {towers[k].x - 4.3f, 0.0f, towers[k].z - 4.3f}, {towers[k].x + 4.3f, 11.5f, towers[k].z + 4.3f}, MAT_TOY_ENAMEL, true);
-        }
-        // Orbiting Giant Mirror Ornament Chandelier high over the central atrium!
-        for (int k = 0; k < 6; ++k) {
-            f32 a = static_cast<f32>(k) * (kTwoPi / 6.0f);
-            mesh_add_sphere(out.vertices, out.indices, {std::cos(a) * 10.0f, 13.0f, std::sin(a) * 10.0f}, {2.2f, 2.2f, 2.2f}, 10, 7, wrap_pal[k % 5], MAT_ORNAMENT_BRASS, 1.8f);
+        // L9: NEON GIFT SKYSCRAPER VAULT — TRUE 3-STORY VERTICAL PRESENT HIGH-RISE (y=0m -> +4.8m -> +9.6m Penthouse!)
+        add_wolfenstein_room_grid(out, -27.0f, -14.0f, 27.0f, 36.0f, 0.0f, 3, 3, 4.35f, true, true, rng, wall_c, wall_m, trim_c, trim_m);
+        // Floor 3 (+9.4m) Vertical Present Penthouse Deck climbed via stairs from Floor 2 (+4.8m)!
+        add_solid_box(out, {-22.0f, 8.9f, -10.0f}, {22.0f, 9.4f, 32.0f}, {0.14f, 0.44f, 0.92f}, MAT_TOY_ENAMEL, 0.15f, true);
+        add_stairs_x(out, 28.0f, -26.0f, -16.0f, 2.4f, 4.8f, 9.4f, 10, trim_c, trim_m);
+        // Penthouse 2x2 Neon Glass Office Rooms at y = +9.4m!
+        add_wall_with_offset_door(out, 0.0f, -9.0f, 0.0f, 31.0f, 9.4f, 13.4f, 0.65f, false, true,  4.0f, 2.4f, 3.2f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, -21.0f, 11.0f, 21.0f, 11.0f, 9.4f, 13.4f, 0.65f, true,  true, -4.0f, 2.4f, 3.2f, wall_c, wall_m, trim_c, trim_m);
+        for (int k = 0; k < 4; ++k) {
+            f32 tx = (k % 2 == 0) ? -154.0f : 34.0f;
+            f32 tz = (k < 2) ? -34.0f : -182.0f;
+            prop_add_wrapped_present(out.vertices, out.indices, {tx, 0.0f, tz}, {8.5f, 11.5f, 8.5f}, wrap_pal[k % 5], rib_pal[k % 3], 0.0f);
+            add_collider_and_rt(out, {tx - 4.3f, 0.0f, tz - 4.3f}, {tx + 4.3f, 11.5f, tz + 4.3f}, MAT_TOY_ENAMEL, true);
         }
     } else {
-        // L10: Santa's Grand Workshop — Colossal Circular Glass-Dome Ribs + Giant Milk Mug + Cover Presents + Sleigh Rafters!
-        for (int k = 0; k < 6; ++k) {
-            f32 a = static_cast<f32>(k) * (kTwoPi / 6.0f) + 0.52f;
-            Vec3 pp{std::cos(a) * 20.0f, 0.0f, std::sin(a) * 20.0f};
-            prop_add_wrapped_present(out.vertices, out.indices, pp, {4.6f, 4.4f, 4.6f}, wrap_pal[k % 5], rib_pal[k % 3], a);
-            add_collider_and_rt(out, {pp.x - 2.3f, 0.0f, pp.z - 2.3f}, {pp.x + 2.3f, 4.4f, pp.z + 2.3f}, MAT_TOY_ENAMEL, true);
-        }
-        // Colossal 10m Steaming Milk Mug Landmark on the Northern Dais!
+        // L10: SANTA'S GRAND WORKSHOP — 8 TACTICAL PERIMETER SIDE SUPPLY ROOMS + MONUMENTAL BOSS HALL!
+        static constexpr HouseRec kL10Rooms[] = {
+            {-22,  26, 4.4f, 4.2f, kDoorEast  | kDoorNorth, 0, 0},
+            { 22,  26, 4.4f, 4.2f, kDoorWest  | kDoorNorth, 0, 0},
+            {-22,   6, 4.4f, 4.2f, kDoorEast  | kDoorSouth, 0, 0},
+            { 22,   6, 4.4f, 4.2f, kDoorWest  | kDoorSouth, 0, 0},
+            {-22, -32, 4.4f, 4.2f, kDoorEast  | kDoorSouth, 0, 0},
+            { 22, -32, 4.4f, 4.2f, kDoorWest  | kDoorSouth, 0, 0},
+        };
+        add_houses_batch(out, kL10Rooms, 6, wall_c, wall_m, trim_c, trim_m);
+        // Colossal 10m Steaming Milk Mug Landmark + High Golden Sleigh Rafter Ring overhead for Santa Phase 3!
         mesh_add_cylinder(out.vertices, out.indices, {0.0f, 0.0f, -76.0f}, {0.0f, 9.5f, -76.0f}, 5.2f, 5.5f, 16, {0.92f, 0.10f, 0.16f}, MAT_TOY_ENAMEL, 0.25f);
         mesh_add_cylinder(out.vertices, out.indices, {0.0f, 9.0f, -76.0f}, {0.0f, 9.8f, -76.0f}, 5.0f, 5.0f, 16, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 2.2f);
         add_collider_and_rt(out, {-5.5f, 0.0f, -81.5f}, {5.5f, 9.8f, -70.5f}, MAT_TOY_ENAMEL, true);
-        // High Golden Sleigh Rafter Ring overhead for Santa Phase 3!
         mesh_add_torus_ring(out.vertices, out.indices, {0.0f, 16.5f, 0.0f}, {1, 0, 0}, {0, 0, 1}, 28.0f, 0.65f, 30, 8, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 5.5f);
         add_tree_solid(out.vertices, out.indices, out.colliders, {0.0f, 0.0f, 0.0f}, 14.0f, 4.4f);
     }
@@ -1467,17 +1552,56 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
 
     add_exit_candy_gate(out, {0.0f, 0.0f, -189.0f}, accent_c);
 
-    // 48 Hungry Cast (Candy Canes, Elves, Penguins, Reindeer & Polar Bears!) across ALL 6 MEGA-ZONES + Boss Encounters!
-    const CastKind cycle[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
-    for (int i = 0; i < 48; ++i) {
-        f32 px = 0, py = 1.05f, pz = 0;
-        if (i < 8)       { px = -14.0f + (i % 4) * 9.3f; pz = (i < 4) ? 90.0f : 62.0f; }
-        else if (i < 16) { f32 a = (i - 8) * (kTwoPi / 8.0f); px = std::cos(a) * 24.0f; pz = std::sin(a) * 24.0f; }
-        else if (i < 22) { px = -76.0f + rng.range_f32(-9.0f, 9.0f); pz = rng.range_f32(-12.0f, 12.0f); py = -2.55f; }
-        else if (i < 30) { px = -124.0f + rng.range_f32(-22.0f, 22.0f); pz = rng.range_f32(-32.0f, 32.0f); }
-        else if (i < 40) { px = 104.0f + rng.range_f32(-42.0f, 42.0f); pz = rng.range_f32(-32.0f, 32.0f); }
-        else             { px = rng.range_f32(-32.0f, 32.0f); pz = (i < 44) ? rng.range_f32(-112.0f, -58.0f) : rng.range_f32(-180.0f, -130.0f); }
-        add_target(out, cycle[(i + lvl) % 5], {px, py, pz}, {rng.range_f32(-1, 1), 0, rng.range_f32(-1, 1)}, 3.5f, 1.5f);
+    // M4 ROOM-GUARD MULTI-STORY ENEMY ROSTER (Tucked inside rooms, basements, 2nd & 3rd stories — ZERO spawn LOS!)
+    // Strictly level-appropriate enemy tiers so EVERY creature is 100% beatable with that level's unlocked weapons:
+    //   L2: CandyCane, GigglyElf, Penguin (+ Pterodactyl Boss) — NO Polar Bears/Reindeer before L4 Grenade Launcher!
+    //   L4..L10: Full tactical roster (CandyCane, GigglyElf, Penguin, Reindeer, PolarBear)!
+    const CastKind l2_roster[4] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::GigglyElf};
+    const CastKind hi_roster[5] = {CastKind::CandyCane, CastKind::GigglyElf, CastKind::Penguin, CastKind::Reindeer, CastKind::PolarBear};
+    auto pick_cast = [&](int i, bool allow_heavy) -> CastKind {
+        if (lvl <= 2u) return l2_roster[i % 4];
+        if (!allow_heavy) return l2_roster[i % 4];
+        return hi_roster[(i + static_cast<int>(lvl)) % 5];
+    };
+
+    for (int i = 0; i < 44; ++i) {
+        f32 px = 0.0f, py = 1.05f, pz = 0.0f;
+        bool heavy_ok = (lvl >= 6u) || (lvl == 4u && i >= 16);  // On L4, Polar Bears appear AFTER Grenade Control Room!
+        if (i < 6) {
+            // Inside South Guard Houses & behind blind corridor bends (NEVER in spawn foyer z >= 96!)
+            static constexpr f32 kSouthPos[6][2] = {{-21, 92}, {21, 92}, {-21, 66}, {21, 66}, {-12, 68}, {12, 68}};
+            px = kSouthPos[i][0]; pz = kSouthPos[i][1];
+        } else if (i < 16) {
+            // Central Multi-Story Stronghold Rooms: Ground (y=1.05), 2nd Story (y=5.85), 3rd Story on L2/L9 (y=10.45)!
+            int k = i - 6;
+            px = -18.0f + static_cast<f32>(k % 3) * 18.0f;
+            pz = -6.0f + static_cast<f32>((k / 3) % 3) * 15.0f;
+            if (k >= 6 && k < 8) py = 5.85f;                                       // 2nd-Story Upper Rooms!
+            else if (k >= 8 && (lvl == 2u || lvl == 9u)) { py = 10.45f; px = (lvl == 2u) ? 32.0f : ((k == 8) ? -10.0f : 10.0f); pz = (k == 8) ? -4.0f : 18.0f; }
+            else if (k >= 8) { py = 5.85f; px = (k == 8) ? -38.0f : 38.0f; pz = 0.0f; }
+        } else if (i < 22) {
+            // Deep -3.6m Sunken Ice Cellar / Caramel Basement Dungeon!
+            px = -78.0f + static_cast<f32>(i - 16) * 2.2f;
+            pz = -12.0f + static_cast<f32>((i - 16) % 3) * 11.0f;
+            py = -2.55f;
+        } else if (i < 28) {
+            // West Igloo & Guardhouse Wing
+            static constexpr f32 kWestPos[6][2] = {{-104, 26}, {-104, -26}, {-138, 22}, {-138, 0}, {-138, -22}, {-120, 0}};
+            px = kWestPos[i - 22][0]; pz = kWestPos[i - 22][1];
+        } else if (i < 36) {
+            // East 4x4 Village House Maze (tucked inside individual houses!)
+            int k = i - 28;
+            px = 65.5f + static_cast<f32>(k % 4) * 27.0f;
+            pz = -31.5f + static_cast<f32>(k / 4) * 42.0f;
+            if (k == 2 || k == 6) py = 5.85f;
+        } else {
+            // North Twin Citadel Multi-Story Rooms
+            int k = i - 36;
+            px = (k % 2 == 0) ? -13.0f : 13.0f;
+            pz = -68.0f - static_cast<f32>(k / 2) * 28.0f;
+            if ((k == 2 || k == 3) && (lvl == 4u || lvl == 6u || lvl == 9u)) py = 5.85f;
+        }
+        add_target(out, pick_cast(i, heavy_ok), {px, py, pz}, {1.0f, 0.0f, 0.0f}, 1.4f, 1.35f);
     }
     if (lvl == 2u) {
         // L2 ICONIC BOSS: Giant Pterodactyl soaring over the Central Crystal Roost!
@@ -1487,18 +1611,26 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_target(out, CastKind::SantaBoss, {0.0f, 1.35f, -12.0f}, {1.0f, 0.0f, 0.0f}, 8.0f, 1.0f);
     }
 
-    // Progressive Level-Gated Weapon Pickups (L2 unlocks Popper; L4 unlocks Confetti Grenade Launcher; L6+ unlocks Cream BFG!)
-    PickupKind tier_heavy  = (lvl >= 6u) ? PickupKind::WhippedCreamTank
-                           : (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
-    PickupKind tier_mid    = (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
-    out.pickups.push_back({PickupKind::PeppermintCandyJar, {   0.0f, 1.1f,   94.0f}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   { -18.0f, 1.1f,   26.0f}});
-    out.pickups.push_back({tier_mid,                       {  18.0f, 1.1f,  -26.0f}});  // L4: Unlocks Confetti Grenade Launcher!
+    // Strict Level-Gated Scarce Weapons & Anti-Softlock Ammo Caches right beside heavy rooms!
+    //   L2: Unlocks Party Popper [3] inside Red-Key Armory (54, 1.1, 0); NO Grenade/BFG!
+    //   L4: Unlocks Confetti Grenade Launcher [4] in Control Room (18, 1.1, -18) + caches near Polar Bears; NO BFG!
+    //   L6: Generous Popper [3] & Grenade [4] stashes; NO BFG!
+    //   L7: Whipped Cream BFG [5] DEBUTS inside Gold-Key Glacier Vault (0, 1.1, -68)!
+    //   L9-L10: Full 1-5 scarce ammo tucked into rooms & balconies!
+    PickupKind tier_heavy = (lvl >= 7u) ? PickupKind::WhippedCreamTank
+                          : (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
+    PickupKind tier_mid   = (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
+    out.pickups.push_back({PickupKind::PeppermintCandyJar, { -21.0f, 1.1f,   92.0f}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   {  54.0f, 1.1f,    0.0f}});  // L2 Red-Key Armory: Unlocks Party Popper [3]!
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   { -21.0f, 1.1f,   66.0f}});
+    out.pickups.push_back({tier_mid,                       {  18.0f, 1.1f,  -22.0f}});  // L4 Control Room: Unlocks Confetti Grenade [4]!
+    out.pickups.push_back({tier_mid,                       { -75.0f, -2.5f,   0.0f}});  // Basement ammo cache near cellar guards!
     out.pickups.push_back({PickupKind::WarmMilkMug,        { -62.0f, 1.1f,    0.0f}});
     out.pickups.push_back({PickupKind::SuperHotCocoa,      {-118.0f, 1.1f,    0.0f}});
     out.pickups.push_back({tier_mid,                       {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
     out.pickups.push_back({PickupKind::WarmMilkMug,        {   0.0f, 1.1f,  -88.0f}});
-    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f, -148.0f}});  // L6+: Unlocks Whipped Cream BFG!
+    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f,  -68.0f}});  // L7 Gold-Key Vault: Whipped Cream BFG [5] DEBUTS!
+    out.pickups.push_back({tier_heavy,                     {   0.0f, 1.1f, -148.0f}});
     out.pickups.push_back({PickupKind::UltimateTreatJar,   {   0.0f, 5.6f,  -21.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      { -21.0f, 1.15f,  66.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,      {-104.0f, 1.15f,  26.0f}});
@@ -1510,288 +1642,408 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_secret(out, { -38.0f, 4.4f,  -24.0f}, 4.5f, tier_heavy,                   "UPPER BALCONY SECRET STASH!");
     add_secret(out, { -34.0f, 4.8f, -156.0f}, 4.5f, PickupKind::UltimateTreatJar, "CITADEL GUARDHOUSE ROOFTOP!");
 
-    // 11 Interactive Party Stations across ALL 6 Mega-Zones (4 Elf DJ Disco Booths, 4 Hallucination Plants, 3 8-Bit Gifts!)
-    static constexpr SpecialRec kTmSpecials[] = {
-        {0,  10.5f,   98.0f, 2.5f, 14.0f}, {1, -10.5f,   98.0f, 2.5f, 14.0f}, {2,   0.0f,   68.0f, 3.5f, 14.5f},
-        {2,   0.0f,   26.0f, 3.5f, 15.0f}, {1,  26.0f,    0.0f, 2.6f, 14.0f}, {1, -54.0f,   24.0f, 2.6f, 14.0f},
-        {2,-118.0f,  -12.0f, 3.5f, 14.5f}, {1,  92.5f,  -10.5f, 2.6f, 14.0f}, {0, 120.0f,   10.5f, 2.5f, 14.0f},
-        {0, -14.0f,  -84.0f, 2.5f, 14.0f}, {2,   0.0f, -142.0f, 3.5f, 15.0f},
+    // M4 Balanced Reality-Bending FX: Strictly 1 Hidden Elf DJ Club Room + 3 Rotating Mode Props per Level!
+    SpecialPropKind m0 = SpecialPropKind::NoirFilmReel;
+    SpecialPropKind m1 = SpecialPropKind::RetroTvConsole;
+    SpecialPropKind m2 = SpecialPropKind::BlizzardCrystal;
+    Vec3 dj_pos{-76.0f, -3.6f, 10.0f};  // Hidden inside the -3.6m Basement Club Room!
+    f32  dj_anchor = 6.5f;
+    if (lvl == 4u) {
+        m0 = SpecialPropKind::HallucinationPlant; m1 = SpecialPropKind::Comic2dBook; m2 = SpecialPropKind::Retro8BitGift;
+    } else if (lvl == 6u) {
+        m0 = SpecialPropKind::HallucinationPlant; m1 = SpecialPropKind::Comic2dBook; m2 = SpecialPropKind::RetroTvConsole;
+        dj_pos = {0.0f, 4.8f, 10.0f}; dj_anchor = 15.5f;  // Hidden on 2nd-story Toy Labyrinth!
+    } else if (lvl == 7u) {
+        m0 = SpecialPropKind::BlizzardCrystal; m1 = SpecialPropKind::NoirFilmReel; m2 = SpecialPropKind::Retro8BitGift;
+    } else if (lvl == 9u) {
+        m0 = SpecialPropKind::NoirFilmReel; m1 = SpecialPropKind::Comic2dBook; m2 = SpecialPropKind::HallucinationPlant;
+        dj_pos = {10.0f, 9.4f, 18.0f}; dj_anchor = 19.5f;  // Hidden in 3rd-story Penthouse VIP Lounge!
+    } else if (lvl == 10u) {
+        m0 = SpecialPropKind::Retro8BitGift; m1 = SpecialPropKind::BlizzardCrystal; m2 = SpecialPropKind::RetroTvConsole;
+        dj_pos = {34.0f, 0.0f, -156.0f}; dj_anchor = 14.5f;  // Secret Workshop Backroom Club!
+    }
+    const SpecialRec kLvlFx[4] = {
+        {static_cast<u8>(m0),  21.0f, 0.0f,   92.0f, 2.5f, 14.0f},
+        {static_cast<u8>(m1), 120.0f, 0.0f,   10.5f, 2.5f, 14.0f},
+        {static_cast<u8>(m2), -34.0f, 0.0f,  -84.0f, 2.5f, 14.0f},
+        {static_cast<u8>(SpecialPropKind::ElfDjBooth), dj_pos.x, dj_pos.y, dj_pos.z, 3.4f, dj_anchor},
     };
-    add_specials_fps(out, kTmSpecials, sizeof(kTmSpecials) / sizeof(kTmSpecials[0]));
+    add_specials_fps(out, kLvlFx, 4);
 
     out.spawn_pos = {0.0f, 1.3f, 114.0f};
     out.spawn_rot = Quat::identity();
 }
 
 // =================================================================================================
-// ALL 3 ENCLOSED PURE 6DoF SKY MEGA-MAPS (360m x 140m x 560m! L3 Canyon, L5 Tunnel, L8 Comet Trench!)
-// 100% VISIBLE ARCHITECTURAL BOUNDARIES + 5 HIDDEN CRYSTAL SECRET GROTTOES EACH!
+// ALL 3 CLAUSTROPHOBIC PURE-6DoF *DESCENT* 3D TUNNEL NETWORKS (L3 Ice Mine, L5 Plasma Shafts, L8 Comet Vaults!)
+// Carved 7x4x11 3D Voxel Labyrinth (168m x 96m x 264m) with Vertical Elevator Shafts, Blind 90-deg 3D Bends,
+// Floor-Tier Color-Coded Up/Down Orientation Strips, Sealed Iris Key Bulkheads & Vaulted Reactor Sanctums!
 // =================================================================================================
 void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     const Vec3 col_snow  = {0.90f, 0.95f, 1.00f};
-    const Vec3 col_ice   = {0.48f, 0.84f, 1.00f};
-    const Vec3 col_gold  = {1.00f, 0.86f, 0.34f};
-    const Vec3 col_cyan  = {0.28f, 0.96f, 1.00f};
-    const Vec3 col_pink  = {1.00f, 0.34f, 0.90f};
+    const Vec3 col_ice   = {0.42f, 0.78f, 0.98f};
+    const Vec3 col_gold  = {1.00f, 0.84f, 0.26f};
+    const Vec3 col_cyan  = {0.24f, 0.96f, 1.00f};
+    const Vec3 col_pink  = {1.00f, 0.30f, 0.88f};
 
-    f32 hx = 180.0f, hy = 70.0f, hz = 280.0f;
-    Vec3 wall_col   = (lvl == 5u) ? Vec3{0.34f, 0.24f, 0.88f} : (lvl == 8u ? Vec3{0.22f, 0.38f, 0.72f} : col_ice);
+    // Distinct per-level palette, material & verticality personality (L3, L5, L8 never look or fly the same!)
+    Vec3 wall_col   = (lvl == 5u) ? Vec3{0.28f, 0.20f, 0.78f} : (lvl == 8u ? Vec3{0.18f, 0.30f, 0.62f} : col_ice);
     Vec3 rib_col    = (lvl == 5u) ? col_pink : (lvl == 8u ? col_gold : col_snow);
     Vec3 beacon_col = (lvl == 5u) ? col_cyan : (lvl == 8u ? col_pink : col_gold);
-    bool full_ceil  = (lvl == 5u);  // L5 is a 100% enclosed Descent crystal tunnel cavern!
+    MaterialId wall_mat = (lvl == 5u) ? MAT_TOY_ENAMEL : MAT_GLACIAL_ICE;
 
-    // 100% VISIBLE PHYSICAL BOUNDARIES (Zero invisible walls!)
-    add_visible_6dof_enclosure(out, hx, hy, hz, col_snow, MAT_POWDER_SNOW, wall_col, MAT_GLACIAL_ICE, rib_col, beacon_col, full_ceil);
+    // 7 x 4 x 11 3D Voxel Grid (cell = 24m -> roomy 24m flight shafts, zero wide-open rectangular halls!)
+    constexpr int kNX = 7, kNY = 4, kNZ = 11;
+    constexpr f32 kCell = 24.0f;
+    constexpr f32 kHalf = kCell * 0.5f;
+    const f32 hx = static_cast<f32>(kNX) * kHalf;  // 84.0m
+    const f32 hy = static_cast<f32>(kNY) * kHalf;  // 48.0m
+    const f32 hz = static_cast<f32>(kNZ) * kHalf;  // 132.0m
 
-    // TRUE DESCENT 2-TIER 3D MEGA-CAVERN SPLIT (Upper Sky Gallery y > 0 & Deep Glacial Abyss y < -4)
-    // Pierced by 5 glowing Vertical Flight Elevator Shafts at z = +180, +90, 0, -90, -180!
-    const f32 deck_y0 = -4.0f, deck_y1 = -1.2f;
-    add_solid_box(out, {-hx, deck_y0, -hz}, {-26.0f, deck_y1,  hz}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, { 26.0f, deck_y0, -hz}, { hx, deck_y1,  hz}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0,  204.0f}, {26.0f, deck_y1,    hz}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0,  114.0f}, {26.0f, deck_y1, 156.0f}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0,   24.0f}, {26.0f, deck_y1,  66.0f}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0,  -66.0f}, {26.0f, deck_y1, -24.0f}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0, -156.0f}, {26.0f, deck_y1,-114.0f}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    add_solid_box(out, {-26.0f, deck_y0,     -hz}, {26.0f, deck_y1,-204.0f}, wall_col * 0.85f, MAT_GLACIAL_ICE, 0.0f, false);
-    // Glowing descent rings marking each of the 5 Vertical Flight Shafts!
-    const f32 shaft_z[5] = {180.0f, 90.0f, 0.0f, -90.0f, -180.0f};
-    for (int s = 0; s < 5; ++s) {
-        mesh_add_torus_ring(out.vertices, out.indices, {0.0f, deck_y1 + 0.3f, shaft_z[s]}, {1, 0, 0}, {0, 0, 1}, 23.0f, 0.48f, 24, 6, beacon_col, MAT_ORNAMENT_BRASS, 4.2f);
-        add_light(out, {0.0f, -28.0f, shaft_z[s]}, 68.0f, (s % 2 == 1) ? col_pink : col_cyan, 28.0f);
+    auto c_center = [&](int x, int y, int z) -> Vec3 {
+        return {(static_cast<f32>(x) - 3.0f) * kCell,
+                (static_cast<f32>(y) - 1.5f) * kCell,
+                (static_cast<f32>(z) - 5.0f) * kCell};
+    };
+
+    bool open[kNX][kNY][kNZ] = {};
+    auto in_grid = [&](int x, int y, int z) -> bool {
+        return x >= 0 && x < kNX && y >= 0 && y < kNY && z >= 0 && z < kNZ;
+    };
+
+    // Helper: 3D Recursive Backtracker constrained inside [x0..x1] x [0..3] x [z0..z1] with vertical-shaft bias!
+    struct Cell3 { int x, y, z; };
+    auto carve_3d_region = [&](int sx, int sy, int sz, int x0, int x1, int z0, int z1, int target_cells, int vert_weight) {
+        std::vector<Cell3> stk;
+        stk.push_back({sx, sy, sz});
+        open[sx][sy][sz] = true;
+        int carved = 1;
+        static constexpr int kDx[6] = {1, -1, 0, 0, 0, 0};
+        static constexpr int kDy[6] = {0, 0, 1, -1, 0, 0};
+        static constexpr int kDz[6] = {0, 0, 0, 0, 1, -1};
+
+        while (!stk.empty() && carved < target_cells) {
+            Cell3 cur = stk.back();
+            Cell3 cand[12];
+            int ccnt = 0;
+            for (int d = 0; d < 6; ++d) {
+                int nx = cur.x + kDx[d], ny = cur.y + kDy[d], nz = cur.z + kDz[d];
+                if (nx < x0 || nx > x1 || ny < 0 || ny >= kNY || nz < z0 || nz > z1) continue;
+                if (open[nx][ny][nz]) continue;
+                // Avoid turning the whole region into an open box: allow carving only if <= 1 already-open neighbor!
+                int adj_open = 0;
+                for (int k = 0; k < 6; ++k) {
+                    int ax = nx + kDx[k], ay = ny + kDy[k], az = nz + kDz[k];
+                    if (in_grid(ax, ay, az) && open[ax][ay][az]) ++adj_open;
+                }
+                if (adj_open > 1) continue;
+                int reps = (kDy[d] != 0) ? vert_weight : 1;
+                for (int r = 0; r < reps && ccnt < 12; ++r) cand[ccnt++] = {nx, ny, nz};
+            }
+            if (ccnt == 0) {
+                stk.pop_back();
+                continue;
+            }
+            Cell3 nxt = cand[rng.next_u32() % static_cast<u32>(ccnt)];
+            open[nxt.x][nxt.y][nxt.z] = true;
+            stk.push_back(nxt);
+            ++carved;
+        }
+    };
+
+    // Helper: Guarantee a winding Manhattan 3D tunnel connects (ax,ay,az) -> (bx,by,bz) inside z-bounds!
+    auto tunnel_connect = [&](int ax, int ay, int az, int bx, int by, int bz) {
+        int x = ax, y = ay, z = az;
+        open[x][y][z] = true;
+        while (x != bx || y != by || z != bz) {
+            if (x != bx)      x += (bx > x) ? 1 : -1;
+            else if (y != by) y += (by > y) ? 1 : -1;
+            else if (z != bz) z += (bz > z) ? 1 : -1;
+            open[x][y][z] = true;
+        }
+    };
+
+    // Helper: 3D BFS inside a region to find the deepest winding dead-end cell (ideal for Keys & Hidden DJ Club!)
+    auto find_farthest_cell = [&](int sx, int sy, int sz, int x0, int x1, int z0, int z1, std::vector<Cell3>& out_cells) -> Cell3 {
+        bool vis[kNX][kNY][kNZ] = {};
+        std::vector<Cell3> q;
+        q.push_back({sx, sy, sz});
+        vis[sx][sy][sz] = true;
+        static constexpr int kDx[6] = {1, -1, 0, 0, 0, 0};
+        static constexpr int kDy[6] = {0, 0, 1, -1, 0, 0};
+        static constexpr int kDz[6] = {0, 0, 0, 0, 1, -1};
+        for (std::size_t h = 0; h < q.size(); ++h) {
+            Cell3 c = q[h];
+            for (int d = 0; d < 6; ++d) {
+                int nx = c.x + kDx[d], ny = c.y + kDy[d], nz = c.z + kDz[d];
+                if (nx < x0 || nx > x1 || ny < 0 || ny >= kNY || nz < z0 || nz > z1) continue;
+                if (!open[nx][ny][nz] || vis[nx][ny][nz]) continue;
+                vis[nx][ny][nz] = true;
+                q.push_back({nx, ny, nz});
+            }
+        }
+        out_cells = q;
+        return q.back();
+    };
+
+    // Per-level distinct 3D bulkhead coordinates & verticality bias (L3 Ice Mine, L5 Plasma Shafts, L8 Comet Vaults!)
+    const int vert_bias = (lvl == 5u) ? 3 : (lvl == 8u ? 2 : 1);
+    const int g1x = (lvl == 5u) ? 5 : 1;
+    const int g1y = (lvl == 5u) ? 0 : (lvl == 8u ? 3 : 2);
+    const int g2x = (lvl == 5u) ? 1 : 5;
+    const int g2y = (lvl == 5u) ? 3 : (lvl == 8u ? 0 : 1);
+    const bool three_sky_keys = (lvl >= 5u);
+
+    // --- BAND 0 (South Spawn & Main Mine Shafts, iz in [6..10]) ---
+    // Spawn Airlock at (3,1,10) -> blind bend right at (3,1,9) forcing immediate 90-deg or vertical pitch!
+    open[3][1][10] = true;
+    open[3][1][9]  = true;
+    // Force an immediate side-bend right out of spawn so (3,1,8) stays solid rock!
+    int first_x = (lvl == 5u) ? 4 : 2;
+    open[first_x][1][9] = true;
+    carve_3d_region(first_x, 1, 9, 0, kNX - 1, 6, 10, 32, vert_bias);
+    // Guarantee dramatic vertical elevator shaft in Band 0 (all 4 vertical floors y=0..3!) + connection to Red Gate!
+    int shaft0_x = (lvl == 5u) ? 5 : 1;
+    for (int y = 0; y < kNY; ++y) open[shaft0_x][y][7] = true;
+    tunnel_connect(first_x, 1, 9, shaft0_x, 1, 7);
+    tunnel_connect(shaft0_x, g1y, 7, g1x, g1y, 6);
+
+    std::vector<Cell3> band0_cells;
+    Cell3 red_key_cell = find_farthest_cell(3, 1, 10, 0, kNX - 1, 6, 10, band0_cells);
+
+    // --- PORTAL 1: Sealed Peppermint Red Iris Bulkhead at (g1x, g1y, 5) (ONLY passage through solid iz=5 rock wall!) ---
+    open[g1x][g1y][5] = true;
+    Vec3 p1c = c_center(g1x, g1y, 5);
+    add_key_spawn(out, KeyColor::PeppermintRed, c_center(red_key_cell.x, red_key_cell.y, red_key_cell.z));
+    add_locked_door(out, KeyColor::PeppermintRed,
+                    {p1c.x - kHalf + 0.1f, p1c.y - kHalf + 0.1f, p1c.z - 1.4f},
+                    {p1c.x + kHalf - 0.1f, p1c.y + kHalf - 0.1f, p1c.z + 1.4f}, kCell + 2.0f);
+
+    // --- BAND 1 (Mid Reactor Caverns & Vertical Corkscrew, iz in [3..4]) ---
+    // On 3-key levels (L5 & L8), reserve ix == 6 as the Blue-Key-Locked Gold Vault Spur (separated by ix == 5)!
+    int b1_xmax = three_sky_keys ? 4 : (kNX - 1);
+    int b1_entry_x = min_val(g1x, b1_xmax);
+    if (g1x > b1_xmax) {
+        // Connect portal (5, g1y, 5) -> (5, g1y, 4) -> (4, g1y, 4) cleanly while keeping ix=6 sealed!
+        open[g1x][g1y][4] = true;
+        open[b1_xmax][g1y][4] = true;
     }
-    // Lower Abyss 3D Descent Maze Baffle Pillars (forcing thrilling 3D banking & weaving!)
-    add_solid_box(out, {-130.0f, -hy,  -54.0f}, {-28.0f, deck_y0, -48.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-    add_solid_box(out, {  28.0f, -hy,  -54.0f}, {130.0f, deck_y0, -48.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-    add_solid_box(out, { -62.0f, -hy,   46.0f}, { 62.0f, deck_y0,  52.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-    add_solid_box(out, { -70.0f, -hy, -142.0f}, { 70.0f, deck_y0,-136.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
+    carve_3d_region(b1_entry_x, g1y, 4, 0, b1_xmax, 3, 4, 24, vert_bias);
+    // Carve an iconic 2x2x2 Enclosed Crystal Reactor Atrium in the heart of Band 1 (tension -> reveal -> tighten!)
+    for (int ax = 2; ax <= 3; ++ax) {
+        for (int ay = 1; ay <= 2; ++ay) {
+            for (int az = 3; az <= 4; ++az) open[ax][ay][az] = true;
+        }
+    }
+    tunnel_connect(b1_entry_x, g1y, 4, 2, 1, 4);
+    int g2_eff_x = min_val(g2x, b1_xmax);
+    tunnel_connect(3, 2, 3, g2_eff_x, g2y, 3);
 
-    // North Map Piece Star Chamber Wall (z = -218, Upper Cavern) with glowing portal sealed by Final Sky-Key!
-    add_solid_box(out, {-hx, deck_y1, -221.0f}, {-24.0f, hy, -215.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-    add_solid_box(out, { 24.0f, deck_y1, -221.0f}, { hx, hy, -215.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-    add_solid_box(out, {-24.0f, 44.0f, -221.0f}, {24.0f, hy, -215.0f}, rib_col, MAT_POWDER_SNOW, 0.0f, false);
+    std::vector<Cell3> band1_cells;
+    Cell3 blue_key_cell = find_farthest_cell(b1_entry_x, g1y, 4, 0, b1_xmax, 3, 4, band1_cells);
+    add_key_spawn(out, KeyColor::GlacierBlue, c_center(blue_key_cell.x, blue_key_cell.y, blue_key_cell.z));
 
-    // 2 Locked Sky-Barrier Gates on L3 (Red + Blue) and 3 on L5 & L8 (Red + Blue + Gold)!
-    bool three_sky_keys = (lvl >= 5u);
-    add_key_spawn(out, KeyColor::PeppermintRed, {118.0f, 30.0f, 76.0f});
-    add_locked_door(out, KeyColor::PeppermintRed, {-28.0f, -hy, -53.5f}, {28.0f, deck_y0, -48.5f}, 62.0f);
-    add_key_spawn(out, KeyColor::GlacierBlue, {-104.0f, -32.0f, -118.0f});
     if (three_sky_keys) {
-        add_solid_box(out, {-hx, deck_y1,  -36.0f}, {-86.0f, hy,  -32.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, false);
-        add_solid_box(out, {-hx, deck_y1, -112.0f}, {-86.0f, hy, -108.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, false);
-        add_locked_door(out, KeyColor::GlacierBlue, {-88.0f, deck_y1, -108.0f}, {-84.0f, hy, -36.0f}, 66.0f);
-        add_key_spawn(out, KeyColor::GoldenStar, {-134.0f, 32.0f, -72.0f});
-        add_locked_door(out, KeyColor::GoldenStar, {-24.0f, deck_y1, -220.0f}, {24.0f, 44.0f, -216.0f}, 44.0f);
-    } else {
-        add_locked_door(out, KeyColor::GlacierBlue, {-24.0f, deck_y1, -220.0f}, {24.0f, 44.0f, -216.0f}, 44.0f);
+        // Blue-Locked Iris Bulkhead at x-face between (4, 2, 3) and (5, 2, 3) -> Gold Key Crystal Spur (6, 2..3, 3..4)!
+        tunnel_connect(3, 2, 3, 4, 2, 3);
+        open[5][2][3] = true;
+        open[6][2][3] = true;
+        open[6][3][3] = true;
+        open[6][3][4] = true;
+        Vec3 bdc = c_center(5, 2, 3);
+        add_locked_door(out, KeyColor::GlacierBlue,
+                        {bdc.x - 1.4f, bdc.y - kHalf + 0.1f, bdc.z - kHalf + 0.1f},
+                        {bdc.x + 1.4f, bdc.y + kHalf - 0.1f, bdc.z + kHalf - 0.1f}, kCell + 2.0f);
+        add_key_spawn(out, KeyColor::GoldenStar, c_center(6, 3, 4));
     }
 
-    // 12 Soaring Illuminated Upper Flight Gate Arches stretching 450m down the Mega-Canyon!
-    struct Arch { f32 cx, cy, z, gap; Vec3 col; };
-    Arch arches[12];
-    for (int i = 0; i < 12; ++i) {
-        f32 z   = 216.0f - static_cast<f32>(i) * 38.0f;
-        f32 cx  = std::sin(static_cast<f32>(i) * 0.78f + static_cast<f32>(lvl)) * 38.0f;
-        f32 cy  = 22.0f + std::cos(static_cast<f32>(i) * 0.70f) * 11.0f;
-        f32 gap = 15.5f;
-        arches[i] = {cx, cy, z, gap, (i % 2 == 0) ? col_gold : (lvl == 5u ? col_pink : col_cyan)};
+    // --- PORTAL 2: Final Sealed Iris Bulkhead at (g2_eff_x, g2y, 2) -> Band 2 Map Piece Reactor Sanctum! ---
+    open[g2_eff_x][g2y][2] = true;
+    Vec3 p2c = c_center(g2_eff_x, g2y, 2);
+    add_locked_door(out, three_sky_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue,
+                    {p2c.x - kHalf + 0.1f, p2c.y - kHalf + 0.1f, p2c.z - 1.4f},
+                    {p2c.x + kHalf - 0.1f, p2c.y + kHalf - 0.1f, p2c.z + 1.4f}, kCell + 2.0f);
 
-        add_solid_box(out, {cx - gap - 3.8f, cy - gap, z - 3.0f}, {cx - gap, cy + gap, z + 3.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-        add_solid_box(out, {cx + gap, cy - gap, z - 3.0f}, {cx + gap + 3.8f, cy + gap, z + 3.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, true);
-        add_solid_box(out, {cx - gap - 3.8f, cy + gap, z - 3.0f}, {cx + gap + 3.8f, cy + gap + 3.4f, z + 3.0f}, rib_col, MAT_POWDER_SNOW, 0.0f, true);
-        add_light(out, {cx, cy, z}, 54.0f, arches[i].col, 20.0f);
+    // --- BAND 2 (North Vaulted 2x2x2 Map Piece Reactor Sanctum, iz in [0..1]) ---
+    open[g2_eff_x][g2y][1] = true;
+    for (int rx = 2; rx <= 4; ++rx) {
+        for (int ry = 1; ry <= 2; ++ry) {
+            for (int rz = 0; rz <= 1; ++rz) open[rx][ry][rz] = true;
+        }
     }
+    tunnel_connect(g2_eff_x, g2y, 1, 3, 1, 1);
 
-    // L8 signature: Hanging Inverted Ceiling Stalactites & Lower Abyss Ice Spires for thrilling 360° weaving!
-    if (lvl == 8u) {
-        for (int s = 0; s < 22; ++s) {
-            f32 sx = rng.range_f32(-132.0f, 132.0f);
-            f32 sz = rng.range_f32(-195.0f, 200.0f);
-            if (std::fabs(sx) < 30.0f) sx += (sx >= 0 ? 36.0f : -36.0f);
-            f32 sh = rng.range_f32(16.0f, 28.0f);
-            if (s % 2 == 0) {
-                add_solid_box(out, {sx - 4.2f, hy - sh, sz - 4.2f}, {sx + 4.2f, hy, sz + 4.2f}, col_ice, MAT_GLACIAL_ICE, 0.0f, s < 10);
-            } else {
-                add_solid_box(out, {sx - 5.2f, -hy, sz - 5.2f}, {sx + 5.2f, -hy + sh, sz + 5.2f}, col_snow, MAT_POWDER_SNOW, 0.0f, s < 10);
+    // 1. WATERTIGHT 6-FACE OUTER ROCK/ICE SHELL (Zero leaks in 3D space!)
+    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, {hx + 4.0f, -hy, hz + 4.0f}});
+    out.colliders.push_back({{-hx - 4.0f,  hy,        -hz - 4.0f}, {hx + 4.0f,  hy + 4.0f, hz + 4.0f}});
+    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, {-hx,        hy + 4.0f, hz + 4.0f}});
+    out.colliders.push_back({{ hx,        -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, hz + 4.0f}});
+    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, -hz}});
+    out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f,  hz},        { hx + 4.0f, hy + 4.0f,  hz + 4.0f}});
+    // Visible inner skin on outer shell walls where open cells touch the grid boundary!
+    mesh_add_box(out.vertices, out.indices, {-hx, -hy - 1.5f, -hz}, {hx, -hy, hz}, col_snow, MAT_POWDER_SNOW);
+    mesh_add_box(out.vertices, out.indices, {-hx,  hy,        -hz}, {hx,  hy + 1.5f, hz}, wall_col * 0.72f, wall_mat);
+    mesh_add_box(out.vertices, out.indices, {-hx - 1.5f, -hy, -hz}, {-hx, hy, hz}, wall_col, wall_mat);
+    mesh_add_box(out.vertices, out.indices, { hx,        -hy, -hz}, { hx + 1.5f, hy, hz}, wall_col, wall_mat);
+    mesh_add_box(out.vertices, out.indices, {-hx, -hy, -hz - 1.5f}, {hx, hy, -hz}, wall_col, wall_mat);
+    mesh_add_box(out.vertices, out.indices, {-hx, -hy,  hz},        {hx, hy,  hz + 1.5f}, wall_col, wall_mat);
+
+    // 2. X-RUN MERGED SOLID VOXEL CAVERN WALLS (Emits ONLY solid rock cells adjacent to carved tunnels!)
+    auto has_open_neighbor = [&](int x, int y, int z) -> bool {
+        static constexpr int kDx[6] = {1, -1, 0, 0, 0, 0};
+        static constexpr int kDy[6] = {0, 0, 1, -1, 0, 0};
+        static constexpr int kDz[6] = {0, 0, 0, 0, 1, -1};
+        for (int d = 0; d < 6; ++d) {
+            int nx = x + kDx[d], ny = y + kDy[d], nz = z + kDz[d];
+            if (in_grid(nx, ny, nz) && open[nx][ny][nz]) return true;
+        }
+        return false;
+    };
+    const Vec3 tier_tint[4] = {
+        {0.18f, 0.56f, 1.00f},  // Floor 0 (Deep Abyss): Sapphire Blue
+        {0.22f, 0.96f, 1.00f},  // Floor 1 (Mid-Low): Polar Cyan
+        {1.00f, 0.82f, 0.22f},  // Floor 2 (Mid-High): Warm Gold
+        {1.00f, 0.28f, 0.90f},  // Floor 3 (High Crown): Aurora Magenta
+    };
+    for (int z = 0; z < kNZ; ++z) {
+        for (int y = 0; y < kNY; ++y) {
+            int x = 0;
+            while (x < kNX) {
+                if (open[x][y][z] || !has_open_neighbor(x, y, z)) { ++x; continue; }
+                int x0 = x;
+                while (x + 1 < kNX && !open[x + 1][y][z] && has_open_neighbor(x + 1, y, z)) ++x;
+                Vec3 c0 = c_center(x0, y, z);
+                Vec3 c1 = c_center(x,  y, z);
+                Vec3 bcol = lerp(wall_col, tier_tint[y] * 0.65f, 0.22f);
+                add_solid_box(out,
+                              {c0.x - kHalf, c0.y - kHalf, c0.z - kHalf},
+                              {c1.x + kHalf, c1.y + kHalf, c1.z + kHalf},
+                              bcol, wall_mat, 0.0f, true);
+                ++x;
             }
         }
     }
 
-    // 16 Floating Glacial Toy Islands along Upper & Lower East/West canyons (100% SOLID prop colliders!)
-    struct Island { f32 px, py, pz, side; };
-    Island islands[16];
-    for (int i = 0; i < 16; ++i) {
-        f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
-        f32 px = side * rng.range_f32(78.0f, 146.0f);
-        f32 py = (i % 2 == 0) ? rng.range_f32(10.0f, 34.0f) : rng.range_f32(-46.0f, -20.0f);
-        f32 pz = 218.0f - static_cast<f32>(i) * 28.5f;
-        islands[i] = {px, py, pz, side};
-        add_solid_box(out, {px - 8.0f, py - 2.6f, pz - 8.0f}, {px + 8.0f, py, pz + 8.0f}, wall_col, MAT_GLACIAL_ICE, 0.0f, i < 10);
-        mesh_add_box(out.vertices, out.indices, {px - 8.3f, py, pz - 8.3f}, {px + 8.3f, py + 0.6f, pz + 8.3f}, col_snow, MAT_POWDER_SNOW);
-        add_light(out, {px, py + 6.0f, pz}, 48.0f, (i % 2 == 0) ? col_gold : col_cyan, 24.0f);
-    }
+    // 3. RICH *DESCENT* UP/DOWN ORIENTATION GRAPHICS, VERTICAL SHAFT RINGS & FESTIVE LANDMARKS IN OPEN CELLS!
+    std::vector<Cell3> open_list;
+    for (int z = 0; z < kNZ; ++z) {
+        for (int y = 0; y < kNY; ++y) {
+            for (int x = 0; x < kNX; ++x) {
+                if (!open[x][y][z]) continue;
+                open_list.push_back({x, y, z});
+                Vec3 c = c_center(x, y, z);
+                Vec3 tc = tier_tint[y];
 
-    // 3 Soaring North Pole Toy Train Viaducts spanning high across the Mega-Canyon!
-    const f32 viaduct_z[3] = {112.0f, -10.0f, -135.0f};
-    const f32 viaduct_y[3] = {36.0f, 32.0f, 34.0f};
-    for (int vi = 0; vi < 3; ++vi) {
-        prop_add_sky_train_viaduct(out.vertices, out.indices, viaduct_y[vi], viaduct_z[vi], hx - 4.0f, wall_col, rib_col);
-        add_collider_and_rt(out, {-hx + 4.0f, viaduct_y[vi] - 1.6f, viaduct_z[vi] - 3.6f},
-                                 { hx - 4.0f, viaduct_y[vi] + 0.4f, viaduct_z[vi] + 3.6f}, MAT_GINGERBREAD, false);
-        add_light(out, {18.0f, viaduct_y[vi] + 6.0f, viaduct_z[vi]}, 62.0f, col_gold, 28.0f);
-    }
-
-    // Multi-threaded 6DoF architectural rings, SOLID islands, Hot-Air Balloons, Giant Wreaths, Cloud Banks, Garlands & Aerial Cover!
-    constexpr u32 kTasks = 8u;
-    std::vector<MeshChunk> chunks(kTasks);
-    const u64 bseed = rng.next_u64();
-    parallel_for(kTasks, [&](u32 t) {
-        auto& v    = chunks[t].verts;
-        auto& idx  = chunks[t].indices;
-        auto& cols = chunks[t].colliders;
-        Rng tr(bseed ^ (0x9E3779B97F4A7C15ULL * (t + 1)));
-        if (t == 0u) {
-            for (int i = 0; i < 12; ++i) {
-                const auto& a = arches[i];
-                add_cane_solid(v, idx, cols, {a.cx - a.gap - 1.8f, a.cy + a.gap + 3.4f, a.z}, 7.8f, 0.45f,  1.57f);
-                add_cane_solid(v, idx, cols, {a.cx + a.gap + 1.8f, a.cy + a.gap + 3.4f, a.z}, 7.8f, 0.45f, -1.57f);
-                mesh_add_torus_ring(v, idx, {a.cx, a.cy, a.z}, {1, 0, 0}, {0, 1, 0}, a.gap - 1.4f, 0.36f, 24, 7, a.col, MAT_ORNAMENT_BRASS, 3.8f);
-                if (i % 2 == 0) {
-                    f32 bank = (i % 4 == 0) ? 0.28f : -0.28f;
-                    Vec3 wr{std::cos(bank), std::sin(bank), 0.0f};
-                    Vec3 wu{-std::sin(bank), std::cos(bank), 0.0f};
-                    prop_add_giant_wreath_ring(v, idx, {a.cx * 0.6f, a.cy + 1.5f, a.z - 19.0f}, wr, wu, 12.0f);
+                // Distinct Floor-vs-Ceiling orientation strips so you read UP vs DOWN even when flying upside-down!
+                // Solid floor below -> bright white snowy floor-pad + twin cyan/tier guide rails!
+                if (y == 0 || !open[x][y - 1][z]) {
+                    mesh_add_box(out.vertices, out.indices, {c.x - 9.5f, c.y - kHalf + 0.05f, c.z - 9.5f},
+                                 {c.x + 9.5f, c.y - kHalf + 0.55f, c.z + 9.5f}, col_snow, MAT_POWDER_SNOW);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 10.2f, c.y - kHalf + 0.55f, c.z - 1.1f},
+                                 {c.x + 10.2f, c.y - kHalf + 1.05f, c.z + 1.1f}, tc, MAT_ORNAMENT_BRASS, 2.8f);
+                }
+                // Solid ceiling above -> glowing golden-star ceiling rib arches (unmistakably CEILING!)
+                if (y == kNY - 1 || !open[x][y + 1][z]) {
+                    mesh_add_box(out.vertices, out.indices, {c.x - 10.8f, c.y + kHalf - 1.2f, c.z - 1.2f},
+                                 {c.x + 10.8f, c.y + kHalf - 0.1f, c.z + 1.2f}, rib_col, wall_mat);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 2.6f, c.y + kHalf - 1.45f, c.z - 2.6f},
+                                 {c.x + 2.6f, c.y + kHalf - 0.9f, c.z + 2.6f}, col_gold, MAT_ORNAMENT_BRASS, 4.4f);
+                }
+                // VERTICAL ELEVATOR SHAFT PORTAL RING wherever open cell connects straight UP!
+                if (y + 1 < kNY && open[x][y + 1][z]) {
+                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y + kHalf, c.z}, {1, 0, 0}, {0, 0, 1},
+                                        9.8f, 0.42f, 20, 6, beacon_col, MAT_ORNAMENT_BRASS, 4.8f);
+                }
+                // Warm interior cavern light + corner Christmas ornaments/garlands (off center flight tube!)
+                if (((x + y + z) & 1) == 0) {
+                    add_light(out, c, 46.0f, ((x + z) & 1) ? tc : col_gold, 26.0f);
+                }
+                if (!(x == 3 && y == 1 && z >= 9)) {
+                    // Lush illuminated tunnel holiday landmarks hugging outer 10.6m walls (18m center flight tube stays wide open!)
+                    if (z > 0 && open[x][y][z - 1] && z != 5 && z != 2 && ((x + y + z) & 1) == 0) {
+                        prop_add_giant_wreath_ring(out.vertices, out.indices, {c.x, c.y, c.z - kHalf}, {1, 0, 0}, {0, 1, 0}, 9.8f);
+                    } else if (x > 0 && open[x - 1][y][z] && !(three_sky_keys && x == 5) && ((x + y + z) % 3) == 0) {
+                        prop_add_giant_wreath_ring(out.vertices, out.indices, {c.x - kHalf, c.y, c.z}, {0, 0, 1}, {0, 1, 0}, 9.8f);
+                    }
+                    if ((y == kNY - 1 || !open[x][y + 1][z]) && ((x * 3 + z) & 1) == 0) {
+                        prop_add_icicle_chandelier(out.vertices, out.indices, {c.x + 7.2f, c.y + kHalf - 0.3f, c.z + 7.2f}, 5.5f, 1.8f, tc);
+                    }
+                    if (x == 0 || !open[x - 1][y][z]) {
+                        mesh_add_cylinder(out.vertices, out.indices,
+                                          {c.x - kHalf + 0.55f, c.y - kHalf + 0.8f, c.z},
+                                          {c.x - kHalf + 0.55f, c.y + kHalf - 0.8f, c.z}, 0.52f, 0.52f, 8, rib_col, MAT_CANDY_CANE);
+                    }
+                    if (x == kNX - 1 || !open[x + 1][y][z]) {
+                        mesh_add_cylinder(out.vertices, out.indices,
+                                          {c.x + kHalf - 0.55f, c.y - kHalf + 0.8f, c.z},
+                                          {c.x + kHalf - 0.55f, c.y + kHalf - 0.8f, c.z}, 0.52f, 0.52f, 8, rib_col, MAT_CANDY_CANE);
+                    }
                 }
             }
-            for (int k = 0; k < 6; ++k) {
-                f32 wz = 188.0f - static_cast<f32>(k) * 72.0f;
-                f32 wx = (k % 2 == 0) ? -44.0f : 44.0f;
-                prop_add_giant_wreath_ring(v, idx, {wx, -32.0f, wz}, {1, 0, 0}, {0, 1, 0}, 12.5f);
-                if (lvl == 5u) {
-                    mesh_add_torus_ring(v, idx, {0.0f, -30.0f, wz - 24.0f}, {1, 0, 0}, {0, 1, 0}, 16.0f, 0.55f, 22, 6, col_pink, MAT_ORNAMENT_BRASS, 6.2f);
-                }
-            }
-        } else if (t >= 1u && t <= 4u) {
-            for (int i = static_cast<int>(t - 1u); i < 16; i += 4) {
-                const auto& isl = islands[i];
-                Vec3 top{isl.px, isl.py + 0.6f, isl.pz};
-                f32 yaw = isl.side > 0.0f ? -1.57f : 1.57f;
-                if (i % 4 == 0) {
-                    add_house_solid(v, idx, cols, top, 6.4f, 5.6f, 4.8f, yaw);
-                    add_snowman_solid(v, idx, cols, top + Vec3{-isl.side * 4.5f, 0.0f, 3.8f}, 1.2f, yaw);
-                } else if (i % 4 == 1) {
-                    add_igloo_solid(v, idx, cols, top, 4.2f, yaw);
-                    add_tree_solid(v, idx, cols, top + Vec3{0.0f, 0.0f, 4.4f}, 7.2f, 2.3f);
-                } else if (i % 4 == 2) {
-                    prop_add_candy_windmill(v, idx, top, 9.5f, yaw);
-                    cols.push_back({top - Vec3{2.4f, 0.0f, 2.4f}, top + Vec3{2.4f, 11.5f, 2.4f}});
-                    add_present_solid(v, idx, cols, top + Vec3{-isl.side * 4.0f, 0.0f, 3.6f}, {3.0f, 2.6f, 3.0f}, {0.14f, 0.52f, 0.96f}, col_gold, 0.3f);
-                } else {
-                    add_present_solid(v, idx, cols, top, {4.4f, 3.8f, 4.4f}, {0.88f, 0.10f, 0.18f}, {1.0f, 0.80f, 0.20f}, 0.35f);
-                    add_nutcracker_solid(v, idx, cols, top + Vec3{-isl.side * 4.0f, 0.0f, -3.8f}, 1.3f, yaw);
-                }
-            }
-        } else if (t == 5u) {
-            // 20 Striped Festive Hot-Air Balloons drifting across Upper Sky & Lower Abyss!
-            const Vec3 b_a[5] = {{0.94f, 0.10f, 0.18f}, {0.14f, 0.56f, 0.96f}, {0.12f, 0.72f, 0.30f}, {0.86f, 0.20f, 0.92f}, {1.00f, 0.76f, 0.18f}};
-            const Vec3 b_b[5] = {{0.98f, 0.97f, 0.96f}, {1.00f, 0.84f, 0.20f}, {0.96f, 0.12f, 0.22f}, {0.20f, 0.94f, 1.00f}, {0.94f, 0.08f, 0.16f}};
-            for (int i = 0; i < 20; ++i) {
-                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
-                f32 bx = side * tr.range_f32(36.0f, 148.0f);
-                f32 by = (i < 13) ? tr.range_f32(14.0f, 50.0f) : tr.range_f32(-46.0f, -16.0f);
-                f32 bz = 225.0f - static_cast<f32>(i) * 22.5f;
-                f32 br = tr.range_f32(5.4f, 8.0f);
-                prop_add_hot_air_balloon(v, idx, {bx, by, bz}, br, b_a[i % 5], b_b[i % 5]);
-                cols.push_back({{bx - br * 0.9f, by - br * 1.1f, bz - br * 0.9f}, {bx + br * 0.9f, by + br * 1.1f, bz + br * 0.9f}});
-            }
-        } else if (t == 6u) {
-            // 26 Fluffy Multi-Puff 3D Moonlit Cloud Banks + 14 Draped Cathedral Fairy-Light Garland Cables!
-            Vec3 cloud_tint = (lvl == 5u) ? Vec3{0.78f, 0.86f, 1.00f} : (lvl == 8u ? Vec3{0.74f, 0.80f, 0.98f} : Vec3{0.94f, 0.97f, 1.00f});
-            for (int i = 0; i < 26; ++i) {
-                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
-                f32 cx = side * tr.range_f32(34.0f, 152.0f);
-                f32 cy = (i % 3 == 0) ? tr.range_f32(-52.0f, -18.0f) : tr.range_f32(6.0f, 54.0f);
-                f32 cz = 240.0f - static_cast<f32>(i) * 18.5f;
-                prop_add_cloud_bank(v, idx, {cx, cy, cz}, tr.range_f32(2.8f, 4.8f), cloud_tint);
-            }
-            for (int g = 0; g < 14; ++g) {
-                f32 gz = 230.0f - static_cast<f32>(g) * 34.0f;
-                f32 gy = (g % 2 == 0) ? 50.0f : -10.0f;
-                prop_add_garland_cable(v, idx, {-hx + 3.0f, gy, gz}, {hx - 3.0f, gy, gz - 14.0f}, 11.0f, 14);
-            }
-        } else {
-            // 14 Giant Hanging Icicle Crystal Chandeliers + 22 Aerial Gift-Block Cover Props + Map Piece Star Chamber!
-            const Vec3 oc[4] = {{0.96f, 0.10f, 0.18f}, col_gold, col_cyan, col_pink};
-            for (int i = 0; i < 14; ++i) {
-                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
-                f32 ix = side * tr.range_f32(42.0f, 138.0f);
-                f32 iz = 220.0f - static_cast<f32>(i) * 32.0f;
-                prop_add_icicle_chandelier(v, idx, {ix, hy - 1.0f, iz}, tr.range_f32(14.0f, 22.0f), tr.range_f32(3.8f, 5.8f), oc[i % 4]);
-                cols.push_back({{ix - 3.4f, hy - 18.0f, iz - 3.4f}, {ix + 3.4f, hy, iz + 3.4f}});
-            }
-            for (int i = 0; i < 22; ++i) {
-                f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
-                Vec3 p{side * tr.range_f32(22.0f, 92.0f), (i % 2 ? tr.range_f32(10.0f, 42.0f) : tr.range_f32(-46.0f, -14.0f)), 215.0f - static_cast<f32>(i) * 19.5f};
-                if (i % 2 == 0) {
-                    f32 s = tr.range_f32(4.4f, 6.2f);
-                    prop_add_wrapped_present(v, idx, p - Vec3{0.0f, s * 0.5f, 0.0f}, {s, s, s}, oc[i % 4], col_gold, tr.range_f32(0.0f, kTwoPi));
-                    cols.push_back({p - Vec3{s * 0.5f, s * 0.5f, s * 0.5f}, p + Vec3{s * 0.5f, s * 0.5f, s * 0.5f}});
-                } else {
-                    f32 r = tr.range_f32(2.6f, 4.0f);
-                    mesh_add_sphere(v, idx, p, {r, r, r}, 10, 7, oc[i % 4], MAT_ORNAMENT_BRASS, lvl == 8u ? 2.6f : 1.1f);
-                    cols.push_back({p - Vec3{r, r, r}, p + Vec3{r, r, r}});
-                }
-            }
-            Vec3 mp{0.0f, 20.0f, -252.0f};
-            mesh_add_torus_ring(v, idx, mp, {1, 0, 0}, {0, 1, 0}, 7.2f, 0.36f, 24, 8, col_pink, MAT_ORNAMENT_BRASS, 5.2f);
-            mesh_add_torus_ring(v, idx, mp, {0, 0, 1}, {0, 1, 0}, 5.4f, 0.30f, 20, 8, col_gold, MAT_ORNAMENT_BRASS, 5.2f);
-            mesh_add_sphere(v, idx, mp, {2.3f, 2.3f, 2.3f}, 12, 8, col_pink, MAT_ORNAMENT_BRASS, 6.8f);
         }
-    });
-    merge_chunks(out, chunks);
+    }
 
+    // 4. MAP PIECE REACTOR CORE inside the Vaulted North Sanctum!
+    Vec3 mp = c_center(3, 1, 0) + Vec3{0.0f, kHalf, 0.0f};
+    mesh_add_torus_ring(out.vertices, out.indices, mp, {1, 0, 0}, {0, 1, 0}, 7.2f, 0.36f, 22, 7, col_pink, MAT_ORNAMENT_BRASS, 5.4f);
+    mesh_add_torus_ring(out.vertices, out.indices, mp, {0, 0, 1}, {0, 1, 0}, 5.4f, 0.30f, 18, 7, col_gold, MAT_ORNAMENT_BRASS, 5.4f);
+    mesh_add_sphere(out.vertices, out.indices, mp, {2.3f, 2.3f, 2.3f}, 12, 8, col_pink, MAT_ORNAMENT_BRASS, 6.8f);
     out.has_map_piece = true;
-    out.map_piece_pos = {0.0f, 20.0f, -252.0f};
-    add_light(out, out.map_piece_pos, 58.0f, col_pink, 26.0f);
+    out.map_piece_pos = mp;
+    add_light(out, mp, 58.0f, col_pink, 32.0f);
 
-    // 36 Flapping Nasty Hungry Birds patrolling BOTH Upper Gallery & Deep Glacial Abyss!
-    for (int i = 0; i < 36; ++i) {
-        f32 by = (i % 2 == 0) ? rng.range_f32(10.0f, 44.0f) : rng.range_f32(-48.0f, -16.0f);
-        Vec3 bp{rng.range_f32(-132.0f, 132.0f), by, rng.range_f32(-204.0f, 196.0f)};
-        add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, rng.range_f32(5.5f, 12.0f), rng.range_f32(1.4f, 2.6f));
+    // 5. 36 AMBUSHING NASTY BIRDS tucked around blind 3D tunnel bends & vertical shafts (ZERO spawn LOS!)
+    u32 placed_birds = 0;
+    for (u32 pass = 0; pass < 2u && placed_birds < 36u; ++pass) {
+        for (std::size_t idx = 0; idx < open_list.size() && placed_birds < 36u; ++idx) {
+            std::size_t pick = (idx * 5u + lvl * 3u + pass * 11u) % open_list.size();
+            const auto& c3 = open_list[pick];
+            if (c3.x == 3 && c3.y == 1 && c3.z >= 9) continue;  // Never in Spawn Airlock!
+            if (c3.z == 5 || c3.z == 2 || (three_sky_keys && c3.x == 5 && c3.y == 2 && c3.z == 3)) continue;
+            Vec3 bp = c_center(c3.x, c3.y, c3.z) + Vec3{rng.range_f32(-4.5f, 4.5f), rng.range_f32(-3.5f, 3.5f), rng.range_f32(-4.5f, 4.5f)};
+            add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, 3.0f, 1.8f);
+            ++placed_birds;
+        }
     }
 
-    // Progressive Aerial Pickups (L3 unlocks Confetti Grenade Launcher; L5 & L8 unlock Whipped Cream BFG!)
-    PickupKind sky_heavy = (lvl >= 5u) ? PickupKind::WhippedCreamTank : PickupKind::ConfettiGrenadeCrate;
-    out.pickups.push_back({PickupKind::SuperHotCocoa,        {arches[0].cx, arches[0].cy, arches[0].z}});
-    out.pickups.push_back({PickupKind::PeppermintCandyJar,   {arches[2].cx, arches[2].cy, arches[2].z}});
-    out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, {arches[3].cx, arches[3].cy, arches[3].z}});  // Unlocks Confetti Grenades!
-    out.pickups.push_back({PickupKind::PartyConfettiBox,     {arches[4].cx, arches[4].cy, arches[4].z}});
-    out.pickups.push_back({PickupKind::UltimateTreatJar,     {arches[6].cx, arches[6].cy + 2.0f, arches[6].z}});
-    out.pickups.push_back({sky_heavy,                        {arches[8].cx, arches[8].cy, arches[8].z}});  // L5+: Unlocks Cream BFG!
-    out.pickups.push_back({PickupKind::SuperHotCocoa,        {arches[10].cx, arches[10].cy, arches[10].z}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,          {0.0f, -30.0f,   0.0f}});
-    out.pickups.push_back({PickupKind::WarmMilkMug,          {0.0f, -30.0f, -180.0f}});
+    // 6. STRICT LEVEL-GATED 6DoF PICKUPS (L3 unlocks Confetti Grenade [4]; L5 scarce 1-4; L8 full 1-5!)
+    PickupKind sky_heavy = (lvl >= 8u) ? PickupKind::WhippedCreamTank : PickupKind::ConfettiGrenadeCrate;
+    auto pick_cell_pos = [&](const std::vector<Cell3>& list, std::size_t idx_hint) -> Vec3 {
+        if (list.empty()) return c_center(3, 1, 9);
+        const auto& c3 = list[idx_hint % list.size()];
+        return c_center(c3.x, c3.y, c3.z);
+    };
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,   pick_cell_pos(band0_cells, 2)});
+    out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, pick_cell_pos(band0_cells, 5)});  // L3: Unlocks Confetti Grenade [4]!
+    out.pickups.push_back({PickupKind::PartyConfettiBox,     pick_cell_pos(band0_cells, 8)});
+    out.pickups.push_back({PickupKind::WarmMilkMug,          pick_cell_pos(band0_cells, 11)});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,        pick_cell_pos(band1_cells, 2)});
+    out.pickups.push_back({PickupKind::UltimateTreatJar,     pick_cell_pos(band1_cells, 5)});
+    out.pickups.push_back({sky_heavy,                        pick_cell_pos(band1_cells, 8)});
+    out.pickups.push_back({PickupKind::WarmMilkMug,          pick_cell_pos(band1_cells, 11)});
+    out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, c_center(3, 2, 1)});
 
-    add_secret(out, {-158.0f,  44.0f,   90.0f}, 10.0f, PickupKind::GoldenStarCookie, "HIGH CANYON ICE GROTTO (1-UP!)");
-    add_secret(out, { 158.0f, -42.0f,  -40.0f}, 10.0f, PickupKind::UltimateTreatJar, "DEEP ABYSS TREAT CHAMBER!");
-    add_secret(out, {   0.0f,  54.0f, -165.0f}, 10.0f, sky_heavy,                    "CEILING VAULT SECRET CACHE!");
-    add_secret(out, { 158.0f,  46.0f, -170.0f}, 10.0f, PickupKind::SuperHotCocoa,    "NORTHEAST SKY TOWER BALCONY!");
-    add_secret(out, {-158.0f, -46.0f,  160.0f}, 10.0f, PickupKind::UltimateTreatJar, "SOUTHWEST SUB-GLACIAL CAVERN!");
+    // 7. 5 HIDDEN CRYSTAL SECRET ALCOVES inside winding tunnel dead-ends!
+    add_secret(out, pick_cell_pos(band0_cells, band0_cells.size() / 2),     7.5f, PickupKind::GoldenStarCookie, "DEEP SHAFT ICE GROTTO (1-UP!)");
+    add_secret(out, pick_cell_pos(band0_cells, (band0_cells.size() * 3)/4), 7.5f, PickupKind::UltimateTreatJar, "HIDDEN MINE TREAT ALCOVE!");
+    add_secret(out, pick_cell_pos(band1_cells, band1_cells.size() / 3),     7.5f, sky_heavy,                    "REACTOR DUCT SECRET CACHE!");
+    add_secret(out, pick_cell_pos(band1_cells, (band1_cells.size() * 2)/3), 7.5f, PickupKind::SuperHotCocoa,    "VERTICAL CHIMNEY SECRET LOFT!");
+    add_secret(out, c_center(2, 2, 0),                                      7.5f, PickupKind::UltimateTreatJar, "SANCTUM CRYSTAL VAULT!");
 
-    // 10 Aerial Interactive Party Stations along Upper Sky Arches & Deep Glacial Abyss (4 Disco Booths, 4 Hallucinations, 2 8-Bit!)
-    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      {arches[0].cx + 6.5f, arches[0].cy, arches[0].z}, 5.5f, arches[0].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[1].cx - 6.5f, arches[1].cy, arches[1].z}, 5.5f, arches[1].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[2].cx, arches[2].cy - 4.0f, arches[2].z}, 6.5f, arches[2].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[4].cx + 6.5f, arches[4].cy, arches[4].z}, 5.5f, arches[4].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[5].cx, arches[5].cy - 4.0f, arches[5].z}, 6.5f, arches[5].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {arches[7].cx - 6.5f, arches[7].cy, arches[7].z}, 5.5f, arches[7].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         {arches[8].cx, arches[8].cy - 4.0f, arches[8].z}, 6.5f, arches[8].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::Retro8BitGift,      {arches[9].cx + 6.5f, arches[9].cy, arches[9].z}, 5.5f, arches[9].cy + 14.0f});
-    out.special_props.push_back({SpecialPropKind::HallucinationPlant, {40.0f, -24.0f,  20.0f}, 6.5f, -8.0f});
-    out.special_props.push_back({SpecialPropKind::ElfDjBooth,         { 0.0f, -28.0f, -90.0f}, 7.0f, -8.0f});
+    // 8. M4 BALANCED 6DoF FX: Strictly 1 Hidden Elf DJ Club Cavern + 3 Rotating Mode Props per 6DoF Level!
+    SpecialPropKind s0 = (lvl == 3u) ? SpecialPropKind::BlizzardCrystal : (lvl == 5u ? SpecialPropKind::HallucinationPlant : SpecialPropKind::NoirFilmReel);
+    SpecialPropKind s1 = (lvl == 3u) ? SpecialPropKind::Comic2dBook     : (lvl == 5u ? SpecialPropKind::Retro8BitGift      : SpecialPropKind::Comic2dBook);
+    SpecialPropKind s2 = (lvl == 3u) ? SpecialPropKind::HallucinationPlant : (lvl == 5u ? SpecialPropKind::NoirFilmReel    : SpecialPropKind::BlizzardCrystal);
+    Vec3 sp0 = pick_cell_pos(band0_cells, 4);
+    Vec3 sp1 = pick_cell_pos(band0_cells, 9);
+    Vec3 sp2 = pick_cell_pos(band1_cells, 4);
+    Vec3 dj  = pick_cell_pos(band1_cells, band1_cells.size() > 1 ? band1_cells.size() - 2 : 0);
+    out.special_props.push_back({s0, sp0, 5.5f, sp0.y + 9.5f});
+    out.special_props.push_back({s1, sp1, 5.5f, sp1.y + 9.5f});
+    out.special_props.push_back({s2, sp2, 5.5f, sp2.y + 9.5f});
+    out.special_props.push_back({SpecialPropKind::ElfDjBooth, dj - Vec3{0.0f, 3.0f, 0.0f}, 6.5f, dj.y + 10.0f});
 
-    out.spawn_pos = {0.0f, 20.0f, 254.0f};
+    out.spawn_pos = c_center(3, 1, 10);
     out.spawn_rot = Quat::identity();
 }
 

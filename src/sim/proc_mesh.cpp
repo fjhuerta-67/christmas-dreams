@@ -350,7 +350,8 @@ void add_overhead_life_meter(
     f32 half_w,
     f32 half_h,
     f32 joy_ratio,
-    f32 anim_phase) {
+    f32 anim_phase,
+    u8 min_tier) {
     Vec3 up{0.0f, 1.0f, 0.0f};
     Vec3 back = -fwd;
     f32 rem = clamp_val(1.0f - joy_ratio, 0.0f, 1.0f);
@@ -360,6 +361,15 @@ void add_overhead_life_meter(
                           {half_w + 0.055f, half_h + 0.045f, 0.020f}, {0.98f, 0.80f, 0.22f}, MAT_ORNAMENT_BRASS, 1.2f, -2.0f);
     mesh_add_oriented_box(verts, indices, bar_center - fwd * 0.01f, right, up, back,
                           {half_w + 0.015f, half_h + 0.012f, 0.024f}, {0.06f, 0.05f, 0.10f}, MAT_TOY_ENAMEL, 0.05f, -2.0f);
+
+    // Color-coded Minimum Weapon-Tier Armor Pip on left end (1=Gold Flute, 2=Red Candy, 3=Pink Popper, 4=Emerald Grenade/BFG!)
+    if (!g_mesh_lod_coarse) {
+        static constexpr u32 kTierRgb[4] = {0xFFD133u, 0xFA243Du, 0xFF47E0u, 0x2EEBB8u};
+        u8 t_idx = (min_tier >= 1u && min_tier <= 4u) ? static_cast<u8>(min_tier - 1u) : 0u;
+        Vec3 pip_c = bar_center - right * (half_w + half_h * 1.85f) + fwd * 0.02f;
+        mesh_add_oriented_box(verts, indices, pip_c, right, up, back,
+                              {half_h * 1.15f, half_h * 1.15f, 0.030f}, rgb24(kTierRgb[t_idx]), MAT_ORNAMENT_BRASS, 3.6f, -2.0f);
+    }
 
     // Draining Remaining-to-Befriend Bar (anchored on left side of meter!)
     if (rem > 0.01f) {
@@ -382,6 +392,20 @@ void add_overhead_life_meter(
 }
 
 }  // namespace
+
+u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase) {
+    switch (kind) {
+        case CastKind::CandyCane:   return 1u;  // Any weapon (1..5) — prime stealth Flute target!
+        case CastKind::GigglyElf:
+        case CastKind::NastyBird:   return 2u;  // Immune to Flute! Requires CandyThrower [2]+
+        case CastKind::Penguin:
+        case CastKind::Reindeer:
+        case CastKind::Pterodactyl: return 3u;  // Requires Party Popper [3]+ (Reindeer close Popper or [4]/[5]!)
+        case CastKind::PolarBear:   return 4u;  // Heavy Armor! Requires Confetti Grenade [4] or Cream BFG [5] ONLY!
+        case CastKind::SantaBoss:   return (boss_phase >= 3u) ? 4u : 3u;
+    }
+    return 1u;
+}
 
 void sculpt_character(
     std::vector<PbrVertex>& verts,
@@ -414,7 +438,8 @@ void sculpt_character(
     if (is_ally) {
         mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, {1, 0, 0}, {0, 0, 1}, bar_hw * 0.85f, 0.06f, 14, 6, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 3.6f);
     } else {
-        add_overhead_life_meter(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, fwd, right, bar_hw, (bar_hw > 1.2f) ? 0.14f : 0.095f, joy_ratio, anim_phase);
+        add_overhead_life_meter(verts, indices, p + Vec3{0.0f, top_y, 0.0f}, fwd, right, bar_hw, (bar_hw > 1.2f) ? 0.14f : 0.095f,
+                                joy_ratio, anim_phase, min_weapon_tier_for_cast(kind, boss_phase));
     }
 
     // Orbiting dizzy golden stars whenever a charging Penguin or Reindeer bonks into a wall!
@@ -1353,7 +1378,7 @@ void sculpt_special_prop(
             f32 a = -spin * 1.3f + static_cast<f32>(k) * (kTwoPi / 3.0f);
             mesh_add_sphere(verts, indices, bloom + Vec3{std::cos(a) * 0.85f, 0.55f + std::sin(sim_time * 3.2f + k * 2.0f) * 0.28f, std::sin(a) * 0.85f}, {0.10f, 0.10f, 0.10f}, 6, 4, rgb24(0xFA52F2u), MAT_ORNAMENT_BRASS, 5.5f);
         }
-    } else {
+    } else if (kind == SpecialPropKind::ElfDjBooth) {
         // NORTH POLE ELF DJ BOOTH / RETRO CHRISTMAS JUKEBOX
         f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
         mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.95f, 0.09f, 18, 5,
@@ -1390,6 +1415,53 @@ void sculpt_special_prop(
                 mesh_add_box(verts, indices, base_pos + Vec3{x - 0.12f, 0.18f, z0}, base_pos + Vec3{x + 0.12f, 0.18f + h, z0 + 0.10f}, rgb24(kEq[k]), MAT_ORNAMENT_BRASS, active_fx ? 5.6f : 2.8f);
             }
         }
+    } else if (kind == SpecialPropKind::BlizzardCrystal) {
+        // Swirling Glacial Blizzard Crystal Obelisk!
+        Vec3 c = base_pos + u * (1.15f + std::sin(sim_time * 3.4f) * 0.16f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.30f, 0.08f, 14, 5, rgb24(0x66EEFFu), MAT_GLACIAL_ICE, active_fx ? 6.8f : 3.4f);
+        static constexpr SculptPart kIce[] = {
+            {1, MAT_GLACIAL_ICE,     6, 0, 0, 26, {0, -90, 0}, {0, 95, 0}, 440,  40, 0x9EEBFFu},
+            {1, MAT_POWDER_SNOW,     6, 0, 0, 32, {0,  95, 0}, {0, -90, 0}, 30, 440, 0xE6F8FFu},
+            {4, MAT_ORNAMENT_BRASS, 12, 4, 0, 38, {0,   8, 0}, {0,  0, 0}, 660,  55, 0x4CE6FFu},
+        };
+        emit_parts(verts, indices, c, r, f, kIce, 3, active_fx ? 2.2f : 0.0f);
+    } else if (kind == SpecialPropKind::NoirFilmReel) {
+        // 1940s Holiday Noir Silver Cinema Projector Reel Pedestal!
+        Vec3 c = base_pos + u * 1.15f;
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, rgb24(0xE0E5ECu), MAT_ORNAMENT_BRASS, active_fx ? 5.8f : 2.6f);
+        static constexpr SculptPart kNoir[] = {
+            {1, MAT_TOY_ENAMEL,     10, 0, -2,  4, {  0, -110, 0}, {  0, -15, 0}, 280, 180, 0x1A1C22u},
+            {2, MAT_TOY_ENAMEL,      0, 0, -2,  6, {  0,    8, 0}, { 46,  28, 30},  0,   0, 0x22252Cu},
+            {1, MAT_ORNAMENT_BRASS, 12, 0, -2, 22, {-26,   48, 0}, {-26,  48, 18}, 320, 320, 0xDFE4EAu},
+            {1, MAT_ORNAMENT_BRASS, 12, 0, -2, 22, { 26,   48, 0}, { 26,  48, 18}, 320, 320, 0xDFE4EAu},
+            {0, MAT_ORNAMENT_BRASS,  8, 5, -2, 48, { 52,    8, 0}, { 16,  16, 16},   0,   0, 0xFFFFFFu},
+        };
+        emit_parts(verts, indices, c, r, f, kNoir, 5, active_fx ? 1.8f : 0.0f);
+    } else if (kind == SpecialPropKind::RetroTvConsole) {
+        // Vintage 1970s Wooden CRT Television Console with Rabbit-Ear Antennas!
+        Vec3 c = base_pos + u * 0.92f;
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.30f, 0.08f, 14, 5, rgb24(0xFF9C2Eu), MAT_ORNAMENT_BRASS, active_fx ? 6.0f : 2.8f);
+        static constexpr SculptPart kTv[] = {
+            {2, MAT_GINGERBREAD,     0, 0,  0,  4, {  0, -10,  0}, {74, 56, 48},  0,  0, 0x7A421Cu},
+            {2, MAT_GLACIAL_ICE,     0, 0, -2, 34, {-10, -10, 48}, {46, 38,  4},  0,  0, 0x62E6C8u},
+            {0, MAT_ORNAMENT_BRASS,  6, 4, -2, 16, { 50,  10, 48}, { 8,  8,  6},  0,  0, 0xFFD133u},
+            {0, MAT_ORNAMENT_BRASS,  6, 4, -2, 16, { 50, -12, 48}, { 8,  8,  6},  0,  0, 0xFFD133u},
+            {1, MAT_ORNAMENT_BRASS,  6, 0, -2, 14, { -6,  46,  0}, {-46, 118, 0}, 35, 22, 0xD8E0E8u},
+            {1, MAT_ORNAMENT_BRASS,  6, 0, -2, 14, {  6,  46,  0}, { 46, 118, 0}, 35, 22, 0xD8E0E8u},
+        };
+        emit_parts(verts, indices, c, r, f, kTv, 6, active_fx ? 2.2f : 0.0f);
+    } else {
+        // Comic2dBook: Pop-Art Flat 2D Festive Comic Book Pedestal!
+        Vec3 c = base_pos + u * (1.05f + std::sin(sim_time * 3.0f) * 0.14f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.08f, {1, 0, 0}, {0, 0, 1}, 1.25f, 0.08f, 14, 5, rgb24(0xFFE029u), MAT_ORNAMENT_BRASS, active_fx ? 6.5f : 3.2f);
+        static constexpr SculptPart kComic[] = {
+            {2, MAT_TOY_ENAMEL,     0, 0, -2, 14, {  0,  0,   0}, {58, 72, 10}, 0, 0, 0x101218u},
+            {2, MAT_TOY_ENAMEL,     0, 0, -2, 26, {  0,  0,  10}, {48, 62,  4}, 0, 0, 0xFFE62Eu},
+            {2, MAT_TOY_ENAMEL,     0, 0, -2, 34, {-14, 18,  14}, {22, 24,  3}, 0, 0, 0xFF2447u},
+            {2, MAT_TOY_ENAMEL,     0, 0, -2, 34, { 16,-14,  14}, {22, 26,  3}, 0, 0, 0x24D8FFu},
+            {2, MAT_TOY_ENAMEL,     0, 0, -2, 26, {  0,  0, -10}, {48, 62,  4}, 0, 0, 0xFF47C8u},
+        };
+        emit_parts(verts, indices, c, r, f, kComic, 5, active_fx ? 1.8f : 0.0f);
     }
 }
 

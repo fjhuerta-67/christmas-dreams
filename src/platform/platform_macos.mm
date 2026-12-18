@@ -102,6 +102,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x78: g_input->req_mode_6dof   = true; break;  // F2
         case 0x21: g_input->req_level_step  = -1; break;    // '[' Previous Level (L1..L10)
         case 0x1E: g_input->req_level_step  =  1; break;    // ']' Next Level (L1..L10)
+        case 0x76: g_input->req_fx_toggle   =  8; break;    // F4 -> Cycle All 7 Reality-Bending FX Modes!
         case 0x60: g_input->req_fx_toggle   =  1; break;    // F5 -> 8-Bit Mode!
         case 0x61: g_input->req_fx_toggle   =  2; break;    // F6 -> Old CRT TV Mode!
         case 0x62: g_input->req_fx_toggle   =  3; break;    // F7 -> Hallucination Mode!

@@ -241,6 +241,13 @@ void SoundEngine::set_listener(const ListenerPose& pose) {
     listener_idx_.store(nxt, std::memory_order_release);
 }
 
+void SoundEngine::set_atmosphere(const AudioAtmosphere& atmo) {
+    u32 cur = atmo_idx_.load(std::memory_order_relaxed);
+    u32 nxt = 1u - cur;
+    atmo_slots_[nxt] = atmo;
+    atmo_idx_.store(nxt, std::memory_order_release);
+}
+
 bool SoundEngine::push_event(const SoundEvent& ev) {
     u32 w = q_write_.load(std::memory_order_relaxed);
     u32 r = q_read_.load(std::memory_order_acquire);
@@ -439,6 +446,15 @@ void SoundEngine::spawn_voice(const SoundEvent& ev) {
             v.dur = 0.18f;
             v.f0  = 210.0f;
             break;
+        case SfxKind::ArmorRicochet:
+            v.dur = 0.24f;
+            v.f0  = (1420.0f + rnd0 * 320.0f) * v.pitch;
+            v.f1  = 310.0f + rnd1 * 90.0f;
+            break;
+        case SfxKind::BlizzardWind:
+            v.dur = 1.65f;
+            v.f0  = (380.0f + rnd0 * 240.0f) * v.pitch;
+            break;
     }
 }
 
@@ -447,14 +463,19 @@ void SoundEngine::step_music_sample(
     out_l = out_r = out_sub = out_rear_l = out_rear_r = out_top = 0.0f;
     const u8 trk = track_.load(std::memory_order_relaxed);
     if (trk != cur_track_) {
-        cur_track_    = trk;
-        music_cursor_ = 0;
+        cur_track_ = trk;
+        music_pos_ = 0.0;
     }
     if (trk == 0u || music_vol <= 0.001f) return;
 
     constexpr f32 kInvSr = 1.0f / static_cast<f32>(kSampleRate);
     const TrackScore& sc = scores::get_track_score(trk);
-    const u64 sample_idx = music_cursor_++;
+
+    // Dynamic Concert-Pitch Tempo Escalation (+0%..+26%) as lurking danger, ambush or boss ramps up!
+    const f64 tempo_scale = 1.0 + static_cast<f64>(tension_env_) * 0.14 + static_cast<f64>(boss_env_) * 0.12;
+    const u64 sample_idx  = static_cast<u64>(music_pos_);
+    music_pos_ += tempo_scale;
+
     const u32 total_steps = static_cast<u32>(sample_idx / sc.step_samples);
     const u32 step        = total_steps % sc.num_steps;
     const u32 loop_count  = total_steps / sc.num_steps;
@@ -593,25 +614,234 @@ void SoundEngine::step_music_sample(
         f32 penv = std::exp(-step_frac * (sc.style == TrackStyle::ClockworkToy ? 34.0f : 16.0f));
         ch_perc = hp * penv * 0.095f;
     }
-    // Deep punchy 50 Hz LFE Kick / Orchestral Timpani on downbeats!
+    // Deep punchy 50 Hz LFE Kick / Orchestral Timpani on downbeats (+ dynamic danger/boss timpani surge!)
+    bool danger_timpani = (tension_env_ > 0.35f || boss_env_ > 0.25f) && ((step % 4u) == 0u);
     bool hit_kick = (sc.style == TrackStyle::Disco8BitHiFi && (step % 4u) == 0u) ||
                     (sc.style == TrackStyle::HeroicTimpani && (step % 8u) == 0u) ||
-                    (sc.style == TrackStyle::BrassFestive  && (step % 8u) == 0u);
+                    (sc.style == TrackStyle::BrassFestive  && (step % 8u) == 0u) ||
+                    danger_timpani;
     if (hit_kick && step_frac < 0.45f) {
         f32 kt = step_frac * (static_cast<f32>(sc.step_samples) * kInvSr);
         f32 kf = 115.0f * std::exp(-kt * 28.0f) + 46.0f;
-        f32 ks = std::sin(kTwoPi * kf * kt) * std::exp(-kt * 11.0f) * 0.34f;
+        f32 k_gain = danger_timpani ? (0.28f + 0.22f * max_val(tension_env_, boss_env_)) : 0.34f;
+        f32 ks = std::sin(kTwoPi * kf * kt) * std::exp(-kt * 11.0f) * k_gain;
         ch_sub  += ks;
         ch_bass += ks * 0.45f;
     }
 
+    // Dynamic Bass Punch & Intensity Swell during lurking tension & Boss Battles!
+    const f32 bass_boost = 1.0f + tension_env_ * 0.42f + boss_env_ * 0.58f;
+    const f32 dyn_vol    = music_vol * (1.0f + tension_env_ * 0.10f + boss_env_ * 0.16f);
+    ch_bass *= bass_boost;
+    ch_sub  *= bass_boost;
+
     // Wide 7.1.4 orchestral soundstage placement!
-    out_l      = (ch_lead + ch_bass + ch_arp * 1.15f + ch_pad_l * 0.70f + ch_perc * 0.75f) * music_vol;
-    out_r      = (ch_lead + ch_bass + ch_arp * 0.85f + ch_pad_r * 0.70f + ch_perc * 1.25f) * music_vol;
-    out_sub    = ch_sub * music_vol;
-    out_rear_l = (ch_pad_l * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * music_vol;
-    out_rear_r = (ch_pad_r * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * music_vol;
-    out_top    = (ch_arp * 0.55f + (ch_pad_l + ch_pad_r) * 0.40f + ch_perc * 0.45f) * music_vol;
+    out_l      = (ch_lead + ch_bass + ch_arp * 1.15f + ch_pad_l * 0.70f + ch_perc * 0.75f) * dyn_vol;
+    out_r      = (ch_lead + ch_bass + ch_arp * 0.85f + ch_pad_r * 0.70f + ch_perc * 1.25f) * dyn_vol;
+    out_sub    = ch_sub * dyn_vol;
+    out_rear_l = (ch_pad_l * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * dyn_vol;
+    out_rear_r = (ch_pad_r * 1.10f + ch_arp * 0.45f + ch_perc * 0.35f) * dyn_vol;
+    out_top    = (ch_arp * 0.55f + (ch_pad_l + ch_pad_r) * 0.40f + ch_perc * 0.45f) * dyn_vol;
+
+    // Subtle 8-Bit C64/NES Sample-and-Hold Retro Crunch when 8-Bit FX Mode is active!
+    if (bit8_env_ > 0.01f) {
+        if ((bit8_ctr_++ & 3u) == 0u) {
+            bit8_hold_l_ = std::floor(out_l * 24.0f + 0.5f) * (1.0f / 24.0f);
+            bit8_hold_r_ = std::floor(out_r * 24.0f + 0.5f) * (1.0f / 24.0f);
+        }
+        f32 b = bit8_env_ * 0.42f;
+        out_l = out_l * (1.0f - b) + bit8_hold_l_ * b;
+        out_r = out_r * (1.0f - b) + bit8_hold_r_ * b;
+    }
+}
+
+void SoundEngine::step_atmosphere_714(
+    const AudioAtmosphere& atmo,
+    const f32 threat_vbap[12],
+    bool has_threat_pan,
+    f32 threat_atten,
+    f32 master_v,
+    f32 ch[12]) {
+    constexpr f32 kInvSr = 1.0f / static_cast<f32>(kSampleRate);
+
+    // Smooth click-free envelope tracking (~0.35s attack, ~1.0s release)
+    auto slew = [](f32& cur, f32 tgt, f32 atk, f32 rel) {
+        f32 c = (tgt > cur) ? atk : rel;
+        cur += c * (tgt - cur);
+    };
+    slew(tension_env_, clamp_val(atmo.tension,      0.0f, 1.0f), 0.00018f, 0.000045f);
+    slew(boss_env_,    clamp_val(atmo.boss,         0.0f, 1.0f), 0.00014f, 0.000040f);
+    slew(vit_env_,     clamp_val(atmo.low_vitality, 0.0f, 1.0f), 0.00022f, 0.000055f);
+    slew(halluc_env_,  clamp_val(atmo.fx_halluc,    0.0f, 1.0f), 0.00020f, 0.000080f);
+    slew(crt_env_,     clamp_val(atmo.fx_crt_rgb,   0.0f, 1.0f), 0.00020f, 0.000080f);
+    slew(noir_env_,    clamp_val(atmo.fx_noir,      0.0f, 1.0f), 0.00020f, 0.000080f);
+    slew(bit8_env_,    clamp_val(atmo.fx_8bit,      0.0f, 1.0f), 0.00025f, 0.000100f);
+    slew(snow_env_,    clamp_val(atmo.fx_snow,      0.0f, 1.0f), 0.00016f, 0.000070f);
+    slew(comic_env_,   clamp_val(atmo.fx_2d,        0.0f, 1.0f), 0.00025f, 0.000100f);
+
+    if (master_v <= 0.001f) return;
+
+    // 1. LOW-VITALITY 40 Hz - 60 Hz SUB-BASS HEARTBEAT ("LUB-DUB" accelerating as crumbs drop!)
+    if (vit_env_ > 0.01f) {
+        f32 hb_rate = 1.08f + vit_env_ * 1.05f;  // ~65 BPM at 45% crumbs -> ~128 BPM at critical vitality!
+        hb_cycle_ph_ += hb_rate * kInvSr;
+        if (hb_cycle_ph_ >= 1.0f) hb_cycle_ph_ -= 1.0f;
+
+        f32 hb_env = 0.0f;
+        f32 hb_hz  = 46.0f;
+        if (hb_cycle_ph_ < 0.22f) {
+            // Beat 1 ("LUB"): deep visceral 40 Hz -> 52 Hz chest thump!
+            f32 u = hb_cycle_ph_ * (1.0f / 0.22f);
+            hb_env = std::sin(u * kPi) * std::exp(-u * 2.2f);
+            hb_hz  = 40.0f + 12.0f * (1.0f - u);
+        } else if (hb_cycle_ph_ >= 0.27f && hb_cycle_ph_ < 0.45f) {
+            // Beat 2 ("DUB"): crisp secondary 48 Hz -> 60 Hz recoil kick!
+            f32 u = (hb_cycle_ph_ - 0.27f) * (1.0f / 0.18f);
+            hb_env = std::sin(u * kPi) * std::exp(-u * 2.6f) * 0.82f;
+            hb_hz  = 48.0f + 12.0f * (1.0f - u);
+        }
+        hb_osc_ph_ += hb_hz * kInvSr;
+        if (hb_osc_ph_ >= 1.0f) hb_osc_ph_ -= 1.0f;
+
+        f32 hb_fund = std::sin(kTwoPi * hb_osc_ph_) * hb_env * vit_env_ * master_v;
+        f32 hb_harm = std::sin(kTwoPi * hb_osc_ph_ * 2.0f) * hb_env * vit_env_ * master_v;
+        ch[3] += hb_fund * 0.56f;   // Straight into the .1 LFE Home Theater Subwoofer!
+        ch[0] += hb_harm * 0.11f;   // Warm 80-120 Hz chest presence on Stereo / Headphones!
+        ch[1] += hb_harm * 0.11f;
+    }
+
+    // 2. LURKING DANGER / BOSS 40 Hz SUB-BASS TENSION PULSE + SPHERICAL FOREBODING DRONE!
+    const f32 danger = max_val(tension_env_, boss_env_);
+    if (danger > 0.015f) {
+        sub40_ph_ += 40.0f * kInvSr;
+        if (sub40_ph_ >= 1.0f) sub40_ph_ -= 1.0f;
+        tension_lfo_ph_ += (0.85f + danger * 1.10f) * kInvSr;
+        if (tension_lfo_ph_ >= 1.0f) tension_lfo_ph_ -= 1.0f;
+
+        f32 swell = 0.5f + 0.5f * std::sin(kTwoPi * tension_lfo_ph_);
+        f32 p_env = (0.28f + 0.72f * swell * swell) * danger * master_v;
+        f32 sub40 = std::sin(kTwoPi * sub40_ph_) * p_env;
+        f32 h80   = std::sin(kTwoPi * sub40_ph_ * 2.0f) * p_env;
+        ch[3] += sub40 * 0.36f;     // Deep cinema 40 Hz home-theater tension pulse on .1 LFE!
+        ch[0] += h80   * 0.055f;
+        ch[1] += h80   * 0.055f;
+
+        // Subtle Spherical Directional Foreboding Drone pointing toward the hidden threat/boss!
+        if (has_threat_pan && danger > 0.06f) {
+            f32 df1 = 110.0f + 4.0f * std::sin(kTwoPi * tension_lfo_ph_);
+            f32 df2 = 164.81f;  // Dark open fifth shadow harmonic!
+            drone_ph1_ += df1 * kInvSr; if (drone_ph1_ >= 1.0f) drone_ph1_ -= 1.0f;
+            drone_ph2_ += df2 * kInvSr; if (drone_ph2_ >= 1.0f) drone_ph2_ -= 1.0f;
+            f32 drone = (std::sin(kTwoPi * drone_ph1_) * 0.65f + std::sin(kTwoPi * drone_ph2_) * 0.35f) *
+                        (0.55f + 0.45f * swell) * danger * threat_atten * 0.095f * master_v;
+            for (int k = 0; k < 12; ++k) ch[k] += drone * threat_vbap[k];
+        }
+    }
+
+    // 3. VISUAL-MATCHED SPHERICAL FX SOUNDSCAPES (True Paul Kellet 3-Stage Pink Noise + 7.1.4 Motion!)
+    const bool any_fx_audio = (halluc_env_ > 0.01f) || (crt_env_ > 0.01f) || (noir_env_ > 0.01f) ||
+                              (snow_env_ > 0.01f) || (comic_env_ > 0.01f);
+    if (!any_fx_audio) return;
+
+    const f32 wn = fast_white_noise(atmo_rng_);
+    pink_b0_ = 0.99765f * pink_b0_ + wn * 0.0990460f;
+    pink_b1_ = 0.96300f * pink_b1_ + wn * 0.2965164f;
+    pink_b2_ = 0.57000f * pink_b2_ + wn * 1.0526913f;
+    const f32 pink = (pink_b0_ + pink_b1_ + pink_b2_ + wn * 0.1848f) * 0.16f;
+
+    // 3A. HALLUCINATION MODE: Dual 360-deg Circling Spherical Doppler Swooshes across Surround & Ceiling!
+    if (halluc_env_ > 0.01f) {
+        swoosh_az1_ += 2.45f * kInvSr; if (swoosh_az1_ >= kTwoPi) swoosh_az1_ -= kTwoPi;
+        swoosh_az2_ -= 3.70f * kInvSr; if (swoosh_az2_ <  0.0f)   swoosh_az2_ += kTwoPi;
+        swoosh_sh_ph_ += (520.0f + 260.0f * std::sin(swoosh_az1_ * 2.0f)) * kInvSr;
+        if (swoosh_sh_ph_ >= 1.0f) swoosh_sh_ph_ -= 1.0f;
+
+        f32 f1  = 340.0f + 1080.0f * (0.5f + 0.5f * std::sin(swoosh_az1_ * 1.5f));
+        f32 f2  = 520.0f + 1350.0f * (0.5f + 0.5f * std::cos(swoosh_az2_ * 1.5f));
+        f32 sw1 = step_formant(pink, f1, 210.0f, sw1_y1_, sw1_y2_) * 0.88f + std::sin(kTwoPi * swoosh_sh_ph_) * 0.045f;
+        f32 sw2 = step_formant(pink, f2, 260.0f, sw2_y1_, sw2_y2_) * 0.72f;
+        f32 hg  = halluc_env_ * 0.34f * master_v;
+
+        f32 s1 = sw1 * hg, s2 = sw2 * hg;
+        f32 x1 = std::sin(swoosh_az1_), z1 = std::cos(swoosh_az1_), h1 = 0.5f + 0.5f * std::sin(swoosh_az1_ * 1.7f);
+        f32 x2 = std::sin(swoosh_az2_), z2 = std::cos(swoosh_az2_), h2 = 0.5f + 0.5f * std::cos(swoosh_az2_ * 1.3f);
+
+        auto add_orbit = [&](f32 sig, f32 x, f32 z, f32 h) {
+            f32 l = max_val(0.0f, 0.5f - 0.5f * x);
+            f32 r = max_val(0.0f, 0.5f + 0.5f * x);
+            f32 fr = max_val(0.0f, 0.5f + 0.5f * z);
+            f32 bk = max_val(0.0f, 0.5f - 0.5f * z);
+            f32 ear = 1.0f - h * 0.45f;
+            ch[0]  += sig * l * fr * ear;
+            ch[1]  += sig * r * fr * ear;
+            ch[4]  += sig * l * bk * ear;
+            ch[5]  += sig * r * bk * ear;
+            ch[6]  += sig * l * (0.6f + 0.4f * (1.0f - std::fabs(z))) * ear;
+            ch[7]  += sig * r * (0.6f + 0.4f * (1.0f - std::fabs(z))) * ear;
+            ch[8]  += sig * l * fr * h * 0.85f;
+            ch[9]  += sig * r * fr * h * 0.85f;
+            ch[10] += sig * l * bk * h * 0.85f;
+            ch[11] += sig * r * bk * h * 0.85f;
+        };
+        add_orbit(s1, x1, z1, h1);
+        add_orbit(s2, x2, z2, h2);
+    }
+
+    // 3B. CLASSIC CRT TV / RGB MODE: Warm Voss Pink Noise + 60 Hz/180 Hz Raster Hum + RF Static Pops!
+    if (crt_env_ > 0.01f) {
+        hum60_ph_ += 60.0f * kInvSr;
+        if (hum60_ph_ >= 1.0f) hum60_ph_ -= 1.0f;
+        f32 hum    = (std::sin(kTwoPi * hum60_ph_) * 0.036f + std::sin(kTwoPi * hum60_ph_ * 3.0f) * 0.014f);
+        crt_hp_lp_ += 0.22f * (wn - crt_hp_lp_);
+        f32 pop    = (std::fabs(wn) > 0.992f) ? ((wn - crt_hp_lp_) * 0.16f) : 0.0f;
+        f32 crt_s  = (pink * 0.155f + hum + pop) * crt_env_ * master_v;
+        ch[0] += crt_s;
+        ch[1] += crt_s * 0.96f;
+        ch[2] += crt_s * 0.55f;
+        ch[6] += crt_s * 0.28f;
+        ch[7] += crt_s * 0.28f;
+    }
+
+    // 3C. 1940s HOLIDAY NOIR B&W MODE: 24 FPS 35mm Projector Flutter + Warm Celluloid Pink Noise & Crackles!
+    if (noir_env_ > 0.01f) {
+        noir_proj_ph_ += 24.0f * kInvSr;
+        if (noir_proj_ph_ >= 1.0f) noir_proj_ph_ -= 1.0f;
+        f32 shutter = (noir_proj_ph_ < 0.16f) ? std::sin(noir_proj_ph_ * (kPi / 0.16f)) : 0.0f;
+        f32 crackle = (std::fabs(wn) > 0.994f) ? (wn * 0.14f) : 0.0f;
+        f32 noir_s  = (pink * (0.10f + 0.06f * shutter) + crackle) * noir_env_ * master_v;
+        ch[0] += noir_s * 0.92f;
+        ch[1] += noir_s * 0.92f;
+        ch[2] += noir_s * 0.60f;
+        ch[4] += noir_s * 0.45f;
+        ch[5] += noir_s * 0.45f;
+    }
+
+    // 3D. BLIZZARD WHITEOUT SNOWSTORM: Continuous Swirling Overhead Polar Wind across Ceiling & Surrounds!
+    if (snow_env_ > 0.01f) {
+        snow_az_ += 1.15f * kInvSr; if (snow_az_ >= kTwoPi) snow_az_ -= kTwoPi;
+        f32 wf   = 320.0f + 220.0f * (0.5f + 0.5f * std::sin(snow_az_ * 2.0f));
+        f32 wind = step_formant(pink, wf, 190.0f, wnd_y1_, wnd_y2_) * snow_env_ * 0.30f * master_v;
+        f32 xl   = 0.5f - 0.45f * std::sin(snow_az_);
+        f32 xr   = 0.5f + 0.45f * std::sin(snow_az_);
+        ch[0]  += wind * xl * 0.45f;
+        ch[1]  += wind * xr * 0.45f;
+        ch[4]  += wind * xl * 0.72f;
+        ch[5]  += wind * xr * 0.72f;
+        ch[6]  += wind * xl * 0.85f;
+        ch[7]  += wind * xr * 0.85f;
+        ch[8]  += wind * xl * 0.95f;
+        ch[9]  += wind * xr * 0.95f;
+        ch[10] += wind * xl * 0.90f;
+        ch[11] += wind * xr * 0.90f;
+        ch[3]  += wind * 0.14f;
+    }
+
+    // 3E. FLAT 2D COMIC / PAPER-MARIO MODE: Light Crisp Paper-Sketchbook Texture!
+    if (comic_env_ > 0.01f) {
+        f32 paper = (pink - pink_b0_ * 0.12f) * 0.075f * comic_env_ * master_v;
+        ch[0] += paper;
+        ch[1] += paper * 0.95f;
+    }
 }
 
 f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send) {
@@ -880,6 +1110,28 @@ f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send)
             s = (std::sin(kTwoPi * v.phase0) * 0.6f + fast_white_noise(v.rng) * 0.4f) * std::exp(-u * 4.5f) * 0.52f;
             break;
         }
+        case SfxKind::ArmorRicochet: {
+            // Crisp metallic *TINK-BOING!* warning when a light weapon bounces off armored creatures!
+            f32 tink_f  = (v.f0 * (1.15f - 0.45f * u)) * dop;
+            f32 boing_f = (v.f1 * (1.0f + 0.32f * std::sin(t * 78.0f))) * dop;
+            v.phase0 += tink_f  * kInvSr;
+            v.phase1 += boing_f * kInvSr;
+            f32 tink  = (std::sin(kTwoPi * v.phase0) + 0.45f * std::sin(kTwoPi * v.phase0 * 2.41f)) * std::exp(-t * 28.0f);
+            f32 boing = std::sin(kTwoPi * v.phase1) * std::exp(-t * 11.0f) * 0.55f;
+            s = (tink * 0.62f + boing * 0.52f) * 0.65f;
+            break;
+        }
+        case SfxKind::BlizzardWind: {
+            // Swirling howling arctic wind sweeping across surround & overhead Atmos height speakers!
+            f32 wn   = fast_white_noise(v.rng);
+            f32 howl = v.f0 * (0.72f + 0.52f * std::sin(u * kPi) + 0.18f * std::sin(t * 9.5f));
+            f32 w1   = step_formant(wn, howl, 160.0f, v.bp1_y1, v.bp1_y2);
+            f32 w2   = step_formant(wn, howl * 2.1f, 340.0f, v.bp2_y1, v.bp2_y2);
+            f32 env  = std::sin(u * kPi);
+            s = (w1 * 0.68f + w2 * 0.32f) * env * 0.46f;
+            out_sub_send = w1 * env * 0.24f;
+            break;
+        }
     }
 
     // Smooth Acoustic Wall Occlusion + Distance Air Low-Pass Filter!
@@ -968,10 +1220,22 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
     if (!out_interleaved || frame_count == 0u || num_channels == 0u) return;
     drain_events();
 
-    const ListenerPose lis = listener_slots_[listener_idx_.load(std::memory_order_acquire)];
+    const ListenerPose    lis  = listener_slots_[listener_idx_.load(std::memory_order_acquire)];
+    const AudioAtmosphere atmo = atmo_slots_[atmo_idx_.load(std::memory_order_acquire)];
     const f32 master_v = static_cast<f32>(vol_master_q16_.load(std::memory_order_relaxed)) * (1.0f / 65535.0f);
     const f32 music_v  = static_cast<f32>(vol_music_q16_.load(std::memory_order_relaxed))  * (1.0f / 65535.0f) * master_v;
     const f32 sfx_v    = static_cast<f32>(vol_sfx_q16_.load(std::memory_order_relaxed))    * (1.0f / 65535.0f) * master_v;
+
+    // Precompute spherical directional pan for lurking danger/boss foreboding drone once per audio block!
+    f32  threat_vbap[12]{};
+    f32  threat_atten   = 0.0f;
+    bool has_threat_pan = false;
+    if (atmo.has_threat) {
+        SpatialCoords tsc = eval_spatial(lis, atmo.threat_pos, {});
+        compute_vbap_714(tsc.az, tsc.el, threat_vbap);
+        threat_atten   = clamp_val(tsc.atten * 1.35f, 0.22f, 1.0f);
+        has_threat_pan = true;
+    }
 
     // Precompute per-voice spatial parameters once per audio block (~5-10 ms -> ultra-fast!)
     SpatialCoords v_sc[kMaxVoices]{};
@@ -989,7 +1253,7 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
     for (u32 f = 0; f < frame_count; ++f) {
         f32 ch[12]{};
 
-        // 1. Procedural 48 kHz Orchestral Level Soundtrack -> Full 7.1.4 + LFE Soundstage!
+        // 1. Procedural 48 kHz Orchestral Level Soundtrack + Adaptive Atmos Tension / 40-60 Hz Heartbeat / FX Soundscapes!
         f32 ml, mr, msub, mrl, mrr, mtop;
         step_music_sample(ml, mr, msub, mrl, mrr, mtop, music_v);
         ch[0]  += ml;
@@ -1004,6 +1268,7 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
         ch[9]  += mtop * 0.70f;
         ch[10] += mtop * 0.55f;
         ch[11] += mtop * 0.55f;
+        step_atmosphere_714(atmo, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
 
         f32 rev_in_l = ml * 0.25f, rev_in_r = mr * 0.25f;
 
@@ -1157,10 +1422,21 @@ u32 SoundEngine::render_atmos_planar(
     u32 frame_count) {
     drain_events();
 
-    const ListenerPose lis = listener_slots_[listener_idx_.load(std::memory_order_acquire)];
+    const ListenerPose    lis  = listener_slots_[listener_idx_.load(std::memory_order_acquire)];
+    const AudioAtmosphere atmo = atmo_slots_[atmo_idx_.load(std::memory_order_acquire)];
     const f32 master_v = static_cast<f32>(vol_master_q16_.load(std::memory_order_relaxed)) * (1.0f / 65535.0f);
     const f32 music_v  = static_cast<f32>(vol_music_q16_.load(std::memory_order_relaxed))  * (1.0f / 65535.0f) * master_v;
     const f32 sfx_v    = static_cast<f32>(vol_sfx_q16_.load(std::memory_order_relaxed))    * (1.0f / 65535.0f) * master_v;
+
+    f32  threat_vbap[12]{};
+    f32  threat_atten   = 0.0f;
+    bool has_threat_pan = false;
+    if (atmo.has_threat) {
+        SpatialCoords tsc = eval_spatial(lis, atmo.threat_pos, {});
+        compute_vbap_714(tsc.az, tsc.el, threat_vbap);
+        threat_atten   = clamp_val(tsc.atten * 1.35f, 0.22f, 1.0f);
+        has_threat_pan = true;
+    }
 
     // Assign up to max_objects active 3D voices to discrete live Dolby Atmos Dynamic Objects!
     const u32 obj_cap = min_val(max_objects, kMaxAtmosObjects);
@@ -1200,6 +1476,7 @@ u32 SoundEngine::render_atmos_planar(
         ch[9]  = mtop * 0.75f;
         ch[10] = mtop * 0.60f;
         ch[11] = mtop * 0.60f;
+        step_atmosphere_714(atmo, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
 
         f32 rev_in_l = ml * 0.25f, rev_in_r = mr * 0.25f;
 

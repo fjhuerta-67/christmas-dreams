@@ -49,9 +49,14 @@ struct TargetEntity {
     f32          state_timer     = 0.0f;
     f32          attack_cooldown = 1.6f;
     f32          hit_flash       = 0.0f;
+    f32          los_lost_timer  = 0.0f;
     u32          boss_phase      = 1u;
     bool         is_ally         = false;
+    bool         alerted         = false;  // Starts false (RoomGuard) until LOS or loud-weapon P_NoiseAlert!
 };
+
+// M4 Tactical Strategy: strict weapon-vs-enemy armor immunity matrix!
+bool weapon_can_affect_cast(WeaponSlot weapon, CastKind kind, u32 boss_phase = 1u, f32 hit_dist = 5.0f);
 
 struct ProjectileEntity {
     ProjectileKind kind       = ProjectileKind::Snowball;
@@ -138,6 +143,8 @@ struct GameWorld {
     PulseTracer                   last_pulse{};
     WeaponSlot                    active_weapon      = WeaponSlot::ChristmasFlute;
     u8                            weapons_owned_mask = 0x01u;  // Bit 0..4: Flute always owned; earn 2..5 progressively!
+    u32                           loaded_level_index = 0u;     // Tracks level transitions so earlier levels cap arsenal!
+    f32                           ricochet_hint_cd   = 0.0f;
 
     // Optional Findable Bubble-Blower Jetpack Equipment + Procedural Audio Event Hooks!
     bool has_jetpack        = false;
@@ -208,11 +215,17 @@ struct GameWorld {
     f32  pickup_banner_timer = 0.0f;
     char pickup_banner[72]   = {};
 
-    // Interactive World Situations (M1.10: 8-Bit Gift, Low-Crumb CRT TV, Hallucination Plant, Elf DJ Disco Ball!)
-    f32              fx_8bit_timer      = 0.0f;  // Situation #1: "8-BIT MODE ACTIVATED!"
-    f32              fx_crt_test_timer  = 0.0f;  // Situation #2: F6 preview (auto-active when crumb_meter <= 25%)
-    f32              fx_halluc_timer    = 0.0f;  // Situation #3: "HALLUCINATION MODE!"
-    f32              fx_disco_timer     = 0.0f;  // Situation #4: Elf DJ Booth -> Lowering 3D Mirror Disco Ball!
+    // Interactive Reality-Bending World Situations (7 Playable Modes: 8-Bit, CRT TV, Short Trip, Club Disco, Snowstorm, Noir B&W, Flat 2D!)
+    f32              fx_8bit_timer      = 0.0f;  // 11.0s: "8-BIT MODE ACTIVATED!"
+    f32              fx_crt_test_timer  = 0.0f;  // 12.0s: Retro TV Console / F6 (also auto-active at crumb_meter <= 25%)
+    f32              fx_halluc_timer    = 0.0f;  //  8.5s: "HALLUCINATION MODE!" (punchy burst!)
+    f32              fx_disco_timer     = 0.0f;  // 14.0s: Earned Hidden Elf DJ Club Room -> 3D Mirror Disco Ball!
+    f32              fx_snow_timer      = 0.0f;  // 12.0s: Blizzard Whiteout Snowstorm + howling Atmos wind!
+    f32              fx_noir_timer      = 0.0f;  // 12.0s: 1940s Holiday Noir High-Contrast B&W Cinema!
+    f32              fx_2d_timer        = 0.0f;  // 12.0s: Flat 2D Comic / Paper-Mario Cel-Shaded + Sobel Ink!
+    f32              blizzard_wind_cd   = 0.0f;
+    f32              ambush_spike_timer = 0.0f;  // Brief jump-scare 40 Hz tension swell on ambush / Key-Closet!
+    u8               fx_cycle_cursor    = 0u;    // F4 cycle through all 7 modes!
     f32              disco_drop_t       = 0.0f;  // Smooth [0..1] mechanical winch lowering/retracting
     Vec3             disco_anchor_pos   = {0.0f, 14.5f, 0.0f};
     Vec3             disco_ball_pos     = {0.0f, 14.5f, 0.0f};
@@ -257,8 +270,9 @@ struct GameWorld {
     void award_level_clear_bonus();
     u32  pac_candies_remaining() const;
     bool record_nibble(i32 attacker_id, f32 crumb_loss);
-    void toggle_special_fx(u32 slot_1_to_4);  // F5=8-Bit, F6=CRT TV, F7=Hallucination, F8=Disco Ball!
+    void toggle_special_fx(u32 slot_1_to_8);  // 1=8-Bit, 2=CRT, 3=Trip, 4=Disco, 5=Snow, 6=Noir, 7=Flat2D, 8=F4 Cycle!
     f32  current_crt_intensity() const;
+    AudioAtmosphere compute_audio_atmosphere(bool active_gameplay = true) const;
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }

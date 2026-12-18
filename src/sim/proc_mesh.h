@@ -97,6 +97,7 @@ enum class EnemyAiState : u8 {
     Charge     = 3,
     Stunned    = 4,
     AllyFollow = 5,
+    RoomGuard  = 6,  // Classic Doom/Wolfenstein stationary room sentinel awaiting LOS or loud-weapon noise!
 };
 
 enum class ProjectileKind : u8 {
@@ -129,11 +130,15 @@ enum class PickupKind : u8 {
     ConfettiGrenadeCrate = 8,  // +6  Confetti Grenades (unlocks Slot 4 Confetti Grenade Launcher!)
 };
 
-// Interactive Duke-Nukem x C64 Demoscene World Situations!
+// Interactive Duke-Nukem x C64 Demoscene Reality-Bending World Situations (7 Playable Modes)!
 enum class SpecialPropKind : u8 {
-    Retro8BitGift      = 0,  // Touch -> "8-BIT MODE ACTIVATED!" (C64 16-color pixelation)
-    HallucinationPlant = 1,  // Touch -> "HALLUCINATION MODE!" (liquid wave + 360 hue rotation)
-    ElfDjBooth         = 2,  // Reach -> Lowers 3D Mirror Disco Ball + sweeping disco lights!
+    Retro8BitGift      = 0,  // Touch -> "8-BIT MODE ACTIVATED!" (11s C64/Amiga pixelation)
+    HallucinationPlant = 1,  // Touch -> "HALLUCINATION MODE!" (8.5s liquid wave + hue rotation)
+    ElfDjBooth         = 2,  // Hidden Club Room -> Lowers 3D Mirror Disco Ball + 14s 8-bit disco!
+    BlizzardCrystal    = 3,  // Touch -> "BLIZZARD SNOWSTORM!" (12s 3D whiteout + howling Atmos wind)
+    NoirFilmReel       = 4,  // Touch -> "1940S HOLIDAY NOIR!" (12s crisp B&W cinema + film grain)
+    RetroTvConsole     = 5,  // Touch -> "CLASSIC VINTAGE TV!" (12s playable Trinitron CRT mode)
+    Comic2dBook        = 6,  // Touch -> "FLAT 2D COMIC MODE!" (12s flat cel-shaded + Sobel black ink!)
 };
 
 // Classic Doom-style Holiday Keys (starting from L2: 2-3 Locked Key Doors per level!)
@@ -183,6 +188,9 @@ void sculpt_pickup(
     PickupKind kind,
     const Vec3& pos,
     f32 spin_rad);
+
+// Minimum weapon tier (1..4) required to break each creature's immunity armor (for HUD & overhead pip!).
+u8 min_weapon_tier_for_cast(CastKind kind, u32 boss_phase = 1u);
 
 void sculpt_character(
     std::vector<PbrVertex>& verts,

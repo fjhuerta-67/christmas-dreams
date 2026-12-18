@@ -67,6 +67,8 @@ enum class SfxKind : u8 {
     TickleGiggle,
     TreatJarShimmer,
     PlayerNibble,
+    ArmorRicochet,   // Crisp metallic *TINK-BOING!* when shooting an immune enemy with wrong weapon!
+    BlizzardWind,    // Swirling howling polar blizzard wind across Atmos surround & ceiling channels!
 };
 
 struct SoundEvent {
@@ -86,6 +88,21 @@ struct ListenerPose {
     Vec3          vel   = {};
     Quat          rot   = Quat::identity();  // Full 6DoF listener orientation!
     AcousticBiome biome = AcousticBiome::SnowPlaza;
+};
+
+// Real-time lock-free Home-Theater Atmos Tension, Low-Vitality Heartbeat & Visual-Matched FX Telemetry!
+struct AudioAtmosphere {
+    f32  tension      = 0.0f;  // [0..1] Lurking around-the-bend & ambush danger -> 40 Hz LFE swell + dynamic tempo/bass!
+    f32  boss         = 0.0f;  // [0..1] Boss encounter intensity (Pterodactyl / Santa Phases 1-3) -> bass/timpani drive!
+    f32  low_vitality = 0.0f;  // [0..1] Low Crumb Energy (< 50% -> 1.0 critical) -> 40 Hz-60 Hz LUB-DUB LFE heartbeat!
+    f32  fx_halluc    = 0.0f;  // [0..1] Hallucination Mode -> dual 360-deg circling Doppler swooshes across 7.1.4!
+    f32  fx_crt_rgb   = 0.0f;  // [0..1] Classic CRT TV / RGB Low-Vitality -> warm Voss pink noise + 60 Hz hum + static!
+    f32  fx_noir      = 0.0f;  // [0..1] 1940s Holiday Noir B&W -> 24fps 35mm film projector flutter + celluloid pink hiss!
+    f32  fx_8bit      = 0.0f;  // [0..1] 8-Bit C64/NES Mode -> crisp subtle SID sample-hold grit & sparkle!
+    f32  fx_snow      = 0.0f;  // [0..1] Blizzard Whiteout -> continuous swirling overhead polar wind bed!
+    f32  fx_2d        = 0.0f;  // [0..1] Flat 2D Comic Mode -> subtle crisp halftone paper rustle!
+    Vec3 threat_pos   = {};    // World-space nearest hidden/ambushing threat or boss -> spherical directional foreboding drone!
+    bool has_threat   = false;
 };
 
 // M3 48 kHz / 32-bit Float Spherical 3D Audio Engine:
@@ -118,6 +135,7 @@ public:
     void set_volumes(f32 master, f32 music, f32 sfx);
     void set_spatial_mode(SpatialAudioMode mode);
     void set_listener(const ListenerPose& pose);
+    void set_atmosphere(const AudioAtmosphere& atmo);
     bool push_event(const SoundEvent& ev);
 
     // Convenience helpers
@@ -144,8 +162,10 @@ public:
         u32 max_objects,
         u32 frame_count);
 
-    // Exposed live musical harmony state (for verification & auto-harmonizing weapon cues!)
-    u8 current_chord_midi(u32 idx_0_to_2) const { return cur_chord_[idx_0_to_2 % 3u]; }
+    // Exposed live musical harmony & adaptive tempo telemetry (for auto-harmonizing weapons & DSP verification!)
+    u8  current_chord_midi(u32 idx_0_to_2) const { return cur_chord_[idx_0_to_2 % 3u]; }
+    f64 music_position_samples() const { return music_pos_; }
+    f32 active_tempo_scale() const { return 1.0f + tension_env_ * 0.14f + boss_env_ * 0.12f; }
 
 private:
     struct Voice {
@@ -194,6 +214,7 @@ private:
     void drain_events();
     void spawn_voice(const SoundEvent& ev);
     void step_music_sample(f32& out_l, f32& out_r, f32& out_sub, f32& out_rear_l, f32& out_rear_r, f32& out_top, f32 music_vol);
+    void step_atmosphere_714(const AudioAtmosphere& atmo, const f32 threat_vbap[12], bool has_threat_pan, f32 threat_atten, f32 master_v, f32 ch[12]);
     f32  step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send);
     void step_fdn_reverb(f32 in_l, f32 in_r, AcousticBiome biome, f32 out_4[4]);
     void apply_master_eq_limiter(f32 ch_12[12], u32 active_mask_count);
@@ -203,9 +224,11 @@ private:
     std::atomic<u32> q_write_{0};
     std::atomic<u32> q_read_{0};
 
-    // Lock-free Double-Buffered Listener Snapshot (seq-lock free atomic index flip!)
+    // Lock-free Double-Buffered Listener & Atmos Atmosphere Snapshots (seq-lock free atomic index flip!)
     ListenerPose     listener_slots_[2]{};
     std::atomic<u32> listener_idx_{0};
+    AudioAtmosphere  atmo_slots_[2]{};
+    std::atomic<u32> atmo_idx_{0};
 
     std::atomic<u8>   track_{0};
     std::atomic<u8>   spatial_mode_{static_cast<u8>(SpatialAudioMode::Spherical)};
@@ -219,7 +242,7 @@ private:
 
     // Audio-thread synth state (single-writer!)
     u8    cur_track_     = 0;
-    u64   music_cursor_  = 0;
+    f64   music_pos_     = 0.0;
     u8    cur_chord_[3]  = {60, 64, 67};
     f32   lead_ph_       = 0.0f;
     f32   lead2_ph_      = 0.0f;
@@ -231,6 +254,40 @@ private:
     f32   bell_lp_       = 0.0f;
     u32   music_rng_     = 0x12252026u;
     u32   voice_rng_     = 0xC00C1E26u;
+
+    // Adaptive 40 Hz-60 Hz Tension, Low-Vitality Heartbeat & Visual-Matched Spherical FX DSP State!
+    f32   tension_env_    = 0.0f;
+    f32   boss_env_       = 0.0f;
+    f32   vit_env_        = 0.0f;
+    f32   halluc_env_     = 0.0f;
+    f32   crt_env_        = 0.0f;
+    f32   noir_env_       = 0.0f;
+    f32   bit8_env_       = 0.0f;
+    f32   snow_env_       = 0.0f;
+    f32   comic_env_      = 0.0f;
+    f32   sub40_ph_       = 0.0f;
+    f32   tension_lfo_ph_ = 0.0f;
+    f32   hb_cycle_ph_    = 0.0f;
+    f32   hb_osc_ph_      = 0.0f;
+    f32   drone_ph1_      = 0.0f;
+    f32   drone_ph2_      = 0.0f;
+    f32   swoosh_az1_     = 0.0f;
+    f32   swoosh_az2_     = 2.1f;
+    f32   swoosh_sh_ph_   = 0.0f;
+    f32   hum60_ph_       = 0.0f;
+    f32   noir_proj_ph_   = 0.0f;
+    f32   snow_az_        = 0.0f;
+    f32   pink_b0_        = 0.0f;
+    f32   pink_b1_        = 0.0f;
+    f32   pink_b2_        = 0.0f;
+    f32   sw1_y1_ = 0.0f, sw1_y2_ = 0.0f;
+    f32   sw2_y1_ = 0.0f, sw2_y2_ = 0.0f;
+    f32   wnd_y1_ = 0.0f, wnd_y2_ = 0.0f;
+    f32   crt_hp_lp_      = 0.0f;
+    f32   bit8_hold_l_    = 0.0f;
+    f32   bit8_hold_r_    = 0.0f;
+    u32   bit8_ctr_       = 0u;
+    u32   atmo_rng_       = 0x40602026u;
 
     Voice voices_[kMaxVoices]{};
 

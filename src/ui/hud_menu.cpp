@@ -727,8 +727,8 @@ void draw_level_briefing(UiBuilder& ui, const UiState& ui_state) {
     ui.text_wrapped(0.445f, 0.626f, 0.46f, 0.062f, 0.017f, 0.027f, sc.objective, 1.0f, 0.94f, 0.72f);
 
     // Wrapped Controls Quick-Card strictly inside dialogue panel!
-    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [1-5] ARSENAL | [RMB / Z] SNIPER ZOOM | [CTRL/C] CROUCH | [V] 1P/3P", 0.76f, 0.88f, 1.0f);
-    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J / AIR SPACE] BUBBLE JETPACK | [M] MAP | FIND DJ BOOTHS & TRIP PLANTS!", 0.96f, 0.74f, 0.96f);
+    ui.text_fit(0.43f, 0.722f, 0.49f, 0.015f, "TIPS: [1] QUIET FLUTE STEALTH | [2-5] LOUD ARMOR BREAKERS | [RMB/Z] ZOOM", 0.76f, 0.88f, 1.0f);
+    ui.text_fit(0.43f, 0.758f, 0.49f, 0.015f, "[J] BUBBLE JET | [M] MAP | [F4] CYCLE 7 FX (SNOW/NOIR/2D/TV/8-BIT/DISCO)", 0.96f, 0.74f, 0.96f);
 
     // 5. Pulsing Retro Press-Start Footer!
     f32 pulse = 0.65f + 0.35f * std::sin(t * 6.5f);
@@ -980,9 +980,15 @@ void draw_sniper_scope(UiBuilder& ui, const GameWorld& w) {
     ui.text_centered_fit(cx - rx + 0.094f, cy + ry - 0.036f, 0.155f, 0.015f, sbuf, 1.0f, 0.92f, 0.56f);
 
     if (w.scope_has_target) {
-        std::snprintf(sbuf, sizeof(sbuf), "LOCK: %s %.0fM (%.0f%%)", cast_eater_name(w.scope_target_kind), w.scope_dist, w.scope_target_rem_pct);
-        ui.box_framed(cx - 0.19f, cy - ry + 0.012f, 0.38f, 0.034f, 0.0025f, 0.24f, 1.0f, 0.52f, 0.95f, 0.04f, 0.16f, 0.10f, 0.88f);
-        ui.text_centered_fit(cx, cy - ry + 0.020f, 0.36f, 0.016f, sbuf, 0.88f, 1.0f, 0.72f);
+        bool eff = weapon_can_affect_cast(w.active_weapon, w.scope_target_kind, 1u, w.scope_dist);
+        std::snprintf(sbuf, sizeof(sbuf), "%s %s %.0fM (%.0f%%)",
+                      eff ? "LOCK:" : "IMMUNE! SWITCH GUN:",
+                      cast_eater_name(w.scope_target_kind), w.scope_dist, w.scope_target_rem_pct);
+        ui.box_framed(cx - 0.21f, cy - ry + 0.012f, 0.42f, 0.034f, 0.0025f,
+                      eff ? 0.24f : 1.0f, eff ? 1.0f : 0.22f, eff ? 0.52f : 0.26f, 0.95f,
+                      eff ? 0.04f : 0.22f, eff ? 0.16f : 0.04f, eff ? 0.10f : 0.06f, 0.88f);
+        ui.text_centered_fit(cx, cy - ry + 0.020f, 0.40f, 0.016f, sbuf,
+                             eff ? 0.88f : 1.0f, eff ? 1.0f : 0.82f, eff ? 0.72f : 0.44f);
     } else {
         std::snprintf(sbuf, sizeof(sbuf), "RANGE %.0fM", w.scope_dist);
         ui.box_framed(cx + rx - 0.140f, cy + ry - 0.044f, 0.128f, 0.032f, 0.002f, 0.28f, 0.90f, 1.0f, 0.85f, 0.04f, 0.08f, 0.15f, 0.82f);
@@ -1830,7 +1836,7 @@ void build_hud_and_menu_ui(
         buff_y -= 0.040f;
     }
     if (world.fx_8bit_timer > 0.0f) {
-        f32 frac = clamp_val(world.fx_8bit_timer / 20.0f, 0.0f, 1.0f);
+        f32 frac = clamp_val(world.fx_8bit_timer / 11.0f, 0.0f, 1.0f);
         ui.box_framed(0.34f, buff_y, 0.32f, 0.032f, 0.0025f, 0.42f, 0.86f, 0.90f, 0.95f, 0.10f, 0.10f, 0.36f, 0.90f);
         ui.quad(0.343f, buff_y + 0.004f, 0.314f * frac, 0.024f, 0.36f, 0.82f, 0.92f, 0.88f);
         std::snprintf(buf, sizeof(buf), "8-BIT C64 MODE: %.1FS", world.fx_8bit_timer);
@@ -1838,7 +1844,7 @@ void build_hud_and_menu_ui(
         buff_y -= 0.040f;
     }
     if (world.fx_halluc_timer > 0.0f) {
-        f32 frac = clamp_val(world.fx_halluc_timer / 20.0f, 0.0f, 1.0f);
+        f32 frac = clamp_val(world.fx_halluc_timer / 8.5f, 0.0f, 1.0f);
         f32 p = world.sim_time * 6.0f;
         f32 hr = 0.6f + 0.4f * std::sin(p), hg = 0.6f + 0.4f * std::sin(p + 2.1f), hb = 0.6f + 0.4f * std::sin(p + 4.2f);
         ui.box_framed(0.33f, buff_y, 0.34f, 0.032f, 0.0025f, hr, hg, hb, 0.95f, 0.12f, 0.03f, 0.16f, 0.88f);
@@ -1848,16 +1854,40 @@ void build_hud_and_menu_ui(
         buff_y -= 0.040f;
     }
     if (world.fx_disco_timer > 0.0f) {
-        f32 frac = clamp_val(world.fx_disco_timer / 24.0f, 0.0f, 1.0f);
+        f32 frac = clamp_val(world.fx_disco_timer / 14.0f, 0.0f, 1.0f);
         ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 1.0f, 0.24f, 0.92f, 0.95f, 0.14f, 0.04f, 0.18f, 0.88f);
         ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.96f, 0.24f, 0.82f, 0.85f);
-        std::snprintf(buf, sizeof(buf), "ELF DJ DISCO BALL PARTY: %.1FS", world.fx_disco_timer);
+        std::snprintf(buf, sizeof(buf), "ELF DJ DISCO CLUB: %.1FS", world.fx_disco_timer);
         ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.96f, 0.42f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_snow_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_snow_timer / 12.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 0.56f, 0.94f, 1.0f, 0.95f, 0.06f, 0.14f, 0.22f, 0.88f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.52f, 0.88f, 1.0f, 0.85f);
+        std::snprintf(buf, sizeof(buf), "BLIZZARD SNOWSTORM: %.1FS", world.fx_snow_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 0.96f, 0.99f, 1.0f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_noir_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_noir_timer / 12.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 0.86f, 0.86f, 0.88f, 0.95f, 0.08f, 0.08f, 0.10f, 0.90f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.68f, 0.68f, 0.72f, 0.85f);
+        std::snprintf(buf, sizeof(buf), "1940S HOLIDAY NOIR B&W: %.1FS", world.fx_noir_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 1.0f, 1.0f);
+        buff_y -= 0.040f;
+    }
+    if (world.fx_2d_timer > 0.0f) {
+        f32 frac = clamp_val(world.fx_2d_timer / 12.0f, 0.0f, 1.0f);
+        ui.box_framed(0.32f, buff_y, 0.36f, 0.032f, 0.0025f, 1.0f, 0.86f, 0.18f, 0.96f, 0.10f, 0.10f, 0.12f, 0.92f);
+        ui.quad(0.323f, buff_y + 0.004f, 0.354f * frac, 0.024f, 0.96f, 0.34f, 0.24f, 0.88f);
+        std::snprintf(buf, sizeof(buf), "FLAT 2D COMIC MODE: %.1FS", world.fx_2d_timer);
+        ui.text_centered(0.50f, buff_y + 0.008f, 0.017f, buf, 1.0f, 0.98f, 0.76f);
         buff_y -= 0.040f;
     }
     if (world.current_crt_intensity() > 0.05f) {
         ui.box_framed(0.33f, buff_y, 0.34f, 0.030f, 0.0025f, 0.95f, 0.62f, 0.18f, 0.92f, 0.12f, 0.08f, 0.04f, 0.86f);
-        std::snprintf(buf, sizeof(buf), "%s", world.crumb_meter <= 25.0f ? "LOW CRUMBS! OLD TV STATIC" : "OLD-SCHOOL CRT TV PREVIEW");
+        std::snprintf(buf, sizeof(buf), "%s", world.crumb_meter <= 25.0f ? "LOW CRUMBS! OLD TV STATIC" : "CLASSIC VINTAGE CRT TV");
         ui.text_centered(0.50f, buff_y + 0.007f, 0.016f, buf, 1.0f, 0.88f, 0.56f);
     }
 

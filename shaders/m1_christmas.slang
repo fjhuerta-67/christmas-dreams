@@ -800,11 +800,23 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
 
     float3 color = Lo + refl_col + sparkle + vol_halo + demo_glow + (i.color * i.emissive);
 
-    // Crisp arctic atmospheric perspective.
-    float fog_density = is_6dof ? 0.0022 : 0.0042;
+    // M4 Flat 2D Comic / Paper-Mario Mode (packed in flags_pad.y bits 16..23):
+    // Flattens 3D PBR speculars into crisp 3-band posterized flat cel-shading!
+    float fx_snow = float(u.flags_pad.y & 0xFFu) / 255.0;
+    float fx_2d   = float((u.flags_pad.y >> 16u) & 0xFFu) / 255.0;
+    if (fx_2d > 0.01 && i.emissive < 0.8) {
+        float lum_in = dot(Lo, float3(0.299, 0.587, 0.114));
+        float cel = (lum_in > 0.62) ? 1.18 : ((lum_in > 0.24) ? 0.78 : 0.44);
+        float3 pop_alb = saturate(lerp(float3(dot(albedo, float3(0.299, 0.587, 0.114))), albedo, 1.32));
+        float3 flat_col = pop_alb * cel + (i.color * i.emissive * 0.65);
+        color = lerp(color, flat_col, fx_2d);
+    }
+
+    // Crisp arctic atmospheric perspective (+ dense swirling Blizzard Whiteout fog during Snowstorm FX!).
+    float fog_density = (is_6dof ? 0.0022 : 0.0042) + fx_snow * 0.036;
     float fog_t = 1.0 - exp(-dist * fog_density);
-    float3 fog_col = eval_sky_fast(ray_dir, is_6dof, sim_time);
-    color = lerp(color, fog_col, saturate(fog_t * 0.45));
+    float3 fog_col = lerp(eval_sky_fast(ray_dir, is_6dof, sim_time), float3(0.86, 0.94, 1.05), fx_snow * 0.88);
+    color = lerp(color, fog_col, saturate(fog_t * lerp(0.45, 0.92, fx_snow)));
 
     return float4(max(color, 0.0), 1.0);
 }
@@ -907,6 +919,9 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     float fx_8bit = saturate(u.fx_weights.x);
     float fx_crt  = saturate(u.fx_weights.y);
     float fx_trip = saturate(u.fx_weights.z);
+    float fx_snow = float(u.flags_pad.y & 0xFFu) / 255.0;
+    float fx_noir = float((u.flags_pad.y >> 8u) & 0xFFu) / 255.0;
+    float fx_2d   = float((u.flags_pad.y >> 16u) & 0xFFu) / 255.0;
 
     float2 uv = i.uv;
     float crt_bezel = 1.0;
@@ -999,9 +1014,45 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         }
     }
 
-    float3 final_hdr = hdr + bloom + flare;
+    float3 final_hdr = hdr + bloom * (1.0 - fx_2d * 0.85) + flare * (1.0 - fx_2d * 0.95);
     float2 centered = sample_uv - float2(0.5, 0.5);
     final_hdr *= (1.0 - dot(centered, centered) * 0.24);
+
+    // M4 Mode #5: Blizzard Whiteout Snowstorm (swirling icy wind haze + crystalline frosted screen rim!)
+    if (fx_snow > 0.01) {
+        float rim = smoothstep(0.24, 0.68, length(centered));
+        float gust = 0.5 + 0.5 * sin(sample_uv.x * 16.0 - sim_time * 9.5 + sample_uv.y * 8.0);
+        float3 frost = float3(0.78, 0.92, 1.08) * (0.14 + 0.34 * rim * (0.7 + 0.3 * gust));
+        final_hdr = lerp(final_hdr, final_hdr * float3(0.86, 0.96, 1.08) + frost, fx_snow);
+    }
+
+    // M4 Mode #7: Flat 2D Comic / Paper-Mario Mode (crisp Sobel black comic ink outlines + flat posterized paper!)
+    if (fx_2d > 0.01) {
+        float2 step_uv = texel * max(floor(float(th) / 540.0), 1.25);
+        float3 cL = hdr_scene.Sample(linear_samp, saturate(sample_uv - float2(step_uv.x, 0.0))).rgb;
+        float3 cR = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(step_uv.x, 0.0))).rgb;
+        float3 cU = hdr_scene.Sample(linear_samp, saturate(sample_uv - float2(0.0, step_uv.y))).rgb;
+        float3 cD = hdr_scene.Sample(linear_samp, saturate(sample_uv + float2(0.0, step_uv.y))).rgb;
+        float3 gx = (cR - cL) / (1.0 + max(cR, cL));
+        float3 gy = (cD - cU) / (1.0 + max(cD, cU));
+        float edge = smoothstep(0.11, 0.26, length(gx) + length(gy));
+        float3 q2d = floor(saturate(agx_tonemap(final_hdr * 1.12)) * 5.0 + 0.5) / 5.0;
+        float paper = 0.96 + 0.04 * sin(i.clip_pos.x * 0.9) * sin(i.clip_pos.y * 0.9);
+        float3 comic = pow(max(q2d * paper, 1e-5), 2.2) * 1.22 * (1.0 - edge * 0.94);
+        final_hdr = lerp(final_hdr, comic, fx_2d);
+    }
+
+    // M4 Mode #6: 1940s Holiday Noir Black & White (high-contrast silver-halide S-curve + 24fps film grain & cinema vignette!)
+    if (fx_noir > 0.01) {
+        float l = dot(final_hdr, float3(0.26, 0.62, 0.12));
+        float noir_l = pow(max(l * 1.18, 1e-5), 1.22);
+        float f24 = floor(sim_time * 24.0);
+        float grain = (hash31(float3(floor(i.clip_pos.xy * 0.5), f24)) - 0.5) * 0.075;
+        float flicker = 0.96 + 0.04 * sin(f24 * 1.7 + sin(f24 * 0.43));
+        float vig = 1.0 - smoothstep(0.28, 0.78, length(centered)) * 0.45;
+        float3 bw = float3(noir_l, noir_l * 0.99, noir_l * 0.96) * flicker * vig + float3(grain, grain, grain);
+        final_hdr = lerp(final_hdr, max(bw, 0.0), fx_noir);
+    }
 
     // Situation #3 Color Trip: Continuous 360-degree RGB Hue Rotation + Psychedelic Saturation Boost!
     if (fx_trip > 0.01) {

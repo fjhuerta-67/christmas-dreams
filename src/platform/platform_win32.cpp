@@ -146,6 +146,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_F2)     g_w32.input->req_mode_6dof         = true;
                 if (wp == VK_OEM_4)  g_w32.input->req_level_step        = -1;  // '[' Prev Level
                 if (wp == VK_OEM_6)  g_w32.input->req_level_step        =  1;  // ']' Next Level
+                if (wp == VK_F4)     g_w32.input->req_fx_toggle         =  8;  // F4 -> Cycle All 7 Reality-Bending FX Modes!
                 if (wp == VK_F5)     g_w32.input->req_fx_toggle         =  1;  // F5 -> 8-Bit Mode!
                 if (wp == VK_F6)     g_w32.input->req_fx_toggle         =  2;  // F6 -> Old CRT TV Mode!
                 if (wp == VK_F7)     g_w32.input->req_fx_toggle         =  3;  // F7 -> Hallucination Mode!
