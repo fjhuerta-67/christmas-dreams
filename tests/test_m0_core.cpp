@@ -554,6 +554,67 @@ void test_dashboard_config_menu_and_treat_jar() {
         fw.build_dynamic_mesh(vp_6dof, fw.curr_cam_rot, rider_v, rider_i, 1.0f);
         CHECK(rider_v.size() > 500u);  // Full 6m Pterodactyl + Gingerbread Rider!
     }
+
+    // 11. Verify M1.16 Enterable Sniper Houses, Hollow Igloos, Connecting Tunnels & Findable Bubble-Blower Jetpack!
+    {
+        GameWorld jw{};
+        jw.load_level_index(1u, 20261225ULL);
+        jw.targets.clear();
+
+        // 11A: Jetpack is OPTIONAL FINDABLE EQUIPMENT — holding J before finding it MUST NOT lift off!
+        CHECK(!jw.has_jetpack);
+        jw.fps.reset({0.0f, 0.6f, 22.0f}, 0.0f);
+        UnifiedInput try_jet{};
+        try_jet.jetpack = true;
+        for (int i = 0; i < 45; ++i) jw.step(try_jet, cfg);
+        CHECK(!jw.fps.jetpack_active && jw.fps.pos.y < 1.2f && jw.bubbles.empty());
+
+        // 11B: Walk straight INSIDE the Enterable NW Sniper House (-21.5, -18.0) via its open East doorway & find the Jetpack!
+        jw.fps.reset({-15.5f, 0.6f, -18.0f}, 0.0f);
+        UnifiedInput walk_west{};
+        walk_west.move_right = -1.0f;
+        for (int i = 0; i < 70; ++i) jw.step(walk_west, cfg);
+        CHECK(jw.fps.pos.x < -19.5f);  // Walked smoothly inside the hollow Gingerbread House!
+        CHECK(jw.has_jetpack && jw.fps.jetpack_fuel >= 0.95f);  // Found optional Bubble-Blower Jetpack indoors!
+
+        // 11C: Walk South through the Double-Decker Connecting Tunnel straight into the West Hollow Igloo Den (-21.5, -1.5)!
+        jw.fps.reset({-21.5f, 0.6f, -16.0f}, 0.0f);
+        UnifiedInput walk_south{};
+        walk_south.move_fwd = -1.0f;
+        for (int i = 0; i < 120; ++i) jw.step(walk_south, cfg);
+        CHECK(jw.fps.pos.z > -4.0f);  // Passed cleanly through the glowing connecting tunnel into the Igloo!
+
+        // 11D: Sniper Rooftop (+4.80m) is solid & walkable!
+        jw.fps.reset({-21.5f, 5.8f, -18.0f}, 0.0f);
+        for (int i = 0; i < 45; ++i) jw.step(idle, cfg);
+        CHECK(jw.fps.grounded && jw.fps.pos.y > 5.0f && jw.fps.pos.y < 5.7f);
+
+        // 11E: Fire the Bubble-Blower Jetpack! Soars above rooftop height, spawns rainbow 3D bubbles & pops them!
+        jw.fps.reset({0.0f, 0.6f, 22.0f}, 0.0f);
+        f32 peak_jet_y = 0.0f;
+        std::size_t max_bubbles = 0;
+        for (int i = 0; i < 75; ++i) {
+            jw.step(try_jet, cfg);
+            if (jw.fps.pos.y > peak_jet_y) peak_jet_y = jw.fps.pos.y;
+            if (jw.bubbles.size() > max_bubbles) max_bubbles = jw.bubbles.size();
+        }
+        CHECK(peak_jet_y > 5.0f);          // Clears +4.8m Sniper Rooftops cleanly!
+        CHECK(jw.fps.jetpack_fuel < 0.85f);
+        CHECK(max_bubbles >= 10u);         // Cascading stream of 3D colorful bubbles!
+
+        // Wait for bubbles to float & pop -> triggers M3 Audio bubble_pop_events hook & recharges fuel on snow!
+        f32 fuel_low = jw.fps.jetpack_fuel;
+        for (int i = 0; i < 140; ++i) jw.step(idle, cfg);
+        CHECK(jw.bubble_pop_events > 0u);
+        CHECK(jw.fps.grounded && jw.fps.jetpack_fuel > fuel_low + 0.15f);
+
+        // 11F: 3rd-Person Hero mesh straps the sculpted Bubble-Blower Jetpack visibly onto his back ONLY when found!
+        std::vector<PbrVertex> v_nojet, v_jet;
+        std::vector<u32> i_nojet, i_jet;
+        sculpt_gingerbread_hero(v_nojet, i_nojet, {0, 0, 0}, 0, 0, 0, 0, 0, WeaponSlot::CandyThrower, 0, 1.0f, false, false, false);
+        sculpt_gingerbread_hero(v_jet,   i_jet,   {0, 0, 0}, 0, 0, 0, 0, 0, WeaponSlot::CandyThrower, 0, 1.0f, false, true,  true);
+        CHECK(v_jet.size() > v_nojet.size() + 100u);
+    }
 }
 
 }  // namespace

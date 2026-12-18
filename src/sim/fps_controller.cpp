@@ -5,16 +5,19 @@
 namespace cd {
 
 void FpsController::reset(const Vec3& spawn_pos, f32 spawn_yaw) {
-    pos          = spawn_pos;
-    vel          = {0.0f, 0.0f, 0.0f};
-    yaw          = spawn_yaw;
-    pitch        = 0.0f;
-    eye_offset_y = 0.98f;
-    crouch_t     = 0.0f;
-    bob_phase    = 0.0f;
-    coyote_timer = 0.0f;
-    grounded     = false;
-    crouching    = false;
+    pos            = spawn_pos;
+    vel            = {0.0f, 0.0f, 0.0f};
+    yaw            = spawn_yaw;
+    pitch          = 0.0f;
+    eye_offset_y   = 0.98f;
+    crouch_t       = 0.0f;
+    bob_phase      = 0.0f;
+    coyote_timer   = 0.0f;
+    jetpack_fuel   = 1.0f;
+    grounded       = false;
+    crouching      = false;
+    jetpack_active = false;
+    air_jump_armed = false;
 }
 
 void FpsController::step(
@@ -79,18 +82,27 @@ void FpsController::step(
             vel.x *= next;
             vel.z *= next;
         }
-        coyote_timer = 0.10f;
+        coyote_timer   = 0.10f;
+        air_jump_armed = false;
     } else {
         coyote_timer = max_val(0.0f, coyote_timer - dt);
+        if (!in.jump) air_jump_armed = true;
     }
 
-    // Quake/Doom-style directional acceleration (allows responsive air-strafe without speed exploit).
+    // Optional Findable Bubble-Blower Jetpack: fire via Hold J anytime OR Hold Space mid-air!
+    const bool want_jet = in.has_jetpack &&
+                          (in.jetpack || (in.jump && !grounded && coyote_timer <= 0.0f && (air_jump_armed || vel.y < 1.5f)));
+    const f32  min_fuel = jetpack_active ? 0.005f : 0.08f;  // Hysteresis prevents sputter on empty tank!
+    const bool can_jet  = want_jet && (jetpack_fuel > min_fuel || in.infinite_jetpack);
+
+    // Quake/Doom-style directional acceleration (responsive air control while Bubble Jetpack is firing!).
     if (wish_len > 0.001f) {
         Vec3 wish_dir = normalize_or(wish);
         f32 current_proj = vel.x * wish_dir.x + vel.z * wish_dir.z;
         f32 add_speed = max_speed - current_proj;
         if (add_speed > 0.0f) {
-            f32 accel = (grounded ? kGroundAccel : kAirAccel) * max_speed * dt;
+            f32 accel_mul = grounded ? kGroundAccel : (can_jet ? 5.6f : kAirAccel);
+            f32 accel = accel_mul * max_speed * dt;
             if (accel > add_speed) accel = add_speed;
             vel.x += wish_dir.x * accel;
             vel.z += wish_dir.z * accel;
@@ -105,6 +117,23 @@ void FpsController::step(
     }
 
     vel.y -= kGravity * dt;
+
+    // Buoyant upright Soap-Bubble vertical thrust (strictly FPS boost, never 6DoF roll flight!).
+    if (can_jet) {
+        jetpack_active = true;
+        grounded       = false;
+        coyote_timer   = 0.0f;
+        vel.y = min_val(vel.y + 42.0f * dt, 9.2f);
+        if (!in.infinite_jetpack) {
+            jetpack_fuel = max_val(0.0f, jetpack_fuel - 0.24f * dt);
+        }
+    } else {
+        jetpack_active = false;
+        if (in.has_jetpack) {
+            f32 recharge = grounded ? 0.38f : 0.06f;
+            jetpack_fuel = min_val(1.0f, jetpack_fuel + recharge * dt);
+        }
+    }
 
     // Primary sphere slide pass.
     SphereSlideResult base = resolve_sphere_world(pos, vel, radius, colliders, collider_count, dt);

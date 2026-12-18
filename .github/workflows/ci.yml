@@ -187,25 +187,25 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.15 (Instant \`V\` 1st-Person ↔ 3rd-Person Camera Toggle — Playable Gingerbread Man & Full 6DoF Pterodactyl Rider!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.16 (Enterable House & Igloo Village Mazes, Sniper Rooftops, Connecting Tunnels & Findable Bubble-Blower Jetpack!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Native Metal + 16-bit EDR/HDR — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's New in M1.15 (Press \`V\` Anytime for 1st-Person ↔ 3rd-Person in BOTH Modes!):**
-          * **On-Foot 3rd-Person Action Cam (\`L1, L2, L4, L6, L7, L9, L10\`):** Press \`V\` (or Esc → Advanced → Camera View) to glide smoothly behind your sculpted **Toy-Story Gingerbread Man** (royal-icing crown, colorful gumdrop buttons, fluttering crimson scarf, active Friendship Weapon \`1–4\`, full **crouch animation** behind Snowball Forts & shimmering Treat Jar Rainbow Aura!).
-          * **6DoF Star-Fox / Chase Cam (\`L3, L5, L8\`):** Press \`V\` while flying to pull back behind your **full soaring 6m Pterodactyl** doing 360° barrel-rolls through Giant Wreaths & Steam Train Viaducts with your **little Gingerbread Man riding on its back!**
-          * **Spring-Arm Wall Collision + Exact Crosshair Aim Convergence:** The 3rd-person camera smoothly glides inward against maze walls (zero clipping!) and aims straight through the center crosshair so shooting is 100% pinpoint accurate in both views!
-          * **Plus M1.14 & M1.13 Highlights:** FPS Crouch (\`Ctrl\` / \`C\`) behind solid Snowball Forts, Sleighs & Barricades • Playable 120-Color 8-Bit (\`F5\`) & Crisp Vintage CRT TV (\`F6\`) • Lush 6DoF Flying Wonderland (Steam Train Viaducts, Hot-Air Balloons, Cloud Banks, Wreaths, Garlands) • Native Fullscreen (\`F11\` / \`Alt+Enter\`) & All 6 Demoscene Turbo Optimizations!
+          **What's New in M1.16 (Village House Mazes, Rooftop Sniping & Bubble-Blower Jetpack!):**
+          * **Enterable Gingerbread Sniper Houses & Hollow Igloo Dens (\`L1, L2, L4, L6, L7, L9, L10\`):** Walk straight through open holiday doorways into cozy lantern-lit interiors with indoor crouch cover — or climb exterior frosted staircases onto walkable **+4.8m Sniper Rooftops** complete with waist-high crouch parapets and gingerbread chimneys!
+          * **Double-Decker Connecting Tunnels & True Village Mazes:** Every FPS level now features procedural **House-and-Igloo Village Mazes** linked by **Double-Decker Connecting Tunnels** (glowing candy-lit ground-floor passages connecting houses directly, topped with continuous elevated **Rooftop Sniper Bridges**!). Holiday **Keys** & secret pickups are now hidden right inside enterable houses & subterranean igloos!
+          * **Optional Findable Colorful Bubble-Blower Jetpack:** Explore inside Enterable Houses (look for the glowing cyan-pink dot on the \`M\` Automap!) to discover and strap on the **Bubble-Blower Jetpack**! Hold \`J\` (or hold \`Space\` mid-air) to blast straight up to sniper rooftops on a shimmering trail of **live iridescent 3D rainbow soap bubbles** that wobble, swell, and burst in tiny sparkle rings (with an automatic audio *bloop-POP!* hook ready for Milestone 3 Audio!). Straps visibly onto your Gingerbread Man's back in 3rd-person (\`V\`) with a live \`BUBBLE JET\` soap fuel gauge!
+          * **Plus M1.15 & M1.14 Highlights:** Instant \`V\` 1st/3rd-Person Camera Toggle (Playable Gingerbread Man & Full 6DoF Pterodactyl Rider) • FPS Crouch (\`Ctrl\` / \`C\`) behind Snowball Forts • Playable 120-Color 8-Bit (\`F5\`) & Vintage CRT TV (\`F6\`) • Lush 6DoF Wonderland • Native Fullscreen (\`F11\` / \`Alt+Enter\`) & All 6 Demoscene Turbo Optimizations!
 
-          **Controls:** \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch (FPS) • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
+          **Controls:** \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (once found!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch (FPS) • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF • Click = Lock mouse & fire • \`W/A/S/D\`, \`Space/Ctrl\`, \`Q/E\` Roll, \`Shift\` Sprint/Boost, \`R\` Horizon Assist, \`N\` New Seed
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.15 Instant 1st/3rd Person Toggle [V] (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.16 Enterable Village Mazes, Tunnels & Bubble-Blower Jetpack (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.15 Instant 1st/3rd Person Toggle [V] (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.16 Enterable Village Mazes, Tunnels & Bubble-Blower Jetpack (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

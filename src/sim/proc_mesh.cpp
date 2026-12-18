@@ -1155,6 +1155,7 @@ void sculpt_pickup(
         case PickupKind::GoldenStarCookie:   halo_col = {1.00f, 0.84f, 0.18f}; break;
         case PickupKind::SuperHotCocoa:      halo_col = {0.22f, 0.96f, 1.00f}; break;
         case PickupKind::UltimateTreatJar:   halo_col = {1.00f, 0.82f, 0.24f}; break;
+        case PickupKind::BubbleJetpack:      halo_col = {0.24f, 0.96f, 1.00f}; break;
     }
     mesh_add_torus_ring(verts, indices, pos - u * 0.42f, {1, 0, 0}, {0, 0, 1}, 0.56f, 0.055f, 14, 5, halo_col, MAT_ORNAMENT_BRASS, 3.6f);
 
@@ -1232,6 +1233,33 @@ void sculpt_pickup(
             }
             // Spinning golden double-halo crown signifying Invincibility!
             mesh_add_torus_ring(verts, indices, pos + u * 0.15f, r, u, 0.68f, 0.045f, 14, 5, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 4.8f);
+            break;
+        }
+        case PickupKind::BubbleJetpack: {
+            // OPTIONAL FINDABLE EQUIPMENT: Colorful Twin-Tank Bubble-Blower Jetpack Pickup!
+            const Vec3 cyan{0.18f, 0.92f, 1.00f};
+            const Vec3 pink{1.00f, 0.28f, 0.86f};
+            const Vec3 gold{1.00f, 0.84f, 0.22f};
+            // Twin gleaming iridescent Cyan & Magenta Soap-Bubble Tanks + Brass Caps!
+            mesh_add_cylinder(verts, indices, pos - r * 0.20f - u * 0.30f, pos - r * 0.20f + u * 0.26f, 0.15f, 0.15f, 10, cyan, MAT_GLACIAL_ICE, 1.15f);
+            mesh_add_cylinder(verts, indices, pos + r * 0.20f - u * 0.30f, pos + r * 0.20f + u * 0.26f, 0.15f, 0.15f, 10, pink, MAT_GLACIAL_ICE, 1.15f);
+            for (f32 s : {-1.0f, 1.0f}) {
+                Vec3 tc = pos + r * (s * 0.20f);
+                mesh_add_sphere(verts, indices, tc + u * 0.28f, {0.15f, 0.10f, 0.15f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.6f);
+                mesh_add_sphere(verts, indices, tc - u * 0.30f, {0.14f, 0.09f, 0.14f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.2f);
+                // Golden circular Bubble-Blower Wands poking from the nozzles!
+                mesh_add_torus_ring(verts, indices, tc - u * 0.42f + b * 0.10f, r, b, 0.12f, 0.028f, 10, 4, gold, MAT_ORNAMENT_BRASS, 3.6f);
+            }
+            // Candy-cane pressure crossbar + glowing rainbow harness straps!
+            mesh_add_cylinder(verts, indices, pos - r * 0.28f + u * 0.04f, pos + r * 0.28f + u * 0.04f, 0.055f, 0.055f, 8, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.65f);
+            mesh_add_oriented_box(verts, indices, pos + f * 0.12f, r, u, b, {0.30f, 0.24f, 0.04f}, {0.92f, 0.08f, 0.18f}, MAT_VELVET_WOOL, 0.45f);
+            // Three playful iridescent mini soap bubbles hovering right above the pickup!
+            const Vec3 bc[3] = {cyan, pink, {0.42f, 1.00f, 0.64f}};
+            for (int k = 0; k < 3; ++k) {
+                f32 a = spin_rad * 1.4f + static_cast<f32>(k) * (kTwoPi / 3.0f);
+                Vec3 bp = pos + u * (0.48f + static_cast<f32>(k) * 0.10f) + Vec3{std::cos(a) * 0.22f, 0.0f, std::sin(a) * 0.22f};
+                mesh_add_sphere(verts, indices, bp, {0.10f, 0.10f, 0.10f}, 7, 5, bc[k], MAT_GLACIAL_ICE, 2.8f, -2.0f);
+            }
             break;
         }
     }
@@ -1625,7 +1653,9 @@ void sculpt_gingerbread_hero(
     WeaponSlot weapon,
     f32 recoil,
     f32 sim_time,
-    bool invincible) {
+    bool invincible,
+    bool has_jetpack,
+    bool jetpack_active) {
     // Player forward matches FpsController: (-sin(yaw), 0, -cos(yaw))
     Vec3 fwd{-std::sin(yaw_rad), 0.0f, -std::cos(yaw_rad)};
     Vec3 right{std::cos(yaw_rad), 0.0f, -std::sin(yaw_rad)};
@@ -1699,6 +1729,36 @@ void sculpt_gingerbread_hero(
     mesh_add_sphere(verts, indices, r_hd, {0.095f, 0.095f, 0.095f}, 7, 5, cookie, MAT_GINGERBREAD, inv_em, -1.0f);
     add_held_weapon_3p(verts, indices, weapon, r_hd + aim_dir * 0.08f, aim_dir, right, aim_up, recoil);
 
+    // Optional Findable Colorful Bubble-Blower Jetpack strapped right onto the Gingerbread Man's back!
+    if (has_jetpack) {
+        Vec3 pack_c = torso_c + back * 0.24f + u * 0.04f;
+        const Vec3 j_cyan{0.18f, 0.92f, 1.00f};
+        const Vec3 j_pink{1.00f, 0.28f, 0.86f};
+        f32 glow = jetpack_active ? (2.6f + 1.4f * std::sin(sim_time * 18.0f)) : 0.75f;
+        // Crimson & gold harness straps wrapping over both gingerbread shoulders!
+        for (f32 s : {-1.0f, 1.0f}) {
+            Vec3 strap_top = torso_c + right * (s * 0.18f) + u * 0.26f;
+            mesh_add_oriented_box(verts, indices, strap_top + back * 0.06f, right, u, back, {0.045f, 0.045f, 0.22f}, gold, MAT_ORNAMENT_BRASS, 0.8f);
+            // Twin glossy Cyan (left) & Magenta (right) Soap-Bubble Tanks!
+            Vec3 tc = pack_c + right * (s * 0.15f);
+            Vec3 tcol = (s < 0.0f) ? j_cyan : j_pink;
+            mesh_add_cylinder(verts, indices, tc - u * 0.22f, tc + u * 0.20f, 0.105f, 0.105f, 9, tcol, MAT_GLACIAL_ICE, glow * 0.55f, -2.0f);
+            mesh_add_sphere(verts, indices, tc + u * 0.21f, {0.105f, 0.07f, 0.105f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 1.1f, -2.0f);
+            mesh_add_sphere(verts, indices, tc - u * 0.22f, {0.095f, 0.06f, 0.095f}, 7, 5, gold, MAT_ORNAMENT_BRASS, 0.9f, -2.0f);
+            // Angled Bubble-Blower Nozzle + Golden Circular Bubble Wand with shimmering rainbow soap film!
+            Vec3 wand_c = tc - u * 0.30f + back * 0.08f;
+            mesh_add_cylinder(verts, indices, tc - u * 0.20f, wand_c, 0.045f, 0.032f, 7, gold, MAT_ORNAMENT_BRASS, 1.2f, -2.0f);
+            mesh_add_torus_ring(verts, indices, wand_c, right, back, 0.095f, 0.022f, 10, 4, gold, MAT_ORNAMENT_BRASS, jetpack_active ? 4.8f : 1.8f);
+            if (jetpack_active) {
+                f32 ph = sim_time * 9.0f + s * 1.5f;
+                Vec3 film{0.55f + 0.45f * std::sin(ph), 0.55f + 0.45f * std::sin(ph + 2.1f), 0.55f + 0.45f * std::sin(ph + 4.2f)};
+                mesh_add_sphere(verts, indices, wand_c - u * 0.05f, {0.085f, 0.06f, 0.085f}, 6, 4, film, MAT_GLACIAL_ICE, 5.2f, -2.0f);
+            }
+        }
+        // Candy-cane pressure crossbar connecting the twin soap tanks!
+        mesh_add_cylinder(verts, indices, pack_c - right * 0.22f + u * 0.02f, pack_c + right * 0.22f + u * 0.02f, 0.045f, 0.045f, 7, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.55f);
+    }
+
     // Ultimate Christmas Treat Jar Shimmering Rainbow Invincibility Aura Rings!
     if (invincible) {
         f32 a = sim_time * 4.5f;
@@ -1706,6 +1766,40 @@ void sculpt_gingerbread_hero(
         Vec3 rb{0.6f + 0.4f * std::sin(a), 0.6f + 0.4f * std::sin(a + 2.1f), 0.6f + 0.4f * std::sin(a + 4.2f)};
         mesh_add_torus_ring(verts, indices, torso_c + u * 0.12f, ar, u, 0.92f, 0.045f, 16, 4, rb, MAT_ORNAMENT_BRASS, 5.5f);
         mesh_add_torus_ring(verts, indices, torso_c + u * 0.12f, right, fwd, 0.85f, 0.040f, 16, 4, gold, MAT_ORNAMENT_BRASS, 5.0f);
+    }
+}
+
+void sculpt_soap_bubble(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    f32 radius,
+    f32 hue,
+    bool popping,
+    f32 pop_t) {
+    // Iridescent pastel-rainbow soap-film palette (crisp, joyful Toy-Story sheen!)
+    f32 h = hue * kTwoPi;
+    Vec3 col{
+        0.58f + 0.42f * std::cos(h),
+        0.58f + 0.42f * std::cos(h + 2.094f),
+        0.58f + 0.42f * std::cos(h + 4.188f),
+    };
+    if (!popping) {
+        mesh_add_sphere(verts, indices, pos, {radius, radius * 0.96f, radius}, 8, 6, col, MAT_GLACIAL_ICE, 1.95f, -2.0f);
+        // Glossy white soap-bubble highlight glint!
+        f32 hr = radius * 0.30f;
+        mesh_add_sphere(verts, indices, pos + Vec3{radius * 0.38f, radius * 0.42f, radius * 0.25f}, {hr, hr, hr}, 5, 4, {1.0f, 1.0f, 1.0f}, MAT_ORNAMENT_BRASS, 4.8f, -2.0f);
+    } else {
+        // Crisp 0.11s *POP!* expanding rainbow mist ring + 3 bursting micro-droplets!
+        f32 fade = clamp_val(1.0f - pop_t, 0.05f, 1.0f);
+        f32 rr   = radius * (1.15f + pop_t * 1.10f);
+        mesh_add_torus_ring(verts, indices, pos, {1, 0, 0}, {0, 0, 1}, rr, max_val(0.015f, radius * 0.14f * fade), 10, 4, col, MAT_ORNAMENT_BRASS, 5.6f * fade);
+        for (int k = 0; k < 3; ++k) {
+            f32 a = h + static_cast<f32>(k) * (kTwoPi / 3.0f);
+            Vec3 dp = pos + Vec3{std::cos(a) * rr * 1.15f, (pop_t - 0.3f) * radius, std::sin(a) * rr * 1.15f};
+            f32 dr = max_val(0.02f, radius * 0.22f * fade);
+            mesh_add_sphere(verts, indices, dp, {dr, dr, dr}, 5, 4, {1.0f, 0.98f, 1.0f}, MAT_ORNAMENT_BRASS, 5.2f * fade, -2.0f);
+        }
     }
 }
 

@@ -286,12 +286,192 @@ void add_snow_hill(
     }
 }
 
-// Deterministic Wolfenstein/Doom Procedural Grid Maze with Flanking Loops & Guaranteed Connectivity!
-void add_procedural_maze(
-    LevelData& out, f32 x0, f32 z0, f32 x1, f32 z1, f32 y0, f32 wall_h,
+// =================================================================================================
+// ENTERABLE SNIPER HOUSES, HOLLOW IGLOOS, DOUBLE-DECKER CONNECTING TUNNELS & VILLAGE HOUSE MAZE!
+// Every house/igloo has real open doorways, lit interiors with indoor crouch cover, walkable +4.6m
+// sniper rooftops with 1.20m crouch parapets & chimneys, climbable exterior stairs & house tunnels!
+// =================================================================================================
+constexpr u8 kDoorSouth = 1u << 0;  // +Z
+constexpr u8 kDoorNorth = 1u << 1;  // -Z
+constexpr u8 kDoorWest  = 1u << 2;  // -X
+constexpr u8 kDoorEast  = 1u << 3;  // +X
+
+void add_enterable_sniper_house(
+    LevelData& out,
+    f32 cx, f32 cz, f32 base_y,
+    f32 hw, f32 hd, f32 wall_h,
+    u8 door_mask,
+    int stair_side,  // 0=none, 1=East(+X), 2=West(-X), 3=South(+Z), 4=North(-Z)
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m,
+    u8 bridge_mask = 0) {
+    const f32 th     = 0.68f;
+    const f32 dh_w   = min_val(1.65f, min_val(hw, hd) * 0.44f);
+    const f32 door_h = min_val(3.20f, wall_h - 0.85f);
+
+    // 4 Real Hollow Walls with roomy arched doorways (exact solid colliders — walk straight inside!)
+    add_wall_with_door(out, cx - hw, cz + hd, cx + hw, cz + hd, base_y, base_y + wall_h, th, true,  (door_mask & kDoorSouth) != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
+    add_wall_with_door(out, cx - hw, cz - hd, cx + hw, cz - hd, base_y, base_y + wall_h, th, true,  (door_mask & kDoorNorth) != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
+    add_wall_with_door(out, cx - hw, cz - hd, cx - hw, cz + hd, base_y, base_y + wall_h, th, false, (door_mask & kDoorWest)  != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
+    add_wall_with_door(out, cx + hw, cz - hd, cx + hw, cz + hd, base_y, base_y + wall_h, th, false, (door_mask & kDoorEast)  != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
+
+    // Piped Royal-Icing Corner Columns + Twinkling Eave Fairy Bulbs!
+    const Vec3 bulbs[4] = {{1.0f, 0.80f, 0.22f}, {1.0f, 0.14f, 0.22f}, {0.16f, 0.94f, 0.38f}, {0.20f, 0.90f, 1.0f}};
+    int bi = 0;
+    for (f32 sx : {-1.0f, 1.0f}) {
+        for (f32 sz : {-1.0f, 1.0f}) {
+            Vec3 cp{cx + sx * hw, base_y, cz + sz * hd};
+            mesh_add_cylinder(out.vertices, out.indices, cp, cp + Vec3{0.0f, wall_h + 0.55f, 0.0f}, 0.28f, 0.28f, 7, trim_c, trim_m);
+            mesh_add_sphere(out.vertices, out.indices, cp + Vec3{0.0f, wall_h + 0.45f, 0.0f}, {0.24f, 0.24f, 0.24f}, 6, 4, bulbs[(bi++) % 4], MAT_ORNAMENT_BRASS, 7.2f);
+        }
+    }
+    // Glowing warm festive window panels on solid non-door walls + crimson holly wreaths over doorways!
+    auto decor_face = [&](bool is_door, const Vec3& p, const Vec3& r, const Vec3& b) {
+        if (is_door) {
+            mesh_add_torus_ring(out.vertices, out.indices, p + Vec3{0.0f, door_h + 0.45f, 0.0f} + b * 0.42f, r, {0, 1, 0}, 0.45f, 0.11f, 10, 4, {0.08f, 0.58f, 0.24f}, MAT_VELVET_WOOL, 0.2f);
+            mesh_add_sphere(out.vertices, out.indices, p + Vec3{0.0f, door_h + 0.88f, 0.0f} + b * 0.48f, {0.18f, 0.12f, 0.10f}, 6, 4, {0.94f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.5f);
+        } else {
+            Vec3 wc = p + Vec3{0.0f, wall_h * 0.54f, 0.0f} + b * 0.38f;
+            mesh_add_oriented_box(out.vertices, out.indices, wc, r, {0, 1, 0}, b, {0.72f, 0.65f, 0.08f}, trim_c, trim_m);
+            mesh_add_oriented_box(out.vertices, out.indices, wc + b * 0.04f, r, {0, 1, 0}, b, {0.56f, 0.50f, 0.06f}, {1.0f, 0.78f, 0.28f}, MAT_TOY_ENAMEL, 4.8f);
+        }
+    };
+    decor_face((door_mask & kDoorSouth) != 0, {cx, base_y, cz + hd}, { 1, 0,  0}, { 0, 0,  1});
+    decor_face((door_mask & kDoorNorth) != 0, {cx, base_y, cz - hd}, {-1, 0,  0}, { 0, 0, -1});
+    decor_face((door_mask & kDoorEast)  != 0, {cx + hw, base_y, cz}, { 0, 0, -1}, { 1, 0,  0});
+    decor_face((door_mask & kDoorWest)  != 0, {cx - hw, base_y, cz}, { 0, 0,  1}, {-1, 0,  0});
+
+    // Cozy Illuminated Interior: warm floor rug, hanging golden lantern & waist-high indoor crouch cover crate!
+    mesh_add_box(out.vertices, out.indices, {cx - hw + 0.5f, base_y + 0.02f, cz - hd + 0.5f},
+                 {cx + hw - 0.5f, base_y + 0.09f, cz + hd - 0.5f}, {0.72f, 0.12f, 0.18f}, MAT_VELVET_WOOL);
+    mesh_add_sphere(out.vertices, out.indices, {cx, base_y + wall_h - 0.35f, cz}, {0.32f, 0.32f, 0.32f}, 7, 5, {1.0f, 0.84f, 0.28f}, MAT_ORNAMENT_BRASS, 7.5f);
+    add_light(out, {cx, base_y + wall_h - 0.6f, cz}, 24.0f, {1.0f, 0.78f, 0.28f}, 22.0f);
+    // Indoor waist-high (1.15m) hiding counter tucked slightly off-center so you can crouch behind it inside!
+    add_solid_box(out, {cx + hw * 0.22f, base_y, cz + hd * 0.22f}, {cx + hw * 0.68f, base_y + 1.15f, cz + hd * 0.58f},
+                  {0.62f, 0.31f, 0.14f}, MAT_GINGERBREAD, 0.0f, false);
+
+    // Solid Walkable Flat Sniper Rooftop Terrace (y = base_y + wall_h + 0.45m)!
+    f32 roof_y0 = base_y + wall_h;
+    f32 roof_y1 = roof_y0 + 0.45f;
+    add_solid_box(out, {cx - hw - 0.35f, roof_y0, cz - hd - 0.35f}, {cx + hw + 0.35f, roof_y1, cz + hd + 0.35f}, trim_c, trim_m, 0.0f, true);
+
+    // Waist-High (1.16m) Frosted Rooftop Sniper Parapets + Tall Gingerbread Chimney for Crouching & Sniping!
+    const f32 ph = 1.16f;  // Standing eye (1.53m) snipes cleanly over; crouched eye (0.83m) hides safely!
+    const f32 pt = 0.48f;
+    if (stair_side != 3 && !(bridge_mask & kDoorSouth)) add_solid_box(out, {cx - hw * 0.78f, roof_y1, cz + hd - pt}, {cx + hw * 0.78f, roof_y1 + ph, cz + hd + 0.15f}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
+    if (stair_side != 4 && !(bridge_mask & kDoorNorth)) add_solid_box(out, {cx - hw * 0.78f, roof_y1, cz - hd - 0.15f}, {cx + hw * 0.78f, roof_y1 + ph, cz - hd + pt}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
+    if (stair_side != 2 && !(bridge_mask & kDoorWest))  add_solid_box(out, {cx - hw - 0.15f, roof_y1, cz - hd * 0.72f}, {cx - hw + pt, roof_y1 + ph, cz + hd * 0.72f}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
+    if (stair_side != 1 && !(bridge_mask & kDoorEast))  add_solid_box(out, {cx + hw - pt, roof_y1, cz - hd * 0.72f}, {cx + hw + 0.15f, roof_y1 + ph, cz + hd * 0.72f}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
+    // Solid Gingerbread Sniper Chimney on roof corner (great full-body sniper cover!)
+    add_solid_box(out, {cx - hw + 0.55f, roof_y1, cz - hd + 0.55f}, {cx - hw + 1.85f, roof_y1 + 2.25f, cz - hd + 1.85f}, wall_c, wall_m, 0.0f, false);
+    mesh_add_box(out.vertices, out.indices, {cx - hw + 0.45f, roof_y1 + 2.25f, cz - hd + 0.45f}, {cx - hw + 1.95f, roof_y1 + 2.52f, cz - hd + 1.95f}, trim_c, trim_m);
+
+    // Climbable Exterior Frosted Staircase leading right onto the Sniper Rooftop!
+    if (stair_side == 1) {
+        add_stairs(out, cx + hw + 1.15f, cz - hd + 0.2f, cz + hd - 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
+        add_solid_box(out, {cx + hw + 0.1f, roof_y0, cz + hd - 1.6f}, {cx + hw + 2.1f, roof_y1, cz + hd + 0.4f}, trim_c, trim_m, 0.0f, false);
+    } else if (stair_side == 2) {
+        add_stairs(out, cx - hw - 1.15f, cz + hd - 0.2f, cz - hd + 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
+        add_solid_box(out, {cx - hw - 2.1f, roof_y0, cz - hd - 0.4f}, {cx - hw - 0.1f, roof_y1, cz - hd + 1.6f}, trim_c, trim_m, 0.0f, false);
+    } else if (stair_side == 3) {
+        add_stairs_x(out, cz + hd + 1.15f, cx - hw + 0.2f, cx + hw - 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
+        add_solid_box(out, {cx + hw - 1.6f, roof_y0, cz + hd + 0.1f}, {cx + hw + 0.4f, roof_y1, cz + hd + 2.1f}, trim_c, trim_m, 0.0f, false);
+    } else if (stair_side == 4) {
+        add_stairs_x(out, cz - hd - 1.15f, cx + hw - 0.2f, cx - hw + 0.2f, 0.95f, base_y, roof_y1, 11, trim_c, trim_m);
+        add_solid_box(out, {cx - hw - 0.4f, roof_y0, cz - hd - 2.1f}, {cx - hw + 1.6f, roof_y1, cz - hd - 0.1f}, trim_c, trim_m, 0.0f, false);
+    }
+}
+
+void add_enterable_igloo_den(
+    LevelData& out,
+    f32 cx, f32 cz, f32 base_y,
+    f32 half_sz,
+    u8 door_mask,
+    int stair_side,
+    u8 bridge_mask = 0) {
+    const Vec3 ice_c{0.58f, 0.88f, 1.00f};
+    const Vec3 snow_c{0.94f, 0.98f, 1.00f};
+    const f32 wall_h = 4.35f;
+    const f32 th     = 0.72f;
+    const f32 dh_w   = min_val(1.65f, half_sz * 0.44f);
+    const f32 door_h = 3.10f;
+
+    // Hollow Carved Glacial-Ice Igloo Chamber with Walkable Arched Entrances!
+    add_wall_with_door(out, cx - half_sz, cz + half_sz, cx + half_sz, cz + half_sz, base_y, base_y + wall_h, th, true,  (door_mask & kDoorSouth) != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
+    add_wall_with_door(out, cx - half_sz, cz - half_sz, cx + half_sz, cz - half_sz, base_y, base_y + wall_h, th, true,  (door_mask & kDoorNorth) != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
+    add_wall_with_door(out, cx - half_sz, cz - half_sz, cx - half_sz, cz + half_sz, base_y, base_y + wall_h, th, false, (door_mask & kDoorWest)  != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
+    add_wall_with_door(out, cx + half_sz, cz - half_sz, cx + half_sz, cz + half_sz, base_y, base_y + wall_h, th, false, (door_mask & kDoorEast)  != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
+
+    // Sculpted Igloo Snow-Cap Roof Deck (+4.35m) + Festive Red Garland Ring + Glowing Cyan Interior Lantern!
+    f32 ry0 = base_y + wall_h;
+    f32 ry1 = ry0 + 0.45f;
+    add_solid_box(out, {cx - half_sz - 0.3f, ry0, cz - half_sz - 0.3f}, {cx + half_sz + 0.3f, ry1, cz + half_sz + 0.3f}, snow_c, MAT_POWDER_SNOW, 0.0f, true);
+    mesh_add_torus_ring(out.vertices, out.indices, {cx, ry0 + 0.25f, cz}, {1, 0, 0}, {0, 0, 1}, half_sz * 1.15f, 0.16f, 16, 5, {0.92f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.2f);
+    mesh_add_sphere(out.vertices, out.indices, {cx, base_y + wall_h - 0.35f, cz}, {0.34f, 0.34f, 0.34f}, 7, 5, {0.28f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.2f);
+    add_light(out, {cx, base_y + wall_h - 0.6f, cz}, 24.0f, {0.32f, 0.92f, 1.0f}, 24.0f);
+
+    // Waist-high Snow-Block Cover Bench inside + Igloo Watchtower Sniper Parapets on top!
+    add_solid_box(out, {cx - half_sz * 0.55f, base_y, cz - half_sz * 0.55f}, {cx - half_sz * 0.15f, base_y + 1.12f, cz - half_sz * 0.20f}, snow_c, MAT_POWDER_SNOW, 0.0f, false);
+    if (stair_side == 0 && bridge_mask == 0) {
+        // Decorative icy dome cap on non-rooftop igloos so village skyline has iconic curved domes too!
+        mesh_add_sphere(out.vertices, out.indices, {cx, ry1 + 0.1f, cz}, {half_sz * 0.92f, half_sz * 0.52f, half_sz * 0.92f}, 12, 6, snow_c, MAT_POWDER_SNOW);
+    } else {
+        // Fortified Igloo Watchtower Sniper Rim (leaves rooftop bridge sides cleanly open!)
+        if (stair_side != 3 && !(bridge_mask & kDoorSouth)) add_solid_box(out, {cx - half_sz * 0.72f, ry1, cz + half_sz - 0.45f}, {cx + half_sz * 0.72f, ry1 + 1.15f, cz + half_sz + 0.1f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
+        if (stair_side != 4 && !(bridge_mask & kDoorNorth)) add_solid_box(out, {cx - half_sz * 0.72f, ry1, cz - half_sz - 0.1f},  {cx + half_sz * 0.72f, ry1 + 1.15f, cz - half_sz + 0.45f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
+        if (stair_side != 2 && !(bridge_mask & kDoorWest))  add_solid_box(out, {cx - half_sz - 0.1f, ry1, cz - half_sz * 0.72f},  {cx - half_sz + 0.45f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
+        if (stair_side != 1 && !(bridge_mask & kDoorEast))  add_solid_box(out, {cx + half_sz - 0.45f, ry1, cz - half_sz * 0.72f}, {cx + half_sz + 0.1f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
+        if (stair_side == 1) add_stairs(out, cx + half_sz + 1.1f, cz - half_sz + 0.2f, cz + half_sz - 0.2f, 0.95f, base_y, ry1, 11, snow_c, MAT_POWDER_SNOW);
+        if (stair_side == 2) add_stairs(out, cx - half_sz - 1.1f, cz + half_sz - 0.2f, cz - half_sz + 0.2f, 0.95f, base_y, ry1, 11, snow_c, MAT_POWDER_SNOW);
+    }
+}
+
+// Double-Decker Connecting Candy Tunnel linking two houses directly!
+// Ground floor: cozy enclosed fairy-lit passage straight between doors.
+// Top deck (+roof_h): elevated Rooftop Sniper Footbridge linking both house rooftops!
+void add_double_decker_tunnel(
+    LevelData& out,
+    f32 x0, f32 z0, f32 x1, f32 z1,
+    f32 base_y, f32 roof_h, f32 half_w,
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m) {
+    bool along_x = std::fabs(x1 - x0) >= std::fabs(z1 - z0);
+    f32 th = 0.48f;
+    f32 ry0 = base_y + roof_h;
+    f32 ry1 = ry0 + 0.45f;
+    if (along_x) {
+        f32 xa = min_val(x0, x1), xb = max_val(x0, x1), cz = (z0 + z1) * 0.5f;
+        if (xb - xa < 0.6f) return;
+        add_solid_box(out, {xa, base_y, cz - half_w - th}, {xb, ry0, cz - half_w}, wall_c, wall_m, 0.0f, false);
+        add_solid_box(out, {xa, base_y, cz + half_w},      {xb, ry0, cz + half_w + th}, wall_c, wall_m, 0.0f, false);
+        add_solid_box(out, {xa, ry0, cz - half_w - th},    {xb, ry1, cz + half_w + th}, trim_c, trim_m, 0.0f, true);
+        // Low knee-curb rails along top sniper bridge + glowing cyan/gold fairy bulbs inside tunnel!
+        mesh_add_box(out.vertices, out.indices, {xa, ry1, cz - half_w - th}, {xb, ry1 + 0.55f, cz - half_w}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        mesh_add_box(out.vertices, out.indices, {xa, ry1, cz + half_w},      {xb, ry1 + 0.55f, cz + half_w + th}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        mesh_add_sphere(out.vertices, out.indices, {(xa + xb) * 0.5f, ry0 - 0.35f, cz}, {0.28f, 0.28f, 0.28f}, 6, 4, {0.24f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.0f);
+    } else {
+        f32 za = min_val(z0, z1), zb = max_val(z0, z1), cx = (x0 + x1) * 0.5f;
+        if (zb - za < 0.6f) return;
+        add_solid_box(out, {cx - half_w - th, base_y, za}, {cx - half_w, ry0, zb}, wall_c, wall_m, 0.0f, false);
+        add_solid_box(out, {cx + half_w, base_y, za},      {cx + half_w + th, ry0, zb}, wall_c, wall_m, 0.0f, false);
+        add_solid_box(out, {cx - half_w - th, ry0, za},    {cx + half_w + th, ry1, zb}, trim_c, trim_m, 0.0f, true);
+        mesh_add_box(out.vertices, out.indices, {cx - half_w - th, ry1, za}, {cx - half_w, ry1 + 0.55f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        mesh_add_box(out.vertices, out.indices, {cx + half_w, ry1, za},      {cx + half_w + th, ry1 + 0.55f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE);
+        mesh_add_sphere(out.vertices, out.indices, {cx, ry0 - 0.35f, (za + zb) * 0.5f}, {0.28f, 0.28f, 0.28f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 7.0f);
+    }
+}
+
+// TRUE HOUSE-AND-IGLOO VILLAGE MAZE!
+// Every maze block is an Enterable Gingerbread Sniper House or Hollow Igloo Den!
+// Blocked alleys hold snowy garden fences OR Double-Decker Connecting Tunnels (ground passage + rooftop bridge!)
+void add_village_house_maze(
+    LevelData& out,
+    f32 x0, f32 z0, f32 x1, f32 z1, f32 y0,
     int cols_n, int rows_n, Rng& rng,
-    const Vec3& wall_c, MaterialId wall_m, const Vec3& trim_c, MaterialId trim_m) {
-    constexpr int kMaxG = 6;
+    const Vec3& wall_c, MaterialId wall_m,
+    const Vec3& trim_c, MaterialId trim_m,
+    bool keep_last_cell_open_east = false) {
+    constexpr int kMaxG = 5;
     cols_n = clamp_val(cols_n, 2, kMaxG);
     rows_n = clamp_val(rows_n, 2, kMaxG);
     bool vis[kMaxG * kMaxG] = {};
@@ -299,6 +479,7 @@ void add_procedural_maze(
     bool wall_d[kMaxG * kMaxG];
     for (int i = 0; i < cols_n * rows_n; ++i) { wall_r[i] = true; wall_d[i] = true; }
 
+    // Recursive Backtracker guarantees every cell & house in the village maze is 100% reachable!
     int stack[kMaxG * kMaxG];
     int sp = 0;
     stack[sp++] = 0;
@@ -322,32 +503,83 @@ void add_procedural_maze(
         stack[sp++] = nxt;
     }
 
-    // Open ~28% extra interior walls so mazes have exciting Doom flanking loops!
+    f32 cw = (x1 - x0) / static_cast<f32>(cols_n);
+    f32 ch = (z1 - z0) / static_cast<f32>(rows_n);
+    f32 hw = min_val(4.1f, cw * 0.25f);
+    f32 hd = min_val(4.1f, ch * 0.25f);
+    const f32 roof_h = 4.35f;
+
+    // Decide which blocked edges become Double-Decker House-to-House Connecting Tunnels vs Snow-Wall Alleys!
+    bool tun_r[kMaxG * kMaxG] = {};
+    bool tun_d[kMaxG * kMaxG] = {};
     for (int cz = 0; cz < rows_n; ++cz) {
         for (int cx = 0; cx < cols_n; ++cx) {
             int id = cz * cols_n + cx;
-            if (cx + 1 < cols_n && wall_r[id] && (rng.next_u32() % 4u == 0u)) wall_r[id] = false;
-            if (cz + 1 < rows_n && wall_d[id] && (rng.next_u32() % 4u == 0u)) wall_d[id] = false;
+            if (cx + 1 < cols_n && wall_r[id] && ((cx + cz) % 2 == 0)) tun_r[id] = true;
+            if (cz + 1 < rows_n && wall_d[id] && ((cx + cz) % 2 == 1)) tun_d[id] = true;
         }
     }
 
-    f32 cw = (x1 - x0) / static_cast<f32>(cols_n);
-    f32 ch = (z1 - z0) / static_cast<f32>(rows_n);
-    f32 th = 1.15f;
     for (int cz = 0; cz < rows_n; ++cz) {
         for (int cx = 0; cx < cols_n; ++cx) {
             int id = cz * cols_n + cx;
-            f32 wx = x0 + static_cast<f32>(cx) * cw;
-            f32 wz = z0 + static_cast<f32>(cz) * ch;
+            f32 mx = x0 + (static_cast<f32>(cx) + 0.5f) * cw;
+            f32 mz = z0 + (static_cast<f32>(cz) + 0.5f) * ch;
+
+            // Every house/igloo opens doorways onto its accessible streets AND any connected tunnels!
+            u8 dmask = 0;
+            if (cx == 0 || !wall_r[id - 1] || tun_r[id - 1]) dmask |= kDoorWest;
+            if ((cx + 1 < cols_n && (!wall_r[id] || tun_r[id])) || (keep_last_cell_open_east && cx == cols_n - 1)) dmask |= kDoorEast;
+            if (cz == 0 || !wall_d[id - cols_n] || tun_d[id - cols_n]) dmask |= kDoorNorth;
+            if (cz + 1 == rows_n || !wall_d[id] || tun_d[id]) dmask |= kDoorSouth;
+            if (dmask == 0) dmask = kDoorSouth | kDoorNorth;
+
+            u8 bmask = 0;
+            if (cx > 0 && tun_r[id - 1]) bmask |= kDoorWest;
+            if (cx + 1 < cols_n && tun_r[id]) bmask |= kDoorEast;
+            if (cz > 0 && tun_d[id - cols_n]) bmask |= kDoorNorth;
+            if (cz + 1 < rows_n && tun_d[id]) bmask |= kDoorSouth;
+
+            // Choose an unobstructed side for exterior rooftop sniper stairs on alternating buildings!
+            int stair = 0;
+            if ((cx + cz) % 2 == 0) {
+                if (!(dmask & kDoorEast)  && !(bmask & kDoorEast))  stair = 1;
+                else if (!(dmask & kDoorWest)  && !(bmask & kDoorWest))  stair = 2;
+                else if (!(dmask & kDoorSouth) && !(bmask & kDoorSouth)) stair = 3;
+                else if (!(dmask & kDoorNorth) && !(bmask & kDoorNorth)) stair = 4;
+                else stair = 1;
+            }
+
+            bool is_igloo = ((cx * 3 + cz) % 3 == 1);
+            if (is_igloo) {
+                add_enterable_igloo_den(out, mx, mz, y0, min_val(hw, hd), dmask, (stair == 1 || stair == 2) ? stair : 0, bmask);
+            } else {
+                add_enterable_sniper_house(out, mx, mz, y0, hw, hd, roof_h, dmask, stair, wall_c, wall_m, trim_c, trim_m, bmask);
+            }
+
+            // Build Double-Decker Connecting Tunnels OR Snowy Maze Street Fences along maze edges!
             if (cx + 1 < cols_n && wall_r[id]) {
-                f32 ex = wx + cw;
-                add_solid_box(out, {ex - th * 0.5f, y0, wz + 0.2f}, {ex + th * 0.5f, y0 + wall_h, wz + ch - 0.2f}, wall_c, wall_m, 0.0f, true);
-                mesh_add_box(out.vertices, out.indices, {ex - th * 0.7f, y0 + wall_h, wz}, {ex + th * 0.7f, y0 + wall_h + 0.45f, wz + ch}, trim_c, trim_m);
+                f32 ex = x0 + static_cast<f32>(cx + 1) * cw;
+                if (tun_r[id]) {
+                    add_double_decker_tunnel(out, mx + hw, mz, mx + cw - hw, mz, y0, roof_h, 1.55f, wall_c, wall_m, trim_c, trim_m);
+                    // Seal alley north & south of the tunnel so the tunnel/rooftop IS the thrilling maze route!
+                    add_solid_box(out, {ex - 0.55f, y0, z0 + cz * ch + 0.3f}, {ex + 0.55f, y0 + 3.8f, mz - 2.1f}, wall_c, wall_m, 0.0f, false);
+                    add_solid_box(out, {ex - 0.55f, y0, mz + 2.1f}, {ex + 0.55f, y0 + 3.8f, z0 + (cz + 1) * ch - 0.3f}, wall_c, wall_m, 0.0f, false);
+                } else {
+                    add_solid_box(out, {ex - 0.55f, y0, z0 + cz * ch + 0.3f}, {ex + 0.55f, y0 + 4.0f, z0 + (cz + 1) * ch - 0.3f}, wall_c, wall_m, 0.0f, false);
+                    mesh_add_box(out.vertices, out.indices, {ex - 0.72f, y0 + 4.0f, z0 + cz * ch + 0.3f}, {ex + 0.72f, y0 + 4.4f, z0 + (cz + 1) * ch - 0.3f}, trim_c, trim_m);
+                }
             }
             if (cz + 1 < rows_n && wall_d[id]) {
-                f32 ez = wz + ch;
-                add_solid_box(out, {wx + 0.2f, y0, ez - th * 0.5f}, {wx + cw - 0.2f, y0 + wall_h, ez + th * 0.5f}, wall_c, wall_m, 0.0f, true);
-                mesh_add_box(out.vertices, out.indices, {wx, y0 + wall_h, ez - th * 0.7f}, {wx + cw, y0 + wall_h + 0.45f, ez + th * 0.7f}, trim_c, trim_m);
+                f32 ez = z0 + static_cast<f32>(cz + 1) * ch;
+                if (tun_d[id]) {
+                    add_double_decker_tunnel(out, mx, mz + hd, mx, mz + ch - hd, y0, roof_h, 1.55f, wall_c, wall_m, trim_c, trim_m);
+                    add_solid_box(out, {x0 + cx * cw + 0.3f, y0, ez - 0.55f}, {mx - 2.1f, y0 + 3.8f, ez + 0.55f}, wall_c, wall_m, 0.0f, false);
+                    add_solid_box(out, {mx + 2.1f, y0, ez - 0.55f}, {x0 + (cx + 1) * cw - 0.3f, y0 + 3.8f, ez + 0.55f}, wall_c, wall_m, 0.0f, false);
+                } else {
+                    add_solid_box(out, {x0 + cx * cw + 0.3f, y0, ez - 0.55f}, {x0 + (cx + 1) * cw - 0.3f, y0 + 4.0f, ez + 0.55f}, wall_c, wall_m, 0.0f, false);
+                    mesh_add_box(out.vertices, out.indices, {x0 + cx * cw + 0.3f, y0 + 4.0f, ez - 0.72f}, {x0 + (cx + 1) * cw - 0.3f, y0 + 4.4f, ez + 0.72f}, trim_c, trim_m);
+                }
             }
         }
     }
@@ -488,16 +720,27 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_light(out, {0.0f, 6.2f, 16.0f}, 24.0f, col_fairy_gold, 24.0f);
     add_light(out, {0.0f, 6.5f, -32.0f}, 28.0f, col_fairy_gold, 28.0f);
 
-    // --- DISTRICT 2: GINGERBREAD ALLEYWAY MAZE & MAIN STREET (z = -32..-88, x = -22..22) ---
-    add_subdivided_floor_rect(out, -22.0f, -88.0f, 22.0f, -32.0f, 0.0f, 10, 12, col_snow, MAT_POWDER_SNOW);
-    add_wall_with_door(out, -22.0f, -88.0f, -22.0f, -32.0f, 0.0f, 9.0f, 1.4f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
-    add_wall_with_door(out,  22.0f, -88.0f,  22.0f, -32.0f, 0.0f, 9.0f, 1.4f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
-    // Winding gingerbread alleyway baffles + raised snow-drift ridge so Main Street feels like a real village!
-    add_solid_box(out, {-10.0f, 0.0f, -50.0f}, {  6.0f, 5.2f, -47.5f}, col_gingerbread, MAT_GINGERBREAD, 0.0f, true);
-    add_solid_box(out, { -6.0f, 0.0f, -72.0f}, { 10.0f, 5.2f, -69.5f}, col_gingerbread, MAT_GINGERBREAD, 0.0f, true);
-    add_snow_hill(out, 0.0f, -60.0f, 7.0f, 5.5f, 0.0f, 1.4f, 3, col_snow, MAT_POWDER_SNOW);
-    add_light(out, {0.0f, 6.0f, -52.0f}, 28.0f, col_fairy_gold, 26.0f);
-    add_light(out, {0.0f, 6.0f, -76.0f}, 28.0f, col_fairy_gold, 26.0f);
+    // District 1 Flank Enterable Sniper Houses, Hollow Igloos & Double-Decker Connecting Tunnels!
+    // West flank: SW Sniper House <-> West Igloo Den <-> NW Sniper House (holds optional Bubble-Blower Jetpack!)
+    add_enterable_sniper_house(out, -21.5f,  15.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorNorth | kDoorSouth, 2, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, kDoorNorth);
+    add_enterable_igloo_den   (out, -21.5f,  -1.5f, 0.0f, 3.8f, kDoorNorth | kDoorSouth | kDoorEast, 2, kDoorNorth | kDoorSouth);
+    add_enterable_sniper_house(out, -21.5f, -18.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorSouth | kDoorEast,  4, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, kDoorSouth);
+    add_double_decker_tunnel  (out, -21.5f,   2.3f, -21.5f,  11.0f, 0.0f, 4.35f, 1.55f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_double_decker_tunnel  (out, -21.5f, -14.0f, -21.5f,  -5.3f, 0.0f, 4.35f, 1.55f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    // East flank: SE Sniper House <-> East Igloo Den <-> NE Sniper House + Rooftop Sniper Promenade!
+    add_enterable_sniper_house(out,  21.5f,  15.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorNorth | kDoorWest,  1, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, kDoorNorth);
+    add_enterable_igloo_den   (out,  21.5f,  -1.5f, 0.0f, 3.8f, kDoorNorth | kDoorSouth | kDoorWest, 1, kDoorNorth | kDoorSouth);
+    add_enterable_sniper_house(out,  21.5f, -18.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorSouth | kDoorWest,  4, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, kDoorSouth);
+    add_double_decker_tunnel  (out,  21.5f,   2.3f,  21.5f,  11.0f, 0.0f, 4.35f, 1.55f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_double_decker_tunnel  (out,  21.5f, -14.0f,  21.5f,  -5.3f, 0.0f, 4.35f, 1.55f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+
+    // --- DISTRICT 2: ENTERABLE GINGERBREAD HOUSE & IGLOO VILLAGE MAZE (z = -32..-88, x = -26..26) ---
+    add_subdivided_floor_rect(out, -26.0f, -88.0f, 26.0f, -32.0f, 0.0f, 12, 12, col_snow, MAT_POWDER_SNOW);
+    add_wall_with_door(out, -26.0f, -88.0f, -26.0f, -32.0f, 0.0f, 9.0f, 1.4f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_wall_with_door(out,  26.0f, -88.0f,  26.0f, -32.0f, 0.0f, 9.0f, 1.4f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_village_house_maze(out, -24.0f, -86.0f, 24.0f, -34.0f, 0.0f, 2, 2, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_light(out, {0.0f, 7.0f, -52.0f}, 30.0f, col_fairy_gold, 26.0f);
+    add_light(out, {0.0f, 7.0f, -76.0f}, 30.0f, col_fairy_gold, 26.0f);
 
     // --- DISTRICT 3: CENTRAL GRAND CROSSROADS + 2ND-STORY ROOFTOP SKYBRIDGE (z = -88..-144, x = -34..34) ---
     add_subdivided_floor_rect(out, -34.0f, -144.0f, 34.0f, -88.0f, 0.0f, 14, 12, col_snow, MAT_POWDER_SNOW);
@@ -515,25 +758,32 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_wall_with_door(out, -104.0f, -150.0f, -104.0f, -82.0f, 0.0f, 10.0f, 1.8f, false, false, 0.0f, 0.0f, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
     add_wall_with_door(out, -104.0f, -150.0f,  -34.0f, -150.0f, 0.0f, 10.0f, 1.8f, true, false, 0.0f, 0.0f, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
     add_wall_with_door(out, -104.0f,  -82.0f,  -34.0f,  -82.0f, 0.0f, 10.0f, 1.8f, true, false, 0.0f, 0.0f, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
-    // South Park 64 style stepped rolling snow hills & ridges!
-    add_snow_hill(out, -52.0f,  -98.0f, 11.0f,  9.0f, 0.0f, 2.4f, 5, col_snow, MAT_POWDER_SNOW);
-    add_snow_hill(out, -84.0f, -132.0f, 12.0f, 10.0f, 0.0f, 2.8f, 6, col_snow, MAT_POWDER_SNOW);
+    // South Park 64 style stepped rolling snow hills + 4 Enterable Hollow Igloo Dens & Ice Tunnels!
+    add_snow_hill(out, -50.0f,  -96.0f, 10.0f,  8.5f, 0.0f, 2.4f, 5, col_snow, MAT_POWDER_SNOW);
+    add_snow_hill(out, -86.0f, -134.0f, 11.0f,  9.0f, 0.0f, 2.8f, 6, col_snow, MAT_POWDER_SNOW);
+    add_enterable_igloo_den (out, -86.0f,  -98.0f, 0.0f, 3.9f, kDoorNorth | kDoorEast,  2, kDoorNorth);
+    add_enterable_igloo_den (out, -86.0f, -116.0f, 0.0f, 3.9f, kDoorSouth | kDoorEast,  2, kDoorSouth);
+    add_double_decker_tunnel(out, -86.0f, -112.1f, -86.0f, -101.9f, 0.0f, 4.35f, 1.55f, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
+    add_enterable_igloo_den (out, -50.0f, -116.0f, 0.0f, 3.9f, kDoorNorth | kDoorWest,  1, kDoorNorth);
+    add_enterable_igloo_den (out, -50.0f, -134.0f, 0.0f, 3.9f, kDoorSouth | kDoorWest,  1, kDoorSouth);
+    add_double_decker_tunnel(out, -50.0f, -130.1f, -50.0f, -119.9f, 0.0f, 4.35f, 1.55f, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
     add_light(out, {-68.0f, 8.5f, -116.0f}, 44.0f, {0.35f, 0.92f, 1.0f}, 30.0f);
 
-    // --- DISTRICT 5 (EAST): CANDY-CANE PROCEDURAL MAZE & TOY SQUARE (x = 34..104, z = -150..-82) ---
+    // --- DISTRICT 5 (EAST): 3x3 ENTERABLE HOUSE & IGLOO VILLAGE MAZE WITH TUNNELS & SNIPER ROOFTOPS! ---
     add_subdivided_floor_rect(out, 34.0f, -150.0f, 104.0f, -82.0f, 0.0f, 12, 12, col_snow, MAT_POWDER_SNOW);
     add_wall_with_door(out, 104.0f, -150.0f, 104.0f, -82.0f, 0.0f, 10.0f, 1.8f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_wall_with_door(out,  34.0f, -150.0f, 104.0f, -150.0f, 0.0f, 10.0f, 1.8f, true, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_wall_with_door(out,  34.0f,  -82.0f, 104.0f,  -82.0f, 0.0f, 10.0f, 1.8f, true, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
-    // Real deterministic 4x4 Gingerbread/Candy Maze inside East District!
-    add_procedural_maze(out, 42.0f, -144.0f, 96.0f, -88.0f, 0.0f, 5.4f, 4, 4, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_village_house_maze(out, 40.0f, -146.0f, 100.0f, -86.0f, 0.0f, 3, 3, rng, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_light(out, {68.0f, 8.5f, -116.0f}, 44.0f, col_fairy_gold, 32.0f);
 
-    // --- DISTRICT 6 (FAR NORTH): RAISED HILLTOP BELLTOWER & EXIT CANDY GATE (x = -36..36, z = -204..-144) ---
+    // --- DISTRICT 6 (FAR NORTH): RAISED HILLTOP BELLTOWER, GUARD SNIPER HOUSES & EXIT CANDY GATE ---
     add_subdivided_floor_rect(out, -36.0f, -204.0f, 36.0f, -144.0f, 0.0f, 12, 12, col_snow, MAT_POWDER_SNOW);
     add_wall_with_door(out, -36.0f, -204.0f, -36.0f, -144.0f, 0.0f, 10.5f, 1.8f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_wall_with_door(out,  36.0f, -204.0f,  36.0f, -144.0f, 0.0f, 10.5f, 1.8f, false, false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_wall_with_door(out, -36.0f, -204.0f,  36.0f, -204.0f, 0.0f, 10.5f, 1.8f, true,  false, 0.0f, 0.0f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_enterable_sniper_house(out, -24.0f, -172.0f, 0.0f, 4.1f, 4.1f, 4.35f, kDoorEast | kDoorSouth, 2, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
+    add_enterable_sniper_house(out,  24.0f, -172.0f, 0.0f, 4.1f, 4.1f, 4.35f, kDoorWest | kDoorSouth, 1, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
     add_snow_hill(out, 0.0f, -193.0f, 18.0f, 10.0f, 0.0f, 2.0f, 5, col_snow, MAT_POWDER_SNOW);
     add_exit_candy_gate(out, {0.0f, 2.0f, -195.0f}, {0.25f, 0.96f, 1.0f});
 
@@ -548,16 +798,11 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         Rng tr(base_seed ^ (0x9E3779B97F4A7C15ULL * (t + 1)));
 
         if (t == 0u) {
-            // District 1 centerpiece & welcome arch + 4 solid corner houses + 2 solid igloos
+            // District 1 centerpiece, welcome candy arch, Nutcrackers & Waist-High Tactical Crouch Cover!
+            // (The 4 corner houses & 2 side igloos are now REAL Enterable Sniper Houses + Double-Decker Tunnels above!)
             prop_add_christmas_tree(v, idx, {0.0f, 2.25f, 0.0f}, 9.5f, 3.2f);
             add_cane_solid(v, idx, cols, {-4.5f, 0.0f, 16.0f}, 6.8f, 0.40f,  1.57f);
             add_cane_solid(v, idx, cols, { 4.5f, 0.0f, 16.0f}, 6.8f, 0.40f, -1.57f);
-            add_house_solid(v, idx, cols, {-20.0f, 0.0f, -18.0f}, 7.0f, 6.2f, 5.2f,  0.55f);
-            add_house_solid(v, idx, cols, { 20.0f, 0.0f, -18.0f}, 7.2f, 6.0f, 5.4f, -0.55f);
-            add_house_solid(v, idx, cols, {-20.5f, 0.0f,  15.0f}, 6.6f, 5.8f, 4.8f,  2.45f);
-            add_house_solid(v, idx, cols, { 20.5f, 0.0f,  15.0f}, 6.8f, 5.8f, 5.0f, -2.45f);
-            add_igloo_solid(v, idx, cols, {-21.0f, 0.0f, -1.5f}, 3.8f,  1.57f);
-            add_igloo_solid(v, idx, cols, { 21.0f, 0.0f, -1.5f}, 3.8f, -1.57f);
             add_nutcracker_solid(v, idx, cols, {-3.4f, 0.0f, 12.2f}, 1.1f,  0.2f);
             add_nutcracker_solid(v, idx, cols, { 3.4f, 0.0f, 12.2f}, 1.1f, -0.2f);
             // Waist-high (1.20m) Tactical Crouch Cover: Snowball Forts, Sleighs & Gift Barricades!
@@ -567,17 +812,14 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
             add_sleigh_solid(v, idx, cols,        { -8.2f, 0.0f,  21.5f}, 0.25f);
             add_barricade_solid(v, idx, cols,     {  8.5f, 0.0f,  21.5f}, -0.30f);
         } else if (t == 1u) {
-            // District 2 Gingerbread Main Street solid shops, lampposts & alternating tactical street cover!
+            // District 2 Village Maze perimeter lampposts & street crouch forts (keeps house doorways & tunnels clear!)
             for (int k = 0; k < 4; ++k) {
-                f32 z = -40.0f - static_cast<f32>(k) * 13.0f;
-                add_house_solid(v, idx, cols, {-15.5f, 0.0f, z}, 6.2f, 5.4f, 4.8f,  1.57f);
-                add_house_solid(v, idx, cols, { 15.5f, 0.0f, z}, 6.2f, 5.4f, 4.8f, -1.57f);
-                add_lamp_solid(v, idx, cols, {-10.2f, 0.0f, z}, 5.2f, col_fairy_gold);
-                add_lamp_solid(v, idx, cols, { 10.2f, 0.0f, z}, 5.2f, col_fairy_gold);
-                f32 cx = (k % 2 == 0) ? -4.5f : 4.5f;
-                if (k % 2 == 0) add_snowball_fort_solid(v, idx, cols, {cx, 0.0f, z + 3.0f}, 3.4f, 0.15f);
-                else            add_barricade_solid(v, idx, cols,     {cx, 0.0f, z + 3.0f}, -0.20f);
+                f32 z = -39.0f - static_cast<f32>(k) * 14.0f;
+                add_lamp_solid(v, idx, cols, {-24.6f, 0.0f, z}, 5.2f, col_fairy_gold);
+                add_lamp_solid(v, idx, cols, { 24.6f, 0.0f, z}, 5.2f, col_fairy_gold);
             }
+            add_snowball_fort_solid(v, idx, cols, {-12.0f, 0.0f, -60.0f}, 3.4f,  0.15f);
+            add_barricade_solid(v, idx, cols,     { 12.0f, 0.0f, -60.0f}, -0.15f);
         } else if (t == 2u) {
             // District 3 Central Crossroads Solid Monumental Tree + Ring of Gifts, Snowmen & Crouch Cover!
             add_tree_solid(v, idx, cols, {0.0f, 0.0f, -116.0f}, 12.5f, 4.2f);
@@ -595,28 +837,23 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
                 else            add_sleigh_solid(v, idx, cols,        {sx * 0.55f, 0.0f, sz - 5.0f}, sx > 0 ? 0.4f : -0.4f);
             }
         } else if (t == 3u) {
-            // District 4 (West) Frozen Igloo Hills — 6 solid igloos, snowmen, crouch forts & glowing tree!
-            for (int k = 0; k < 6; ++k) {
-                f32 a = static_cast<f32>(k) * (kTwoPi / 6.0f);
-                f32 ix = -68.0f + std::cos(a) * 25.0f;
-                f32 iz = -116.0f + std::sin(a) * 25.0f;
-                add_igloo_solid(v, idx, cols, {ix, 0.0f, iz}, 4.2f, std::atan2(-68.0f - ix, -116.0f - iz));
-            }
+            // District 4 (West) Frozen Igloo Hills — center glowing pine, snowmen & crouch forts!
             add_tree_solid(v, idx, cols, {-68.0f, 0.0f, -116.0f}, 9.5f, 3.0f);
-            add_snowball_fort_solid(v, idx, cols, {-54.0f, 0.0f, -116.0f}, 3.6f, 1.57f);
-            add_snowball_fort_solid(v, idx, cols, {-80.0f, 0.0f, -106.0f}, 3.6f, -0.6f);
+            add_snowman_solid(v, idx, cols, {-68.0f, 0.0f, -96.0f}, 1.3f, 0.0f);
+            add_snowman_solid(v, idx, cols, {-68.0f, 0.0f, -138.0f}, 1.3f, 3.14f);
+            add_snowball_fort_solid(v, idx, cols, {-58.0f, 0.0f, -116.0f}, 3.6f, 1.57f);
+            add_snowball_fort_solid(v, idx, cols, {-78.0f, 0.0f, -106.0f}, 3.6f, -0.6f);
             add_barricade_solid(v, idx, cols,     {-68.0f, 0.0f, -130.0f}, 0.2f);
         } else if (t == 4u) {
-            // District 5 (East) Candy-Cane Maze Perimeter Landmarks (keeps maze corridors clear!)
+            // District 5 (East) Village Maze Perimeter Landmarks (keeps house maze & tunnels clear!)
             for (int k = 0; k < 6; ++k) {
                 f32 cx = 44.0f + static_cast<f32>(k) * 10.0f;
-                add_lollipop_solid(v, idx, cols, {cx, 0.0f, -146.5f}, 4.8f, 1.2f, 0.0f, bulbs[k % 4]);
-                add_cane_solid(v, idx, cols, {cx, 0.0f, -84.5f}, 6.5f, 0.36f, 3.14f);
+                add_lollipop_solid(v, idx, cols, {cx, 0.0f, -148.0f}, 4.8f, 1.2f, 0.0f, bulbs[k % 4]);
+                add_cane_solid(v, idx, cols, {cx, 0.0f, -84.0f}, 6.5f, 0.36f, 3.14f);
             }
         } else if (t == 5u) {
-            // District 6 (Far North) Belltower Plaza solid houses, trees & grand presents!
-            add_house_solid(v, idx, cols, {-24.0f, 0.0f, -172.0f}, 8.0f, 7.0f, 6.2f,  1.2f);
-            add_house_solid(v, idx, cols, { 24.0f, 0.0f, -172.0f}, 8.0f, 7.0f, 6.2f, -1.2f);
+            // District 6 (Far North) Belltower Plaza trees, presents & tactical crouch cover!
+            // (The 2 flank houses at (+/-24, -172) are now Enterable Guard Sniper Houses above!)
             add_tree_solid(v, idx, cols, {-24.0f, 0.0f, -194.0f}, 10.0f, 3.2f);
             add_tree_solid(v, idx, cols, { 24.0f, 0.0f, -194.0f}, 10.0f, 3.2f);
             for (int k = 0; k < 6; ++k) {
@@ -632,8 +869,8 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
             for (int k = 0; k < 16; ++k) {
                 f32 x = tr.range_f32(-27.0f, 27.0f);
                 f32 z = (t == 6u) ? tr.range_f32(-27.0f, 27.0f) : tr.range_f32(-140.0f, -108.0f);
-                // Keep spawn runway, special props, pavilion & archways 100% clear!
-                if (t == 6u && (std::fabs(x) < 15.0f || std::fabs(z) < 7.0f)) continue;
+                // Keep spawn runway, enterable flank houses (|x|>14.5), special props, pavilion & archways clear!
+                if (t == 6u && (std::fabs(x) < 10.0f || std::fabs(x) > 14.5f || std::fabs(z) < 12.0f || std::fabs(z - 15.0f) < 4.5f)) continue;
                 if (t == 7u && std::fabs(x) < 11.0f && std::fabs(z + 116.0f) < 11.0f) continue;
                 u32 pick = tr.next_u32() % 4u;
                 if (pick == 0u) add_present_solid(v, idx, cols, {x, 0.0f, z}, {tr.range_f32(1.1f, 1.9f), tr.range_f32(1.0f, 1.7f), tr.range_f32(1.1f, 1.9f)}, wrap_pal[k % 5], rib_pal[k % 3], tr.range_f32(0, kTwoPi));
@@ -669,15 +906,18 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         add_target(out, cycle[i % 5], {-18.0f + i * 7.2f, 1.1f, -168.0f - (i % 2) * 12.0f}, {0, 0, 1}, 4.0f, 1.7f);
     }
 
-    // Bonus Pickups & 3 Hidden Secret Areas!
+    // Bonus Pickups, Indoor Optional Bubble-Blower Jetpack & 3 Hidden Secret Areas!
     out.pickups.push_back({PickupKind::UltimateTreatJar,   {  0.0f, 3.25f,   4.8f}});
     out.pickups.push_back({PickupKind::PartyConfettiBox,   { -7.2f, 1.10f,  18.0f}});
     out.pickups.push_back({PickupKind::PeppermintCandyJar, {  7.2f, 1.10f,  18.0f}});
     out.pickups.push_back({PickupKind::WarmMilkMug,        {  0.0f, 1.10f, -60.0f}});
-    out.pickups.push_back({PickupKind::WhippedCreamTank,   {  0.0f, 1.10f,-102.0f}});
+    out.pickups.push_back({PickupKind::WhippedCreamTank,   { 21.5f, 5.75f,  15.0f}});  // SE Sniper Rooftop reward!
     out.pickups.push_back({PickupKind::SuperHotCocoa,      {-68.0f, 1.10f,-104.0f}});
-    out.pickups.push_back({PickupKind::PartyConfettiBox,   { 68.0f, 1.10f,-116.0f}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,   { 70.0f, 1.10f,-116.0f}});  // Inside East Village Center House!
     out.pickups.push_back({PickupKind::WhippedCreamTank,   {  0.0f, 1.10f,-160.0f}});
+    // OPTIONAL FINDABLE EQUIPMENT: Colorful Bubble-Blower Jetpack tucked inside the NW Sniper House + East Maze House!
+    out.pickups.push_back({PickupKind::BubbleJetpack,      {-21.5f, 1.15f, -18.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,      { 90.0f, 1.15f,-136.0f}});
 
     add_secret(out, {  0.0f, 2.25f,  -4.8f}, 3.6f, PickupKind::GoldenStarCookie, "BEHIND PAVILION TREE (1-UP!)");
     add_secret(out, {-96.0f, 0.00f,-142.0f}, 5.0f, PickupKind::UltimateTreatJar, "FROZEN IGLOO GROTTO!");
@@ -746,6 +986,9 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_wall_with_door(out, -24.0f, 46.0f, -24.0f, 96.0f, 0.0f, wall_h, 1.6f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out,  24.0f, 46.0f,  24.0f, 96.0f, 0.0f, wall_h, 1.6f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out, -24.0f, 96.0f,  24.0f, 96.0f, 0.0f, wall_h, 1.6f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
+    // Enterable South Foyer Sniper Houses (West house hides the optional Bubble-Blower Jetpack!)
+    add_enterable_sniper_house(out, -17.5f, 62.0f, 0.0f, 3.8f, 3.8f, 4.35f, kDoorEast | kDoorSouth, 4, wall_c, wall_m, trim_c, trim_m);
+    add_enterable_sniper_house(out,  17.5f, 62.0f, 0.0f, 3.8f, 3.8f, 4.35f, kDoorWest | kDoorSouth, 4, wall_c, wall_m, trim_c, trim_m);
 
     // Grand Central Arena (92x92m!) with open portals to N/S/E/W wings
     add_subdivided_floor_rect(out, -46.0f, -46.0f, 46.0f, 46.0f, 0.0f, 22, 22, floor_c, floor_m);
@@ -773,31 +1016,33 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     // Overhead 2nd-story glass-ice catwalk spanning right over the Sunken Cellar!
     add_solid_box(out, {-88.0f, 4.0f, -3.0f}, {-62.0f, 4.5f, 3.0f}, trim_c, trim_m, 0.0f, false);
     add_stairs_x(out, 0.0f, -97.0f, -88.0f, 2.8f, 0.0f, 4.5f, 10, trim_c, trim_m);
-    // Subterranean cellar pillars & maze walls around the Peppermint Red Key!
-    add_solid_box(out, {-82.0f, -3.6f, -12.0f}, {-80.5f, 0.4f,  6.0f}, wall_c, wall_m, 0.0f, true);
-    add_solid_box(out, {-71.0f, -3.6f,   5.0f}, {-69.5f, 0.4f, 15.0f}, wall_c, wall_m, 0.0f, true);
+    // Enterable Subterranean Hollow Igloo Den hiding the Peppermint Red Key right INSIDE!
+    add_enterable_igloo_den(out, -76.0f, 10.0f, -3.6f, 3.9f, kDoorNorth | kDoorEast, 0);
     add_key_spawn(out, KeyColor::PeppermintRed, {-76.0f, -2.2f, 10.0f});
+    // West Terrace Enterable Sniper House overlooking the Sunken Ice Cellar!
+    add_enterable_sniper_house(out, -97.0f, 20.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorEast | kDoorNorth, 3, wall_c, wall_m, trim_c, trim_m);
 
     add_wall_with_door(out, -106.0f, -34.0f, -106.0f,  34.0f, 0.0f, wall_h, 1.8f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out, -106.0f, -34.0f,  -46.0f, -34.0f, 0.0f, wall_h, 1.8f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out, -106.0f,  34.0f,  -46.0f,  34.0f, 0.0f, wall_h, 1.8f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
 
-    // East Wing ([46..106, -34..34]) — LOCKED BY PEPPERMINT RED DOOR! Procedural 4x4 Maze + Hilltop Blue Key!
+    // East Wing ([46..106, -34..34]) — LOCKED BY PEPPERMINT RED DOOR! 3x3 Enterable Village House Maze + Indoor Blue Key!
     add_subdivided_floor_rect(out, 46.0f, -34.0f, 106.0f, 34.0f, 0.0f, 12, 12, floor_c, floor_m);
     add_wall_with_door(out, 106.0f, -34.0f, 106.0f,  34.0f, 0.0f, wall_h, 1.8f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out,  46.0f, -34.0f, 106.0f, -34.0f, 0.0f, wall_h, 1.8f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out,  46.0f,  34.0f, 106.0f,  34.0f, 0.0f, wall_h, 1.8f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_locked_door(out, KeyColor::PeppermintRed, {45.2f, 0.0f, -11.0f}, {46.8f, 8.5f, 11.0f}, 8.6f);
-    // Deterministic 4x4 Procedural Maze + South Park Hilltop Lookout holding the Glacier Blue Key!
-    add_procedural_maze(out, 52.0f, -30.0f, 90.0f, 30.0f, 0.0f, 5.6f, 4, 4, rng, wall_c, wall_m, trim_c, trim_m);
-    add_snow_hill(out, 98.0f, 0.0f, 6.5f, 10.0f, 0.0f, 2.2f, 5, floor_c, floor_m);
-    add_key_spawn(out, KeyColor::GlacierBlue, {98.0f, 3.6f, 0.0f});
+    // 3x3 Enterable House & Igloo Village Maze with Double-Decker Tunnels — Glacier Blue Key hidden INSIDE Far-East House!
+    add_village_house_maze(out, 50.0f, -31.0f, 101.0f, 31.0f, 0.0f, 3, 3, rng, wall_c, wall_m, trim_c, trim_m, false);
+    add_key_spawn(out, KeyColor::GlacierBlue, {92.5f, 1.35f, 0.0f});
 
     // North Sanctum & Exit Hall ([-38..38, -108..-46]) — LOCKED BY BLUE DOOR (L2/L4) OR GOLD DOOR (L6/L7/L9/L10)!
     add_subdivided_floor_rect(out, -38.0f, -108.0f, 38.0f, -46.0f, 0.0f, 14, 12, floor_c, floor_m);
     add_wall_with_door(out, -38.0f, -108.0f, -38.0f, -46.0f, 0.0f, wall_h, 1.8f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out,  38.0f, -108.0f,  38.0f, -46.0f, 0.0f, wall_h, 1.8f, false, false, 0, 0, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out, -38.0f, -108.0f,  38.0f, -108.0f, 0.0f, wall_h, 1.8f, true,  false, 0, 0, wall_c, wall_m, trim_c, trim_m);
+    add_enterable_sniper_house(out, -24.0f, -76.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorEast | kDoorSouth, 2, wall_c, wall_m, trim_c, trim_m);
+    add_enterable_sniper_house(out,  24.0f, -76.0f, 0.0f, 4.0f, 4.0f, 4.35f, kDoorWest | kDoorSouth, 1, wall_c, wall_m, trim_c, trim_m);
     bool three_keys = (lvl >= 6u);
     add_locked_door(out, three_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue,
                     {-11.0f, 0.0f, -46.8f}, {11.0f, 8.5f, -45.2f}, 8.6f);
@@ -879,7 +1124,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         // L9: Neon Gift Vault — Towering 12m Solid Present Skyscrapers!
         const Vec3 towers[8] = {
             {-22, 0, -22}, {22, 0, -22}, {-22, 0, 22}, {22, 0, 22},
-            {-96, 0,  22}, {96, 0, -24}, {-18, 0, -76}, {18, 0, -76},
+            {-96, 0, -22}, {96, 0, -24}, {-24, 0, -96}, {24, 0, -96},
         };
         for (int k = 0; k < 8; ++k) {
             Vec3 sz{8.5f, 11.5f, 8.5f};
@@ -932,9 +1177,9 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         for (int k = 0; k < 10; ++k) {
             f32 px = (t == 1u) ? tr.range_f32(-102.0f, -92.0f) : (cx + tr.range_f32(-20.0f, 20.0f));
             f32 pz = (t == 1u) ? tr.range_f32(-28.0f, 28.0f)   : (cz + tr.range_f32(-16.0f, 16.0f));
-            if (t == 0u && (std::fabs(px) < 13.0f || pz > 80.0f || pz < 52.0f)) continue;
-            if (t == 1u && std::fabs(pz) < 6.0f) continue;  // Keep West catwalk stairs open!
-            if ((t == 2u || t == 3u) && std::fabs(px) < 10.0f) continue;
+            if (t == 0u && (std::fabs(px) < 13.0f || pz > 80.0f || pz < 52.0f || std::fabs(pz - 62.0f) < 6.8f)) continue;
+            if (t == 1u && (std::fabs(pz) < 6.0f || pz > 12.0f)) continue;  // Keep West catwalk stairs & sniper house clear!
+            if ((t == 2u || t == 3u) && (std::fabs(px) < 10.0f || (std::fabs(px) > 17.0f && std::fabs(pz + 76.0f) < 7.0f))) continue;
             u32 p = (k + lvl) % 6u;
             if (p == 0u) add_present_solid(v, idx, cols, {px, 0.0f, pz}, {1.9f, 1.7f, 1.9f}, wrap_pal[k % 5], rib_pal[k % 3], tr.range_f32(0, kTwoPi));
             else if (p == 1u) add_tree_solid(v, idx, cols, {px, 0.0f, pz}, 6.8f, 2.2f);
@@ -988,13 +1233,16 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_target(out, CastKind::SantaBoss, {0.0f, 1.35f, -12.0f}, {1.0f, 0.0f, 0.0f}, 8.0f, 1.0f);
     }
 
-    // Standard Bonus Pickups + 3 Hidden Secret Areas (including elevated skybridge & deep wing corners!)
+    // Standard Bonus Pickups, Indoor Optional Bubble-Blower Jetpacks & 3 Hidden Secret Areas!
     out.pickups.push_back({PickupKind::PeppermintCandyJar, {  0.0f, 1.1f,  68.0f}});
     out.pickups.push_back({PickupKind::PartyConfettiBox,   {-18.0f, 1.1f,  26.0f}});
     out.pickups.push_back({PickupKind::WhippedCreamTank,   { 18.0f, 1.1f, -26.0f}});
     out.pickups.push_back({PickupKind::WarmMilkMug,        {-62.0f, 1.1f,   0.0f}});
-    out.pickups.push_back({PickupKind::SuperHotCocoa,      { 62.0f, 1.1f,   0.0f}});
+    out.pickups.push_back({PickupKind::SuperHotCocoa,      { 58.5f, 1.1f,   0.0f}});  // Inside East Village Entry House!
     out.pickups.push_back({PickupKind::UltimateTreatJar,   {  0.0f, 5.6f, -21.0f}});  // Crown of the Skybridge!
+    // OPTIONAL FINDABLE EQUIPMENT: Bubble-Blower Jetpack tucked inside South Foyer West Sniper House + West Terrace House!
+    out.pickups.push_back({PickupKind::BubbleJetpack,      {-17.5f, 1.15f, 62.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,      {-97.0f, 1.15f, 20.0f}});
 
     add_secret(out, {-98.0f, 0.0f, -26.0f}, 5.5f, PickupKind::GoldenStarCookie, "WEST WING HIDDEN VAULT (1-UP!)");
     add_secret(out, { 98.0f, 0.0f,  26.0f}, 5.5f, PickupKind::UltimateTreatJar, "EAST WING TREAT JAR ALCOVE!");

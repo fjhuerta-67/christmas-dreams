@@ -671,10 +671,27 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.50f, buff_y + 0.007f, 0.016f, buf, 1.0f, 0.88f, 0.56f);
     }
 
-    // Tactical FPS Crouch indicator pill when ducking behind Snowball Forts & Gift Cover!
-    if (!is_6dof && !ui_state.menu_open && world.fps.crouch_t > 0.35f) {
-        ui.box_framed(0.018f, 0.808f, 0.165f, 0.036f, 0.0025f, 0.24f, 0.94f, 1.0f, 0.94f, 0.04f, 0.10f, 0.18f, 0.86f);
-        ui.text_centered(0.100f, 0.818f, 0.017f, "CROUCHING [CTRL/C]", 0.72f, 0.98f, 1.0f);
+    // Tactical FPS Crouch indicator pill & Optional Found Bubble-Blower Jetpack Fuel Gauge!
+    if (!is_6dof && !ui_state.menu_open) {
+        f32 left_y = 0.808f;
+        if (world.fps.crouch_t > 0.35f) {
+            ui.box_framed(0.018f, left_y, 0.165f, 0.036f, 0.0025f, 0.24f, 0.94f, 1.0f, 0.94f, 0.04f, 0.10f, 0.18f, 0.86f);
+            ui.text_centered(0.100f, left_y + 0.010f, 0.017f, "CROUCHING [CTRL/C]", 0.72f, 0.98f, 1.0f);
+            left_y -= 0.046f;
+        }
+        if (world.has_jetpack) {
+            f32 fuel = clamp_val(world.fps.jetpack_fuel, 0.0f, 1.0f);
+            f32 p = world.sim_time * (world.fps.jetpack_active ? 10.0f : 3.2f);
+            f32 br = world.fps.jetpack_active ? (0.58f + 0.42f * std::sin(p))        : 0.24f;
+            f32 bg = world.fps.jetpack_active ? (0.58f + 0.42f * std::sin(p + 2.1f)) : 0.92f;
+            f32 bb = world.fps.jetpack_active ? (0.58f + 0.42f * std::sin(p + 4.2f)) : 1.00f;
+            ui.box_framed(0.018f, left_y, 0.215f, 0.038f, 0.0025f, br, bg, bb, 0.96f, 0.05f, 0.04f, 0.12f, 0.88f);
+            ui.quad(0.021f, left_y + 0.021f, 0.209f * fuel, 0.013f, br, bg, bb, 0.94f);
+            std::snprintf(buf, sizeof(buf), "%s %.0f%%",
+                          world.fps.jetpack_active ? "BUBBLE JET ON!" : "BUBBLE JET [J]",
+                          fuel * 100.0f);
+            ui.text_centered(0.125f, left_y + 0.004f, 0.014f, buf, 0.98f, 0.96f, 1.0f);
+        }
     }
 
     // 6DoF Descent-Style Left Speed Gauge!
@@ -819,7 +836,14 @@ void build_hud_and_menu_ui(
             to_map(ld.closed_box.max.x, ld.closed_box.max.z, x1, y1);
             ui.quad(x0 - 0.002f, y0 - 0.002f, max_val(x1 - x0, 0.006f) + 0.004f, max_val(y1 - y0, 0.006f) + 0.004f, col.x, col.y, col.z, 1.0f);
         }
-        // Remaining Holiday Keys (pulsing dots!)
+        // Remaining Holiday Keys (pulsing dots!) & Optional Findable Bubble-Blower Jetpacks (cyan-pink dots!)
+        for (const auto& pk : world.pickups) {
+            if (!pk.active || pk.kind != PickupKind::BubbleJetpack) continue;
+            f32 jx, jy;
+            to_map(pk.base_pos.x, pk.base_pos.z, jx, jy);
+            ui.dot(jx, jy, 0.0075f, 0.96f, 0.32f, 0.94f, 1.0f);
+            ui.dot(jx, jy, 0.0040f, 0.22f, 0.96f, 1.00f, 1.0f);
+        }
         for (std::size_t k = 0; k < world.level.keys.size() && k < world.key_collected.size(); ++k) {
             if (world.key_collected[k]) continue;
             Vec3 col = key_color_rgb(world.level.keys[k].color);

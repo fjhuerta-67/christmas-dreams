@@ -64,6 +64,10 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
         targets.push_back(e);
     }
     projectiles.clear();
+    bubbles.clear();
+    has_jetpack        = false;
+    bubble_spawn_accum = 0.0f;
+    bubble_pop_events  = 0;
 
     pickups.clear();
     pickups.reserve(level.pickups.size());
@@ -185,13 +189,45 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.move_fwd   = in.move_fwd   * (cocoa_boost ? 1.25f : 1.0f);
         fi.look_dx    = in.look_dx;
         fi.look_dy    = cfg.invert_pitch_fps ? -in.look_dy : in.look_dy;
-        fi.jump       = in.jump;
-        fi.crouch     = in.crouch;
-        fi.sprint     = in.sprint_boost || cocoa_boost;
+        fi.jump             = in.jump;
+        fi.crouch           = in.crouch;
+        fi.jetpack          = in.jetpack;
+        fi.has_jetpack      = has_jetpack;
+        fi.infinite_jetpack = (invincible_timer > 0.0f || super_cocoa_timer > 0.0f);
+        fi.sprint           = in.sprint_boost || cocoa_boost;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
         curr_cam_pos  = fps.eye_position();
         curr_cam_rot  = fps.camera_rotation();
         curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
+
+        // Colorful Bubble-Blower Jetpack: emit twin streams of iridescent 3D soap bubbles from his back!
+        if (has_jetpack && fps.jetpack_active) {
+            bubble_spawn_accum += kSimDt;
+            Vec3 pfwd{-std::sin(fps.yaw), 0.0f, -std::cos(fps.yaw)};
+            Vec3 prgt{ std::cos(fps.yaw), 0.0f, -std::sin(fps.yaw)};
+            Vec3 pack_mid = curr_body_pos + Vec3{0.0f, 0.96f - fps.crouch_t * 0.36f, 0.0f} - pfwd * 0.34f;
+            while (bubble_spawn_accum >= 0.042f) {
+                bubble_spawn_accum -= 0.042f;
+                for (int side = -1; side <= 1; side += 2) {
+                    if (bubbles.size() >= 48u) break;
+                    f32 fs = static_cast<f32>(side);
+                    u32 hseed = static_cast<u32>(tick_count * 37u + static_cast<u64>(side + 2) * 19u + bubbles.size() * 13u);
+                    f32 j1 = static_cast<f32>(hseed % 100u) / 100.0f;
+                    f32 j2 = static_cast<f32>((hseed / 17u) % 100u) / 100.0f;
+                    BubbleParticle bp{};
+                    bp.pos     = pack_mid + prgt * (fs * 0.22f) + Vec3{0.0f, (j1 - 0.5f) * 0.12f, 0.0f};
+                    bp.vel     = -pfwd * (0.95f + j1 * 0.85f) + prgt * (fs * (0.55f + j2 * 0.65f)) + Vec3{0.0f, -0.55f + j2 * 1.15f, 0.0f};
+                    bp.radius  = 0.11f + j1 * 0.075f;
+                    bp.age     = 0.0f;
+                    bp.max_age = 0.55f + j2 * 0.58f;
+                    bp.hue     = std::fmod(sim_time * 0.55f + j1 * 0.85f + (side > 0 ? 0.35f : 0.0f), 1.0f);
+                    bp.popped  = false;
+                    bubbles.push_back(bp);
+                }
+            }
+        } else {
+            bubble_spawn_accum = 0.0f;
+        }
     } else {
         Dof6Input di{};
         di.thrust_right  = in.move_right;
@@ -214,6 +250,32 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH POLE MAP PIECE FOUND!");
                 pickup_banner_timer = 3.2f;
             }
+        }
+    }
+
+    // Step live Colorful Soap Bubbles: float, wobble, swell & POP with tiny sparkle rings + M3 audio event!
+    for (std::size_t bi = 0; bi < bubbles.size(); ) {
+        auto& b = bubbles[bi];
+        b.age += kSimDt;
+        if (!b.popped) {
+            b.vel.y += 2.65f * kSimDt;
+            b.vel   *= (1.0f - min_val(kSimDt * 1.35f, 0.2f));
+            b.pos   += b.vel * kSimDt;
+            b.pos.x += std::sin(sim_time * 7.5f + b.hue * 18.0f) * 0.28f * kSimDt;
+            b.pos.z += std::cos(sim_time * 6.8f + b.hue * 14.0f) * 0.28f * kSimDt;
+            b.radius += 0.075f * kSimDt;
+            if (b.age >= b.max_age) {
+                b.popped  = true;
+                b.age     = 0.0f;
+                b.max_age = 0.11f;
+                ++bubble_pop_events;  // Hook for crisp Bubble *bloop-POP!* sound in Milestone 3 Audio!
+            }
+            ++bi;
+        } else if (b.age >= b.max_age) {
+            bubbles[bi] = bubbles.back();
+            bubbles.pop_back();
+        } else {
+            ++bi;
         }
     }
 
@@ -378,6 +440,16 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "TREAT JAR! INVINCIBLE FOR %.0FS!", dur);
                     break;
                 }
+                case PickupKind::BubbleJetpack: {
+                    bool first = !has_jetpack;
+                    has_jetpack      = true;
+                    fps.jetpack_fuel = 1.0f;
+                    pk.respawn_timer = 30.0f;
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
+                                  first ? "BUBBLE-BLOWER JETPACK FOUND! [J / AIR SPACE]"
+                                        : "BUBBLE JETPACK SOAP REFILLED! 100%");
+                    break;
+                }
             }
         }
     }
@@ -436,6 +508,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (lives > 1) --lives;
             crumb_meter = 100.0f;
             fps.reset(level.spawn_pos, 0.0f);
+            if (has_jetpack) fps.jetpack_fuel = 1.0f;
             dof6.reset(level.spawn_pos, level.spawn_rot);
         }
     };
@@ -1015,7 +1088,16 @@ void GameWorld::build_dynamic_mesh(
         sculpt_projectile(verts, indices, pr.kind, pr.pos, sim_time);
     }
 
-    // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa & Treat Jar!).
+    // 1A-3. Colorful Shimmering 3D Soap Bubbles & Pop Sparkle Rings from the Bubble-Blower Jetpack!
+    for (const auto& b : bubbles) {
+        f32 dist = 0.0f;
+        if (!in_view(b.pos, b.radius + 0.35f, 80.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 22.0f);
+        f32 pop_t = b.popped ? clamp_val(b.age / max_val(b.max_age, 0.01f), 0.0f, 1.0f) : 0.0f;
+        sculpt_soap_bubble(verts, indices, b.pos, b.radius, b.hue, b.popped, pop_t);
+    }
+
+    // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa, Treat Jar & Bubble Jetpack!).
     for (std::size_t i = 0; i < pickups.size(); ++i) {
         const auto& pk = pickups[i];
         if (!pk.active) continue;
@@ -1134,7 +1216,7 @@ void GameWorld::build_dynamic_mesh(
         if (level.mode == LevelMode::OnFootFPS) {
             sculpt_gingerbread_hero(verts, indices, body_p, fps.yaw, fps.pitch, fps.bob_phase,
                                     current_speed(), fps.crouch_t, active_weapon, weapon_recoil,
-                                    sim_time, invincible_timer > 0.0f);
+                                    sim_time, invincible_timer > 0.0f, has_jetpack, fps.jetpack_active);
         } else {
             sculpt_pterodactyl_rider(verts, indices, body_p, cam_rot, sim_time, current_speed(),
                                      active_weapon, weapon_recoil, invincible_timer > 0.0f);

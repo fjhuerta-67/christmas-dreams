@@ -20,6 +20,7 @@ struct UnifiedInput {
     f32  look_dy       = 0.0f;   // radians
     bool jump          = false;
     bool crouch        = false;  // FPS Ctrl / C crouch behind tactical cover!
+    bool jetpack       = false;  // FPS J key (or hold Space mid-air) once Bubble-Blower Jetpack is found!
     bool sprint_boost  = false;
     bool level_horizon = false;
     bool fire_pulse    = false;
@@ -74,16 +75,32 @@ struct PulseTracer {
     bool       hit_target = false;
 };
 
+struct BubbleParticle {
+    Vec3 pos;
+    Vec3 vel;
+    f32  radius  = 0.14f;
+    f32  age     = 0.0f;
+    f32  max_age = 0.85f;
+    f32  hue     = 0.0f;
+    bool popped  = false;
+};
+
 struct GameWorld {
-    LevelData                 level;
-    FpsController             fps;
-    Dof6Controller            dof6;
+    LevelData                     level;
+    FpsController                 fps;
+    Dof6Controller                dof6;
     std::vector<TargetEntity>     targets;
     std::vector<PickupEntity>     pickups;
     std::vector<ProjectileEntity> projectiles;
+    std::vector<BubbleParticle>   bubbles;
     std::vector<bool>             secret_found;
-    PulseTracer               last_pulse{};
-    WeaponSlot                active_weapon = WeaponSlot::CandyThrower;
+    PulseTracer                   last_pulse{};
+    WeaponSlot                    active_weapon = WeaponSlot::CandyThrower;
+
+    // Optional Findable Bubble-Blower Jetpack Equipment + Crisp Popping Event Hook (ready for M3 Audio!)
+    bool has_jetpack        = false;
+    f32  bubble_spawn_accum = 0.0f;
+    u32  bubble_pop_events  = 0;
 
     // Dashboard Ammo, Lives, Non-violent Cookie Crispness & Active Buff Timers!
     i32  lives               = 3;

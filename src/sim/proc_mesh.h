@@ -123,6 +123,7 @@ enum class PickupKind : u8 {
     GoldenStarCookie   = 4,  // +1  Extra Life (1-UP!)
     SuperHotCocoa      = 5,  // 10s Turbo Speed + 2x Joy Power
     UltimateTreatJar   = 6,  // Skill-scaled Invincibility (20s/15s/10s/6s)!
+    BubbleJetpack      = 7,  // Optional Findable Colorful Bubble-Blower Jetpack (or 100% Soap Refill)!
 };
 
 // Interactive Duke-Nukem x C64 Demoscene World Situations!
@@ -223,7 +224,19 @@ void sculpt_gingerbread_hero(
     WeaponSlot weapon,
     f32 recoil,
     f32 sim_time,
-    bool invincible);
+    bool invincible,
+    bool has_jetpack = false,
+    bool jetpack_active = false);
+
+// Live Shimmering Pastel-Rainbow Soap Bubble & Crisp Pop Sparkle Ring for the Bubble-Blower Jetpack!
+void sculpt_soap_bubble(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    f32 radius,
+    f32 hue,
+    bool popping,
+    f32 pop_t);
 
 void sculpt_pterodactyl_rider(
     std::vector<PbrVertex>& verts,
