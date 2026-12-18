@@ -36,12 +36,12 @@ if(MSVC)
     target_compile_definitions(cd_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     target_compile_options(cd_core PUBLIC
         /W4 /GR- /EHs-c-
-        $<$<CONFIG:Release>:/O1 /Os /GL /Gw /Gy>
+        $<$<CONFIG:Release>:/O1 /Os /Ob1 /GF /GL /Gw /Gy>
     )
 elseif(APPLE)
     target_compile_options(cd_core PUBLIC
         -Wall -Wextra -fno-exceptions -fno-rtti
-        $<$<CONFIG:Release>:-Os>
+        $<$<CONFIG:Release>:-Oz>
     )
 else()
     target_compile_options(cd_core PUBLIC
@@ -80,7 +80,7 @@ if(WIN32)
     if(MSVC)
         target_link_options(ChristmasDreams PRIVATE
             /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
-            $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO>
+            $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF=8 /DEBUG:NONE /INCREMENTAL:NO>
         )
     endif()
 endif()
@@ -96,7 +96,7 @@ if(APPLE)
         src/main_macos.mm
         src/platform/platform_macos.mm
         src/gfx/renderer_metal.mm
-        PROPERTIES COMPILE_FLAGS "-fobjc-arc -std=c++20 -fno-exceptions -fno-rtti -Os"
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc -std=c++20 -fno-exceptions -fno-rtti -Oz"
     )
     target_link_libraries(ChristmasDreams PRIVATE
         cd_core
@@ -104,5 +104,5 @@ if(APPLE)
         "-framework Metal"
         "-framework QuartzCore"
     )
-    target_link_options(ChristmasDreams PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip>)
+    target_link_options(ChristmasDreams PRIVATE $<$<CONFIG:Release>:-Wl,-dead_strip -Wl,-x>)
 endif()
