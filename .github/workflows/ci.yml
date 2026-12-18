@@ -102,7 +102,38 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist_win | Out-Null
           Copy-Item build/Release/ChristmasDreams.exe dist_win/ChristmasDreams.exe
           Copy-Item README.md dist_win/README.md
+          Copy-Item LICENSE dist_win/LICENSE
+          Copy-Item NOTICE dist_win/NOTICE
           Copy-Item -Recurse docs dist_win/docs
+
+      - name: Upload unsigned Windows binary for SignPath Foundation
+        id: upload-win64-unsigned
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChristmasDreams-win64-unsigned
+          path: build/Release/ChristmasDreams.exe
+
+      - name: Submit SignPath Foundation OSS Code Signing Request
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: 'christmas-dreams'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: '${{ steps.upload-win64-unsigned.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'dist_win_signed'
+
+      - name: Adopt SignPath-signed ChristmasDreams.exe
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem -Path dist_win_signed -Recurse -Filter "ChristmasDreams.exe" | Select-Object -First 1
+          if (-not $signed) { Write-Error "SignPath output did not contain ChristmasDreams.exe"; exit 1 }
+          Copy-Item $signed.FullName dist_win/ChristmasDreams.exe -Force
+          python tools/check_size.py dist_win/ChristmasDreams.exe 1048576
 
       - name: Upload ChristmasDreams-win64-M1 playable artifact
         uses: actions/upload-artifact@v4
@@ -147,8 +178,18 @@ jobs:
 
       - name: Package native ChristmasDreams.app bundle
         run: |
-          mkdir -p dist_mac/ChristmasDreams.app/Contents/MacOS
+          mkdir -p dist_mac/ChristmasDreams.app/Contents/MacOS dist_mac/ChristmasDreams.app/Contents/Resources
           cp build/ChristmasDreams dist_mac/ChristmasDreams.app/Contents/MacOS/ChristmasDreams
+          cp LICENSE NOTICE dist_mac/ChristmasDreams.app/Contents/Resources/
+
+          mkdir -p build/ChristmasDreams.iconset
+          sips -z 16 16   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
+          sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
+          sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
+          sips -z 64 64   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
+          cp android/res/mipmap-xhdpi/ic_launcher.png build/ChristmasDreams.iconset/icon_128x128.png
+          iconutil -c icns build/ChristmasDreams.iconset -o dist_mac/ChristmasDreams.app/Contents/Resources/ChristmasDreams.icns
+
           cat > dist_mac/ChristmasDreams.app/Contents/Info.plist << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -157,9 +198,10 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>0.7.0</string>
-            <key>CFBundleShortVersionString</key><string>0.7.0</string>
+            <key>CFBundleVersion</key><string>0.7.1</string>
+            <key>CFBundleShortVersionString</key><string>0.7.1</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
+            <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
             <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -218,9 +260,9 @@ jobs:
         run: |
           mkdir -p dist_linux
           cp build/ChristmasDreams dist_linux/ChristmasDreams
-          cp README.md dist_linux/README.md
+          cp README.md LICENSE NOTICE dist_linux/
           chmod +x dist_linux/ChristmasDreams
-          tar -czf ChristmasDreams-linux-steamdeck-x64.tar.gz -C dist_linux ChristmasDreams README.md
+          tar -czf ChristmasDreams-linux-steamdeck-x64.tar.gz -C dist_linux ChristmasDreams README.md LICENSE NOTICE
 
       - name: Upload Linux / Steam Deck artifact
         uses: actions/upload-artifact@v4
@@ -257,6 +299,11 @@ jobs:
           python3 tools/embed_spv.py src/gfx/m1_shaders_spv.h kM1SkyVsSpv build_android/m1_sky_vs.spv kM1SkyFsSpv build_android/m1_sky_fs.spv kM1PbrVsSpv build_android/m1_pbr_vs.spv kM1PbrFsSpv build_android/m1_pbr_fs.spv kM1PostVsSpv build_android/m1_post_vs.spv kM1PostFsSpv build_android/m1_post_fs.spv kM1UiVsSpv build_android/m1_ui_vs.spv kM1UiFsSpv build_android/m1_ui_fs.spv
 
       - name: Build arm64-v8a libchristmasdreams.so & package signed APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$(ls -d ${ANDROID_HOME}/ndk/* 2>/dev/null | sort -V | tail -n1)}}"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
@@ -279,12 +326,28 @@ jobs:
 
           mkdir -p apk_stage/lib/arm64-v8a
           cp build_android/libchristmasdreams.so apk_stage/lib/arm64-v8a/libchristmasdreams.so
-          "$BT/aapt2" link -o build_android/base.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 34
+          "$BT/aapt2" compile --dir android/res -o build_android/res.zip
+          "$BT/aapt2" link -o build_android/base.apk --manifest android/AndroidManifest.xml -I "$AJAR" --min-sdk-version 28 --target-sdk-version 34 build_android/res.zip
           cp build_android/base.apk apk_stage/unsigned.apk
           (cd apk_stage && zip -q -0 unsigned.apk lib/arm64-v8a/libchristmasdreams.so)
           "$BT/zipalign" -f -p 4 apk_stage/unsigned.apk build_android/aligned.apk
-          keytool -genkeypair -keystore build_android/cdi_debug.jks -storepass cdi2026 -keypass cdi2026 -alias cdi -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CDInteractive,O=ChristmasDreams"
-          "$BT/apksigner" sign --ks build_android/cdi_debug.jks --ks-pass pass:cdi2026 --key-pass pass:cdi2026 --out ChristmasDreams-android-arm64.apk build_android/aligned.apk
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASS:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASS:-}" ]; then
+            echo "Signing APK with persistent release keystore (alias=$ANDROID_KEY_ALIAS)..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > build_android/release.jks
+            "$BT/apksigner" sign \
+              --ks build_android/release.jks \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASS \
+              --key-pass env:ANDROID_KEY_PASS \
+              --out ChristmasDreams-android-arm64.apk \
+              build_android/aligned.apk
+            rm -f build_android/release.jks
+          else
+            echo "Persistent ANDROID_KEYSTORE_BASE64 secrets not configured yet -> signing with ephemeral debug keystore (see docs/CODE_SIGNING.md)."
+            keytool -genkeypair -keystore build_android/cdi_debug.jks -storepass cdi2026 -keypass cdi2026 -alias cdi -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CDInteractive,O=ChristmasDreams"
+            "$BT/apksigner" sign --ks build_android/cdi_debug.jks --ks-pass pass:cdi2026 --key-pass pass:cdi2026 --out ChristmasDreams-android-arm64.apk build_android/aligned.apk
+          fi
           "$BT/apksigner" verify ChristmasDreams-android-arm64.apk
           python3 tools/check_size.py ChristmasDreams-android-arm64.apk 1048576
 

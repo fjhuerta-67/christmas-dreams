@@ -1,43 +1,56 @@
-# Code Signing Guide — CDInteractive Christmas Dreams
+# Code Signing Setup Guide — CDInteractive Christmas Dreams
 
-Unsigned Windows `.exe` downloads frequently trigger **Microsoft Defender Machine Learning (`!ml`)** and **Windows SmartScreen** warnings even when compiled cleanly from public source code.
-
-`ChristmasDreams.exe` is already hardened against false positives:
-* Standard `WinMain` entry point (no custom `/ENTRY:` override)
-* Full MSVC exploit mitigations (`/GS`, `/guard:cf`, `/DYNAMICBASE`, `/NXCOMPAT`, `/HIGHENTROPYVA`, `/CETCOMPAT`)
-* Genuine Win32 `.rsrc` section (`VS_VERSION_INFO`, UAC `asInvoker` + Per-Monitor V2 DPI manifest, and festive `.ico` icon)
-* Zero `GetAsyncKeyState` polling (pure focused-window `WM_KEYDOWN`/`WM_KEYUP`), zero dynamic XInput/DPI `GetProcAddress`
-
-To eliminate **all** SmartScreen / Defender warnings permanently for public freeware distribution, sign releases using one of the options below.
+All official builds are already wired in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) for **SignPath Foundation (Windows)**, **BYO Authenticode `.pfx` (Windows)**, and **Persistent Android Release Keystore (`.apk`)**.
 
 ---
 
-## Option 1 (Recommended — Free for Open Source): SignPath Foundation
-[SignPath Foundation](https://signpath.org/) provides **free Authenticode code signing** for open-source projects via GitHub Actions:
-1. Ensure this repository has an OSI-approved open-source license (`MIT` or `Apache-2.0`) and a brief privacy/security policy.
-2. Apply at <https://signpath.org/projects/> (typical approval: ~1 week).
-3. Once approved, add the official `signpath/github-action-submit-signing-request` step to `.github/workflows/ci.yml` after `windows-m1-build`.
+## 1. Windows — Free Open-Source Signing via SignPath Foundation (Recommended!)
+This repository now satisfies every SignPath Foundation eligibility requirement:
+* Public GitHub repository under an OSI-approved license ([`LICENSE`](../LICENSE) — **Apache License 2.0**)
+* Published [`SECURITY.md`](../SECURITY.md) (privacy & vulnerability policy) and [`docs/CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md)
+* 100% transparent builds exclusively on GitHub-hosted runners (`windows-latest`)
 
-## Option 2 (Fastest Individual/Commercial — ~$10/mo): Microsoft Azure Artifact Signing
-Microsoft's **Azure Artifact Signing** (formerly *Azure Trusted Signing*) grants **instant SmartScreen reputation** (no waiting for download counts):
-1. Create an Azure Artifact Signing account + identity validation (individual or org) in the Azure Portal.
-2. Add the official `azure/artifact-signing-action@v1` step to `.github/workflows/ci.yml` using GitHub OIDC.
+### How to Activate (5 minutes once approved):
+1. Apply for free OSS code signing at **<https://signpath.org/open-source>** (link `https://github.com/fjhuerta-67/christmas-dreams` and `docs/CODE_SIGNING_POLICY.md`).
+2. Install the **SignPath GitHub App** on `fjhuerta-67/christmas-dreams` and create:
+   * Project slug: `christmas-dreams`
+   * Signing policy slug: `release-signing` (artifact configuration matching `ChristmasDreams.exe`)
+3. In GitHub → **Settings → Secrets and variables → Actions**:
+   * **Secret:** `SIGNPATH_API_TOKEN` = your SignPath CI user API token
+   * **Variable:** `SIGNPATH_ORGANIZATION_ID` = your SignPath Organization UUID
+4. Push to `main` — CI automatically uploads the unsigned artifact, submits the signing request via `signpath/github-action-submit-signing-request@v3`, and publishes the **SignPath-signed `ChristmasDreams.exe`** to `releases/latest`!
 
-## Option 3 (Already Wired in CI — Bring Your Own `.pfx` Certificate)
-`.github/workflows/ci.yml` **already checks for two GitHub Repository Secrets** on every push to `main`:
-1. Base64-encode your `.pfx` Authenticode certificate:
-   ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("cdi_codesign.pfx")) | Set-Clipboard
-   ```
-2. In GitHub → **Settings → Secrets and variables → Actions**, add:
-   * `WIN_SIGN_PFX_BASE64` — the Base64 string of your `.pfx`
-   * `WIN_SIGN_PFX_PASSWORD` — the `.pfx` export password
-3. Push to `main` — CI automatically runs `signtool.exe sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256` and verifies the signature with `signtool.exe verify /pa`.
+*(Alternative BYO `.pfx` / Azure Artifact Signing: set secrets `WIN_SIGN_PFX_BASE64` + `WIN_SIGN_PFX_PASSWORD` and CI signs directly with `signtool.exe`.)*
 
 ---
 
-## Clearing a Defender False Positive Immediately (Free, 24–48h)
-If an unsigned preview build ever triggers a Defender `!ml` alert:
-1. Download `ChristmasDreams.exe` from [Releases (`latest`)](https://github.com/fjhuerta-67/christmas-dreams/releases/latest).
-2. Submit it at **<https://www.microsoft.com/en-us/wdsi/filesubmission>** → select **Software developer** → **Incorrectly detected as malware/malicious**.
-3. Microsoft analysts verify and whitelist the hash globally across Defender definitions (usually within 24–48 hours).
+## 2. Android — Persistent Release Keystore (In-Place APK Upgrades)
+Without a persistent keystore, Android blocks updating an installed APK over an older build because the ephemeral CI key changes every run.
+
+Generate a **25-year release keystore** once (offline, NEVER commit it to Git!) and upload it to GitHub Secrets:
+
+```bash
+# 1. Generate persistent release keystore in /tmp (adjust passwords!)
+keytool -genkeypair -v \
+  -keystore /tmp/christmasdreams-release.jks \
+  -alias christmasdreams \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass 'YOUR_STRONG_STORE_PASS' \
+  -keypass 'YOUR_STRONG_KEY_PASS' \
+  -dname "CN=Javier Huerta,OU=CDInteractive,O=CDInteractive"
+
+# 2. Save to GitHub Actions Secrets (encrypted)
+base64 -w 0 /tmp/christmasdreams-release.jks | gh secret set ANDROID_KEYSTORE_BASE64 --repo fjhuerta-67/christmas-dreams
+gh secret set ANDROID_KEYSTORE_PASS --repo fjhuerta-67/christmas-dreams --body 'YOUR_STRONG_STORE_PASS'
+gh secret set ANDROID_KEY_ALIAS     --repo fjhuerta-67/christmas-dreams --body 'christmasdreams'
+gh secret set ANDROID_KEY_PASS      --repo fjhuerta-67/christmas-dreams --body 'YOUR_STRONG_KEY_PASS'
+
+# 3. Back up /tmp/christmasdreams-release.jks to your password manager, then delete /tmp copy!
+```
+
+Once those 4 secrets exist, `android-apk-build` automatically signs every `ChristmasDreams-android-arm64.apk` with your persistent release key!
+
+---
+
+## 3. Clearing Unsigned Defender False Positives Immediately (Free, 24–48h)
+While waiting for SignPath approval, submit any unsigned `ChristmasDreams.exe` once at **<https://www.microsoft.com/en-us/wdsi/filesubmission>** (*Software developer* → *Incorrectly detected as malware*).

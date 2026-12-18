@@ -11,6 +11,7 @@
 
     <application
         android:label="Christmas Dreams"
+        android:icon="@mipmap/ic_launcher"
         android:hasCode="false"
         android:extractNativeLibs="false"
         android:allowBackup="true"

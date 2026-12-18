@@ -34,3 +34,11 @@
 | Sprint / Boost | `Shift` | `L3` |
 | 1st/3rd Person • Automap • Cycle 7 FX | `V` • `M` • `F4` (`F5–F8`) | `X` • `Back` • D-Pad `Up` |
 | Fullscreen • Scoreboard • Config Menu | `F11` • `Tab` • `Esc` | `Start (Options)` Menu |
+
+---
+
+## License, Privacy & Code Signing
+* **License:** Released as free, open-source software under the **[Apache License 2.0](LICENSE)** (see [`NOTICE`](NOTICE)).
+* **Privacy & Security:** Zero telemetry, zero analytics, and zero network connections during single-player play. See [`SECURITY.md`](SECURITY.md).
+* **Code Signing:** All release binaries are built transparently on GitHub-hosted CI runners. See our **[Code Signing Policy](docs/CODE_SIGNING_POLICY.md)** and **[Code Signing Setup Guide](docs/CODE_SIGNING.md)** (ready for free open-source Windows signing via [SignPath Foundation](https://signpath.org/) and persistent Android release keystores).
+

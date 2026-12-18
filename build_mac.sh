@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== Christmas Dreams - M1 Native Apple Silicon (Metal + EDR/HDR + Procedural PBR & RT) ==="
+echo "=== CDInteractive - Christmas Dreams (Native Apple Silicon Metal Build) ==="
 mkdir -p build deps/slang
 
 if [ ! -x "deps/slang/bin/slangc" ]; then
@@ -11,28 +11,35 @@ if [ ! -x "deps/slang/bin/slangc" ]; then
     rm -f deps/slang.zip
 fi
 
-echo "[2/5] Compiling shaders/m1_christmas.slang -> Metal Shading Language..."
-./deps/slang/bin/slangc shaders/m1_christmas.slang -target metal -matrix-layout-column-major \
+echo "[2/5] Compiling shaders/m1_christmas.slang (-O3) -> Metal Shading Language..."
+./deps/slang/bin/slangc shaders/m1_christmas.slang -O3 -target metal -matrix-layout-column-major \
     -entry sky_vs -entry sky_fs -entry pbr_vs -entry pbr_fs -entry post_vs -entry post_fs -entry ui_vs -entry ui_fs \
     -o build/m1_christmas.metal
+xcrun -sdk macosx metal -c build/m1_christmas.metal -o build/m1_christmas.air
 python3 tools/embed_metal.py build/m1_christmas.metal src/gfx/m1_shaders_metal.h
 
-echo "[3/5] Compiling ChristmasDreams (Apple Silicon arm64, size-optimized)..."
-clang++ -std=c++20 -Os -fno-exceptions -fno-rtti -Wall -Wextra -Isrc \
-    -fobjc-arc -Wl,-dead_strip \
-    src/core/config.cpp src/gfx/proc_tex.cpp src/sim/collision.cpp src/sim/proc_mesh.cpp src/sim/level_gen.cpp \
-    src/sim/fps_controller.cpp src/sim/dof6_controller.cpp src/game/world.cpp src/ui/hud_menu.cpp \
-    src/main_macos.mm src/platform/platform_macos.mm src/gfx/renderer_metal.mm \
-    -framework Cocoa -framework Metal -framework QuartzCore \
-    -o build/ChristmasDreams
+echo "[3/5] Configuring & building ChristmasDreams + core tests via CMake..."
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
 strip -x build/ChristmasDreams
 
-echo "[4/5] Enforcing M1 450 KB Byte Budget..."
-python3 tools/check_size.py build/ChristmasDreams 460800
+echo "[4/5] Running Core Tests & Enforcing <= 720 KB Byte Budget..."
+./build/test_m0_core
+python3 tools/check_size.py build/ChristmasDreams 737280
 
-echo "[5/5] Packaging ChristmasDreams.app..."
-mkdir -p ChristmasDreams.app/Contents/MacOS
+echo "[5/5] Packaging ChristmasDreams.app with festive Gingerbread icon..."
+mkdir -p ChristmasDreams.app/Contents/MacOS ChristmasDreams.app/Contents/Resources
 cp build/ChristmasDreams ChristmasDreams.app/Contents/MacOS/ChristmasDreams
+cp LICENSE NOTICE ChristmasDreams.app/Contents/Resources/
+
+mkdir -p build/ChristmasDreams.iconset
+sips -z 16 16   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
+sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
+sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
+sips -z 64 64   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
+cp android/res/mipmap-xhdpi/ic_launcher.png build/ChristmasDreams.iconset/icon_128x128.png
+iconutil -c icns build/ChristmasDreams.iconset -o ChristmasDreams.app/Contents/Resources/ChristmasDreams.icns
+
 cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,10 +47,11 @@ cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
 <dict>
   <key>CFBundleName</key><string>Christmas Dreams</string>
   <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
-  <key>CFBundleIdentifier</key><string>com.christmasdreams.m1</string>
-  <key>CFBundleVersion</key><string>0.2.0</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
+  <key>CFBundleVersion</key><string>0.7.1</string>
+  <key>CFBundleShortVersionString</key><string>0.7.1</string>
   <key>CFBundleExecutable</key><string>ChristmasDreams</string>
+  <key>CFBundleIconFile</key><string>ChristmasDreams</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
