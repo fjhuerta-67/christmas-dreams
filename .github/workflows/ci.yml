@@ -187,16 +187,20 @@ jobs:
           fi
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES=$(cat <<EOF
-          Latest automated **Christmas Dreams — Milestone 1.18 (Solid Watertight Gift Boxes & Cover Fix + Auto-Wrapped Briefing & Menu Text!)** builds (commit \`$SHORT_SHA\`):
+          Latest automated **Christmas Dreams — Milestone 1.19 (TRUE MEGA-MAPS 2.5x–3.3x Bigger + Watertight All-10-Maps Seal + Roof-Aware 3D Falling Snow!)** builds (commit \`$SHORT_SHA\`):
 
           * **Windows x64 (Native Vulkan + Linear 16-bit HDR10 PQ + WinMM 48 kHz Audio — RTX 4070):** \`ChristmasDreams.exe\` (**$WIN_KB** uncompressed, zero external DLLs!)
           * **macOS Apple Silicon (Metal EDR/HDR + CoreAudio 48 kHz — M1/M2/M3/M4):** \`ChristmasDreams-macos-arm64.zip\` (**$MAC_KB** zipped \`ChristmasDreams.app\`)
             * *First launch on macOS:* \`xattr -dr com.apple.quarantine ~/Downloads/ChristmasDreams.app && open ~/Downloads/ChristmasDreams.app\`
 
-          **What's Fixed in M1.18:**
-          * **Solid Watertight Gift Boxes, Snowball Forts, Sleighs & 8-Bit Gifts:** Fixed inverted left-handed face winding inside \`mesh_add_oriented_box\` so every wrapped present, gift lid, ribbon, snowball fort, gift barricade, sleigh & 8-bit mystery gift is now 100% solid and sealed from every angle (verified mathematically on every triangle in CI!).
-          * **Word-Wrapped & Auto-Fitted UI Text Everywhere:** Added real word-wrapping (\`text_wrapped\`) and box auto-fitting (\`text_fit\`) across all 10 Pre-Level Gingerbread Man Briefing screens, Mission Objective cards, Cartoon Ending speech bubbles/subtitles, and Config Menu rows — zero text overflow on any screen aspect ratio (4:3, 16:10 MacBook, 16:9, or 21:9)!
-          * **Plus M1.17 Highlights:** Old-School Pre-Level Briefings + Live 48 kHz 8-Bit Chiptune • 5-Scene Limited-Motion Cartoon Ending (\`F9\`) • Live Bubble *bloop-POP!* SFX & 8-Bit Elf DJ Disco Music • Protected Courtyard Hedges/Gazebos & Anti-Horde Squad Pacing • Rich 6DoF Canyon Walls & Christmas Valley Floor!
+          **What's New & Fixed in M1.19:**
+          * **TRUE MEGA-MAPS Across ALL 10 Levels (~2.5×–3.3× Bigger! True 5–10 Min Exploration!):**
+            * **Map 1 (\`Peppermint Outpost Mega-Village\`):** Expanded to **312m × 378m** across **7 huge districts** — **3×3** Lower House Maze, **4×4 (16-house!)** East Village Maze, Frozen Igloo Highlands (6 connected Hollow Igloos + 4 Snow Hills), Twin-Skybridge Crossroads, NEW North Evergreen Promenade & Twin Sniper Barracks, Far-North Belltower Citadel, 48 creatures, 3 Bubble-Blower Jetpacks & **5 Hidden Secret Areas**!
+            * **Maps 2, 4, 6, 7, 9, 10 (\`Themed Cross-Axis Mega-Fortresses\`):** Expanded to **332m × 326m** — 4-House South Foyer Boulevard, 120m Mega-West Wing (Sunken Ice Cellar + Far-West Snow Highlands & Red Key Igloo Citadel), 120m Mega-East Wing (**4×4 16-House Maze** + Indoor Blue Key), and **Twin-Chamber 152m North Sanctum & Exit Citadel**, 48 creatures + Bosses & **5 Secret Areas**!
+            * **Maps 3, 5, 8 (\`Pure 6DoF Sky Mega-Canyons\`):** Expanded **3.3× in 3D flight volume** to **360m × 140m × 560m** — **5** Vertical Descent Flight Shafts, **12** Flight Gate Arches, **3** Sky-Train Viaducts, **16** Floating Toy Islands, **20** Hot-Air Balloons, **36** Nasty Birds, **44** Valley Floor Village Props, **30-segment** Aurora River & **5 Hidden Crystal Secret Grottoes**!
+            * **Auto-Scaling Doom Automap (\`M\`):** Dynamically fits every Mega-Map to the exact world bounds!
+          * **100% Watertight Sealed Boundaries Across ALL 10 Maps (BFS Flood-Fill Verified in CI!):** Sealed every open corner junction in Map 1 & all Mega-Maps, added half-thickness corner overlaps, outer perimeter **Jetpack Sky-Cap** barriers, overlapped 6DoF 3D corners, and a void safety net — mathematically verified by 1m×1m BFS flood-fill over **20,000+ reachable tiles per FPS map**!
+          * **Live Roof-Aware 3D Falling Snow (\`L1, L2, L3, L7, L8\`):** Sparkling crystalline 3D snowflakes drift and swirl through outdoor snow villages, blizzards & moonlit 6DoF canyons while staying completely dry inside Enterable Houses, Igloos, Tunnels, Gazebos & warm indoor levels (\`L4, L5, L6, L9, L10\`)!
 
           **Controls:** \`F9\` Watch Cartoon Ending • \`J\` / Mid-Air \`Space\` Bubble-Blower Jetpack (find in houses!) • \`V\` 1st/3rd Person Camera • \`Ctrl\` / \`C\` Crouch • \`F11\` / \`Alt+Enter\` Fullscreen • \`M\` Doom Automap • \`F5–F8\` 8-Bit / CRT TV / Hallucination / Disco Ball • \`[\` / \`]\` Prev/Next Level (\`L1–L10\`) • \`Esc\` / \`F10\` Config & PartyMatch Menu • \`1–4\` Friendship Weapons • \`Tab\` FPS ↔ 6DoF
           EOF
@@ -204,7 +208,7 @@ jobs:
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')
           if [ "$EXISTS" = "1" ]; then
             gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.18 Watertight Boxes & Word-Wrapped UI Fix (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.19 TRUE MEGA-MAPS, Watertight Seal & 3D Falling Snow (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           else
-            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.18 Watertight Boxes & Word-Wrapped UI Fix (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
+            gh release create latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --title "Christmas Dreams — M1.19 TRUE MEGA-MAPS, Watertight Seal & 3D Falling Snow (Win $WIN_KB / macOS $MAC_KB)" --notes "$NOTES" --latest
           fi

@@ -1488,10 +1488,16 @@ void build_hud_and_menu_ui(
         ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.03f, 0.07f, 0.14f, 0.84f);
         ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f, "DOOM AUTOMAP [M]", 1.0f, 0.88f, 0.36f);
 
-        // Compute tight bounding box of the level in X/Z so every mega-map fills the automap cleanly!
-        f32 min_x = -110.0f, max_x = 110.0f, min_z = -115.0f, max_z = 105.0f;
-        if (world.level.level_index == 1u) { min_x = -110.0f; max_x = 110.0f; min_z = -210.0f; max_z = 38.0f; }
-        else if (is_6dof) { min_x = -136.0f; max_x = 136.0f; min_z = -186.0f; max_z = 186.0f; }
+        // Compute tight bounding box dynamically from level colliders so EVERY Mega-Map fills the automap cleanly!
+        f32 min_x = 1e6f, max_x = -1e6f, min_z = 1e6f, max_z = -1e6f;
+        for (const auto& b : world.level.colliders) {
+            min_x = min_val(min_x, b.min.x);
+            max_x = max_val(max_x, b.max.x);
+            min_z = min_val(min_z, b.min.z);
+            max_z = max_val(max_z, b.max.z);
+        }
+        if (min_x >= max_x || min_z >= max_z) { min_x = -160.0f; max_x = 160.0f; min_z = -200.0f; max_z = 130.0f; }
+        min_x -= 6.0f; max_x += 6.0f; min_z -= 6.0f; max_z += 6.0f;
 
         const f32 ix0 = mx0 + 0.012f, iy0 = my0 + 0.038f, iw = mw - 0.024f, ih = mh - 0.068f;
         auto to_map = [&](f32 wx, f32 wz, f32& sx, f32& sy) {
@@ -1499,10 +1505,11 @@ void build_hud_and_menu_ui(
             sy = iy0 + clamp_val((wz - min_z) / (max_z - min_z), 0.0f, 1.0f) * ih;
         };
 
-        // Draw walls, maze partitions & solid buildings!
+        // Draw walls, maze partitions & solid buildings (skip floor slabs & invisible sky-cap colliders!)
         for (const auto& b : world.level.colliders) {
             f32 bh = b.max.y - b.min.y;
-            if (bh < 2.2f || (b.max.x - b.min.x > 160.0f && b.max.z - b.min.z > 160.0f)) continue;
+            if (bh < 2.2f || (!is_6dof && b.min.y > 7.5f) ||
+                (b.max.x - b.min.x > 220.0f && b.max.z - b.min.z > 220.0f)) continue;
             f32 x0, y0, x1, y1;
             to_map(b.min.x, b.min.z, x0, y0);
             to_map(b.max.x, b.max.z, x1, y1);

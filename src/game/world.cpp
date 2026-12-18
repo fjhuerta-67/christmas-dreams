@@ -8,6 +8,12 @@ namespace cd {
 
 namespace {
 
+bool level_has_falling_snow(u32 lvl) {
+    // Outdoor snowy villages, glacier citadels & moonlit canyons get live 3D falling snow;
+    // cozy indoor bakeries, enclosed tunnels, toy carousels & Santa's Workshop stay warm and dry!
+    return (lvl == 1u || lvl == 2u || lvl == 3u || lvl == 7u || lvl == 8u);
+}
+
 bool enemy_has_los(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) {
     Vec3 d = b - a;
     f32 dist = length(d);
@@ -197,6 +203,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         fi.infinite_jetpack = (invincible_timer > 0.0f || super_cocoa_timer > 0.0f);
         fi.sprint           = in.sprint_boost || cocoa_boost;
         fps.step(fi, active_colliders.data(), active_colliders.size(), kSimDt);
+        // Belt-and-suspenders safety net: impossible to ever fall into the void!
+        if (fps.pos.y < -12.0f) {
+            fps.reset(level.spawn_pos, fps.yaw);
+            if (has_jetpack) fps.jetpack_fuel = 1.0f;
+        }
         curr_cam_pos  = fps.eye_position();
         curr_cam_rot  = fps.camera_rotation();
         curr_body_pos = fps.pos - Vec3{0.0f, fps.radius, 0.0f};
@@ -1127,6 +1138,75 @@ void GameWorld::build_dynamic_mesh(
         ScopedMeshLod lod(dist >= 22.0f);
         f32 pop_t = b.popped ? clamp_val(b.age / max_val(b.max_age, 0.01f), 0.0f, 1.0f) : 0.0f;
         sculpt_soap_bubble(verts, indices, b.pos, b.radius, b.hue, b.popped, pop_t);
+    }
+
+    // 1A-4. Live Roof-Aware 3D Falling Snowflakes on Snowy Outdoor & Moonlit Canyon Levels (L1, L2, L3, L7, L8)!
+    if (level_has_falling_snow(level.level_index)) {
+        const bool is_6dof_snow = (level.mode == LevelMode::Flight6DoF);
+        const bool blizzard     = (level.level_index == 2u || level.level_index == 7u || level.level_index == 8u);
+        const int  flake_count  = is_6dof_snow ? 240 : (blizzard ? 225 : 180);
+        const f32  span_xz      = is_6dof_snow ? 48.0f : 34.0f;
+        const f32  span_y       = is_6dof_snow ? 30.0f : 18.0f;
+        const f32  fall_spd     = is_6dof_snow ? (blizzard ? 5.2f : 4.0f) : (blizzard ? 3.5f : 2.5f);
+        const f32  wind_x       = blizzard ? 1.85f : 0.75f;
+        const Vec3 cam_r        = cam_rot.right();
+        const Vec3 cam_u        = cam_rot.up();
+        const Vec3 nrm          = -cam_f;
+        const f32  mat_snow     = static_cast<f32>(MAT_POWDER_SNOW);
+
+        auto wrap_centered = [](f32 val, f32 center, f32 span) -> f32 {
+            f32 d = std::fmod(val - center + span * 0.5f, span);
+            if (d < 0.0f) d += span;
+            return center - span * 0.5f + d;
+        };
+
+        for (int i = 0; i < flake_count; ++i) {
+            u32 h = static_cast<u32>(i) * 2654435761u ^ 0x9E3779B9u;
+            f32 rx = static_cast<f32>(h & 0x3FFu) * (span_xz / 1024.0f);
+            f32 ry = static_cast<f32>((h >> 10) & 0x3FFu) * (span_y / 1024.0f);
+            f32 rz = static_cast<f32>((h >> 20) & 0x3FFu) * (span_xz / 1024.0f);
+            f32 ph = static_cast<f32>((h >> 5) & 0xFFu) * 0.0245f;
+            f32 spd_var = 0.78f + static_cast<f32>(i % 5) * 0.11f;
+
+            f32 fx = wrap_centered(rx + sim_time * wind_x + std::sin(sim_time * 1.35f + ph) * 1.45f, cam_pos.x, span_xz);
+            f32 fy = wrap_centered(ry - sim_time * fall_spd * spd_var,                               cam_pos.y + (is_6dof_snow ? 0.0f : 3.5f), span_y);
+            f32 fz = wrap_centered(rz + std::cos(sim_time * 1.15f + ph * 1.3f) * 1.25f,              cam_pos.z, span_xz);
+            if (!is_6dof_snow && fy < 0.15f) continue;
+
+            Vec3 p{fx, fy, fz};
+            Vec3 d = p - cam_pos;
+            f32 z_fwd = dot(d, cam_f);
+            if (z_fwd < 1.35f || z_fwd > (is_6dof_snow ? 34.0f : 22.0f)) continue;
+            if (std::fabs(dot(d, cam_r)) > z_fwd * 1.55f + 1.5f) continue;
+
+            // Keep snow cleanly OUTSIDE covered Gingerbread Houses, Hollow Igloos, Tunnels & Gazebos!
+            if (!is_6dof_snow) {
+                bool under_roof = false;
+                for (const auto& box : level.colliders) {
+                    if (box.min.y > fy && box.min.y < fy + 7.5f && (box.max.y - box.min.y) < 3.5f &&
+                        fx >= box.min.x && fx <= box.max.x && fz >= box.min.z && fz <= box.max.z) {
+                        under_roof = true;
+                        break;
+                    }
+                }
+                if (under_roof) continue;
+            }
+
+            // Crisp camera-facing crystalline diamond snowflake (2 outward CCW triangles, sparkling HDR ice-white!)
+            f32 sz = (is_6dof_snow ? 0.105f : 0.068f) * (0.75f + static_cast<f32>(i % 4) * 0.18f);
+            f32 spin = sim_time * 2.4f + ph * 4.0f;
+            Vec3 dr = (cam_r * std::cos(spin) + cam_u * std::sin(spin)) * sz;
+            Vec3 du = (cam_u * std::cos(spin) - cam_r * std::sin(spin)) * sz;
+            f32 tw = 1.35f + 0.65f * std::sin(sim_time * 5.0f + ph * 6.0f);
+
+            u32 base = static_cast<u32>(verts.size());
+            Vec3 q[4] = {p - dr, p + du, p + dr, p - du};
+            for (int k = 0; k < 4; ++k) {
+                verts.push_back({q[k].x, q[k].y, q[k].z, mat_snow, nrm.x, nrm.y, nrm.z, tw, 0.94f, 0.98f, 1.00f, -2.0f});
+            }
+            indices.push_back(base + 0); indices.push_back(base + 1); indices.push_back(base + 2);
+            indices.push_back(base + 0); indices.push_back(base + 2); indices.push_back(base + 3);
+        }
     }
 
     // 1B. Floating, Spinning Procedural Bonus Pickups (Candy, Confetti, Cream, Milk, 1-UP, Cocoa, Treat Jar & Bubble Jetpack!).

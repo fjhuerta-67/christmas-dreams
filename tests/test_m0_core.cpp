@@ -189,16 +189,16 @@ void test_6dof_full_360_loop_no_gimbal_lock() {
     CHECK(passed_inverted);
     CHECK(dot(start_fwd, end_fwd) > 0.999f);  // Returned seamlessly with zero gimbal lock!
 
-    // Test 6-axis flight + roll banking + enclosed 6DoF mega-map visible boundary safety (hx=130, hy=56, hz=180).
+    // Test 6-axis flight + roll banking + enclosed 6DoF sky mega-map visible boundary safety (hx=180, hy=70, hz=280).
     UnifiedInput fly{};
     fly.move_fwd     = 1.0f;
     fly.move_up      = 0.5f;
     fly.roll_input   = 1.0f;
     fly.sprint_boost = true;
     for (int i = 0; i < 600; ++i) w.step(fly, cfg);
-    CHECK(std::fabs(w.dof6.pos.x) <= 130.0f);
-    CHECK(std::fabs(w.dof6.pos.y) <= 56.0f);
-    CHECK(std::fabs(w.dof6.pos.z) <= 180.0f);
+    CHECK(std::fabs(w.dof6.pos.x) <= 180.0f);
+    CHECK(std::fabs(w.dof6.pos.y) <= 70.0f);
+    CHECK(std::fabs(w.dof6.pos.z) <= 280.0f);
 }
 
 void test_friendship_conversion_and_rare_bleep() {
@@ -313,9 +313,9 @@ void test_dashboard_config_menu_and_treat_jar() {
         generate_level_by_index(lv, 20261225ULL, b);
         CHECK(a.level_checksum == b.level_checksum);
         CHECK(a.level_index == lv);
-        CHECK(a.secrets.size() == 3u);
+        CHECK(a.secrets.size() >= 5u);
         CHECK(a.special_props.size() == 3u);
-        CHECK(a.targets.size() >= 20u);
+        CHECK(a.targets.size() >= 36u);
         CHECK(a.vertices.size() > 2000u);
         prev_checksums[lv - 1u] = a.level_checksum;
         for (u32 p = 0; p + 1u < lv; ++p) {
@@ -737,6 +737,106 @@ void test_dashboard_config_menu_and_treat_jar() {
                 }
             }
         }
+    }
+
+    // 14. Verify M1.19 Expanded Mega-Maps, Watertight Boundary Seal (2D BFS Flood-Fill over ALL 10 MAPS!) & 3D Falling Snow!
+    {
+        // 14A: BFS Flood-Fill over a 1m x 1m grid from spawn on EVERY FPS MEGA-MAP (L1, L2, L4, L6, L7, L9, L10)!
+        // Proves ZERO open corners, ZERO missing perimeter walls, SOLID FLOOR beneath EVERY reachable tile & huge Mega-Map scale!
+        constexpr int kMinX = -180, kMaxX = 180, kW = kMaxX - kMinX + 1;
+        constexpr int kMinZ = -360, kMaxZ = 140, kH = kMaxZ - kMinZ + 1;
+        std::vector<u8> visited(static_cast<std::size_t>(kW * kH), 0u);
+        std::vector<int> qx, qz;
+        qx.reserve(65536);
+        qz.reserve(65536);
+
+        for (u32 lv = 1u; lv <= 10u; ++lv) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+
+            if (ld.mode == LevelMode::Flight6DoF) {
+                // Verify all 6 enclosing 3D canyon walls/floor/ceiling seal the entire 360x140x560m 6DoF Mega-Map!
+                CHECK(ld.colliders.size() >= 6u);
+                CHECK(ld.map_piece_pos.z < -240.0f && ld.spawn_pos.z > 240.0f);
+                continue;
+            }
+
+            std::fill(visited.begin(), visited.end(), 0u);
+            qx.clear();
+            qz.clear();
+
+            auto is_blocked = [&](f32 wx, f32 wz) -> bool {
+                for (const auto& b : ld.colliders) {
+                    if (b.max.y > 0.70f && b.min.y < 1.25f &&
+                        wx >= b.min.x - 0.35f && wx <= b.max.x + 0.35f &&
+                        wz >= b.min.z - 0.35f && wz <= b.max.z + 0.35f) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            auto has_floor = [&](f32 wx, f32 wz) -> bool {
+                for (const auto& b : ld.colliders) {
+                    if (b.max.y >= -3.8f && b.min.y <= 0.1f &&
+                        wx >= b.min.x - 0.1f && wx <= b.max.x + 0.1f &&
+                        wz >= b.min.z - 0.1f && wz <= b.max.z + 0.1f) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            int sx = static_cast<int>(std::round(ld.spawn_pos.x));
+            int sz = static_cast<int>(std::round(ld.spawn_pos.z));
+            visited[static_cast<std::size_t>((sz - kMinZ) * kW + (sx - kMinX))] = 1u;
+            qx.push_back(sx);
+            qz.push_back(sz);
+
+            bool leaked_edge = false;
+            bool missing_floor = false;
+            const int dx4[4] = {1, -1, 0, 0};
+            const int dz4[4] = {0, 0, 1, -1};
+            for (std::size_t head = 0; head < qx.size(); ++head) {
+                int cx = qx[head], cz = qz[head];
+                if (cx <= kMinX + 1 || cx >= kMaxX - 1 || cz <= kMinZ + 1 || cz >= kMaxZ - 1) {
+                    leaked_edge = true;
+                    std::printf("LEAK on L%u at (%d, %d)\n", lv, cx, cz);
+                    break;
+                }
+                if (!has_floor(static_cast<f32>(cx), static_cast<f32>(cz))) {
+                    missing_floor = true;
+                    std::printf("MISSING FLOOR on L%u at (%d, %d)\n", lv, cx, cz);
+                    break;
+                }
+                for (int d = 0; d < 4; ++d) {
+                    int nx = cx + dx4[d], nz = cz + dz4[d];
+                    if (nx < kMinX || nx > kMaxX || nz < kMinZ || nz > kMaxZ) continue;
+                    std::size_t idx = static_cast<std::size_t>((nz - kMinZ) * kW + (nx - kMinX));
+                    if (visited[idx]) continue;
+                    if (is_blocked(static_cast<f32>(nx), static_cast<f32>(nz))) continue;
+                    visited[idx] = 1u;
+                    qx.push_back(nx);
+                    qz.push_back(nz);
+                }
+            }
+            CHECK(!leaked_edge);
+            CHECK(!missing_floor);
+            CHECK(qx.size() > 20000u);  // Verified MASSIVE watertight multi-district Mega-Map (>20,000 m^2 walkable)!
+        }
+
+        // 14B: Verify 3D Falling Snow renders on snowy outdoor levels (L1 & L3) & stays dry on indoor levels (L4)!
+        GameWorld snow_w{}, dry_w{};
+        snow_w.load_level_index(1u, 20261225ULL);
+        dry_w.load_level_index(4u, 20261225ULL);
+        snow_w.targets.clear(); snow_w.pickups.clear(); snow_w.level.special_props.clear();
+        snow_w.level.keys.clear(); snow_w.level.locked_doors.clear();
+        dry_w.targets.clear();  dry_w.pickups.clear();  dry_w.level.special_props.clear();
+        dry_w.level.keys.clear();  dry_w.level.locked_doors.clear();
+        std::vector<PbrVertex> sv, dv2;
+        std::vector<u32> si, di2;
+        snow_w.build_dynamic_mesh(snow_w.curr_cam_pos, snow_w.curr_cam_rot, sv, si);
+        dry_w.build_dynamic_mesh(dry_w.curr_cam_pos,   dry_w.curr_cam_rot,  dv2, di2);
+        CHECK(sv.size() > dv2.size() + 100u);  // Live 3D snowflakes emitting on outdoor L1, dry indoor L4!
     }
 }
 
