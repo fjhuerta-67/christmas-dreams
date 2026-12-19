@@ -1689,8 +1689,8 @@ void sculpt_pinata(
                           {1.0f, 0.86f, 0.28f}, MAT_ORNAMENT_BRASS, 2.4f);
     }
 
-    // Swinging tilted local basis for authentic rope-pendulum physics when whacked!
-    Vec3 up = normalize_or(Vec3{swing_x * 0.45f, 1.0f, swing_z * 0.45f}, {0.0f, 1.0f, 0.0f});
+    // Swinging tilted local basis for dramatic rope-pendulum whip when struck by any weapon!
+    Vec3 up = normalize_or(Vec3{swing_x * 0.72f, 1.0f, swing_z * 0.72f}, {0.0f, 1.0f, 0.0f});
     Vec3 r0{std::cos(spin_rad), 0.0f, -std::sin(spin_rad)};
     Vec3 rt = normalize_or(r0 - up * dot(r0, up), {1.0f, 0.0f, 0.0f});
     Vec3 fw = normalize_or(cross(up, rt), {0.0f, 0.0f, 1.0f});

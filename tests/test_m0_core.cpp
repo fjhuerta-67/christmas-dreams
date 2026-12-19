@@ -2386,10 +2386,11 @@ void test_m10_pinata_party_elevators_and_ammo() {
     aw.step(fire_in, cfg);
     CHECK(aw.targets[0].is_ally && aw.pickups.size() > pk_before && aw.pickups.back().one_shot);
 
-    // 4. Verify Full Mexican Posada Pinata Party Lifecycle (Switch -> Arena Collapse -> Total Truce Crowd -> Burst Loot + 10s Invincibility -> Safe Restore!)
+    // 4. Verify Whole-World Mexican Posada Pinata Party (All 6 Requirements: Whole-World Collapse -> Drag to Center + All Dance -> Hit Movement -> Full Loot Drop -> Pickup Phase -> 5s Invincible Return!)
     GameWorld pw{};
     pw.load_level_index(1u, 20261225ULL);
     const std::size_t col_before = pw.active_colliders.size();
+    const Vec3 wc = pw.pinata_world_center();
     Vec3 sw_pos{};
     bool found_sw = false;
     for (const auto& sp : pw.level.special_props) {
@@ -2397,63 +2398,84 @@ void test_m10_pinata_party_elevators_and_ammo() {
     }
     CHECK(found_sw);
 
-    // Trigger the Pinata Star Switch by shooting it from 5m away!
+    // Record a far-away enemy's original position (140m+ away!) before triggering the Pinata!
+    CHECK(!pw.targets.empty());
+    std::size_t far_idx = 0;
+    f32 far_d = 0.0f;
+    for (std::size_t ti = 0; ti < pw.targets.size(); ++ti) {
+        f32 d = length(Vec3{pw.targets[ti].pos.x - wc.x, 0.0f, pw.targets[ti].pos.z - wc.z});
+        if (d > far_d) { far_d = d; far_idx = ti; }
+    }
+    const Vec3 far_orig_pos = pw.targets[far_idx].pos;
+    CHECK(far_d > 50.0f);
+
+    // Trigger the Pinata Star Switch by shooting it!
     pw.fps.reset({sw_pos.x, 0.65f, sw_pos.z + 5.0f}, 0.0f);
     pw.fps.pitch = 0.0f;
     pw.step(idle, cfg);
     pw.active_weapon = WeaponSlot::ChristmasFlute;
     pw.step(fire_in, cfg);
     CHECK(pw.pinata_phase == PinataPhase::Party && pw.pinata_active());
-    CHECK(pw.active_colliders.size() < col_before);  // Interior arena walls physically collapsed!
+    // 1. Whole world's walls collapsed physically (only floor slabs + outer safety horizon remain!)
+    CHECK(pw.active_colliders.size() < 25u && pw.active_colliders.size() < col_before / 5u);
 
-    // Place a hostile GigglyElf 8m away and step 90 ticks -> verify Total Truce (0 damage), crowd approaches & whacks Pinata!
-    pw.targets.clear();
-    TargetEntity dancer{};
-    dancer.kind       = CastKind::GigglyElf;
-    dancer.max_joy    = 80.0f;
-    dancer.radius     = 0.85f;
-    dancer.patrol_amp = 4.0f;
-    dancer.base_pos   = {sw_pos.x + 9.0f, 0.65f, sw_pos.z};
-    dancer.pos        = dancer.base_pos;
-    dancer.alerted    = true;
-    pw.targets.push_back(dancer);
-    f32 elf_d0 = length(Vec3{pw.targets[0].pos.x - sw_pos.x, 0.0f, pw.targets[0].pos.z - sw_pos.z});
-    for (int i = 0; i < 120; ++i) pw.step(idle, cfg);
-    f32 elf_d1 = length(Vec3{pw.targets[0].pos.x - sw_pos.x, 0.0f, pw.targets[0].pos.z - sw_pos.z});
-    CHECK(pw.crumb_meter > 99.5f);       // 100% Truce: zero damage!
-    CHECK(elf_d1 < elf_d0 - 2.0f);       // Enemy rushed toward the Pinata to hit it!
-    CHECK(pw.pinata_hp < pw.pinata_max_hp);  // Crowd actively whacked the Pinata!
+    // Step 100 ticks (~1.67s) -> Pinata dragged to center of the world & EVERY enemy (even far_idx!) is dancing around it!
+    for (int i = 0; i < 100; ++i) pw.step(idle, cfg);
+    CHECK(pw.pinata_drag_t >= 0.99f);
+    CHECK(length(Vec3{pw.pinata_pos.x - wc.x, 0.0f, pw.pinata_pos.z - wc.z}) < 4.0f);
+    f32 far_now_d = length(Vec3{pw.targets[far_idx].pos.x - wc.x, 0.0f, pw.targets[far_idx].pos.z - wc.z});
+    CHECK(far_now_d < 22.0f);         // Even the farthest enemy in the world is now dancing around world center!
+    CHECK(pw.crumb_meter > 99.5f);    // 100% Truce: zero damage!
 
-    // Verify GPU arena-collapse byte packed in flags_pad[3] bits 24..31 + Pinata mesh & Fiesta HUD bar render cleanly!
+    // Verify GPU whole-world collapse byte packed, ghost RT occluders cleared (counts[1]==0), dynamic keep-tag (+100) applied!
     SceneUniforms pu{};
     pw.fill_scene_uniforms(cfg, pw.curr_cam_pos, pw.curr_cam_rot, 1.777f, true, 0u, pu);
-    CHECK(((pu.flags_pad[3] >> 24u) & 0xFFu) > 200u);
+    CHECK(((pu.flags_pad[3] >> 24u) & 0xFFu) > 200u && pu.counts[1] == 0u);
     std::vector<PbrVertex> dv;
     std::vector<u32> di;
     pw.build_dynamic_mesh(pw.curr_cam_pos, pw.curr_cam_rot, dv, di, 1.0f);
     CHECK(dv.size() > 120u);
+    bool tagged_dyn = false;
+    for (const auto& v : dv) if (v.rough_hint > 50.0f) { tagged_dyn = true; break; }
+    CHECK(tagged_dyn);
+
+    // 3. Each weapon hit dramatically whips, bounces & spins the Pinata!
+    f32 hp_before = pw.pinata_hp;
+    pw.whack_pinata(25.0f, pw.fps.pos, true);
+    CHECK(pw.pinata_hp < hp_before);
+    CHECK((std::fabs(pw.pinata_swing_vx) + std::fabs(pw.pinata_swing_vz)) > 4.0f);
+    CHECK(pw.pinata_spin_vel > 10.0f && pw.pinata_jolt_y > 0.3f);
+
+    // 4. Breaking the Pinata enters PinataPhase::Loot and drops ALL power-ups, candy, ammo, life, armor & jetpack!
+    pw.whack_pinata(200.0f, pw.fps.pos, true);
+    CHECK(pw.pinata_phase == PinataPhase::Loot && pw.pinata_active());
     UiState pui{};
     std::vector<UiVertex> huv;
     build_hud_and_menu_ui(pw, cfg, pui, 1.777f, 120.0f, "HDR10", huv);
     CHECK(huv.size() > 500u);
-
-    // Burst the Pinata -> drops Extra Life (GoldenStarCookie), Ammo & Special Items + grants 10s Invincibility & Recovery!
-    pw.whack_pinata(200.0f, pw.fps.pos, true);
-    CHECK(pw.pinata_phase == PinataPhase::Recover && !pw.pinata_active());
-    CHECK(pw.invincible_timer >= 9.9f && pw.pinata_recover_timer >= 9.9f);
-    bool dropped_life = false, dropped_ammo = false, dropped_special = false;
+    bool dropped_life = false, dropped_ammo = false, dropped_milk = false, dropped_shield = false, dropped_belt = false, dropped_magnet = false, dropped_jet = false;
     for (const auto& pk : pw.pickups) {
-        if (!pk.one_shot || !pk.active) continue;
-        if (pk.kind == PickupKind::GoldenStarCookie)   dropped_life = true;
-        if (pk.kind == PickupKind::PeppermintCandyJar) dropped_ammo = true;
-        if (pk.kind == PickupKind::SpringBootsBox || pk.kind == PickupKind::SuperHotCocoa || pk.kind == PickupKind::MagnetStarCharm) dropped_special = true;
+        if (!pk.pinata_drop || !pk.active) continue;
+        if (pk.kind == PickupKind::GoldenStarCookie)   dropped_life   = true;
+        if (pk.kind == PickupKind::PeppermintCandyJar) dropped_ammo   = true;
+        if (pk.kind == PickupKind::WarmMilkMug)        dropped_milk   = true;
+        if (pk.kind == PickupKind::FrostShieldBell)    dropped_shield = true;
+        if (pk.kind == PickupKind::SpringBootsBox || pk.kind == PickupKind::SuperHotCocoa || pk.kind == PickupKind::UltimateTreatJar) dropped_belt = true;
+        if (pk.kind == PickupKind::MagnetStarCharm)    dropped_magnet = true;
+        if (pk.kind == PickupKind::BubbleJetpack)      dropped_jet    = true;
     }
-    CHECK(dropped_life && dropped_ammo && dropped_special);
+    CHECK(dropped_life && dropped_ammo && dropped_milk && dropped_shield && dropped_belt && dropped_magnet && dropped_jet);
 
-    // Step through 10s recovery -> walls smoothly rise back up & active_colliders fully restored!
-    for (int i = 0; i < 650; ++i) pw.step(idle, cfg);
+    // 5 & 6. Finish Loot phase -> enters PinataPhase::Recover with 5s Invincibility, returns ALL enemies & rises world walls!
+    for (int i = 0; i < 600 && pw.pinata_phase == PinataPhase::Loot; ++i) pw.step(idle, cfg);
+    CHECK(pw.pinata_phase == PinataPhase::Recover);
+    CHECK(pw.invincible_timer >= 4.9f && pw.pinata_recover_timer >= 4.9f);
+
+    // Step through 5s recovery -> walls fully restored & far enemy returned to its exact original map position!
+    for (int i = 0; i < 340; ++i) pw.step(idle, cfg);
     CHECK(pw.pinata_phase == PinataPhase::Idle && pw.pinata_collapse_t < 0.01f);
     CHECK(pw.active_colliders.size() == col_before);
+    CHECK(length(pw.targets[far_idx].pos - far_orig_pos) < 3.5f);
 }
 
 }  // namespace

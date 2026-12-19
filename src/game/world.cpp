@@ -286,16 +286,24 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     low_crumb_tv_alert  = false;
     ambush_spike_timer  = 0.0f;
-    pinata_phase         = PinataPhase::Idle;
-    pinata_drop_t        = 0.0f;
-    pinata_collapse_t    = 0.0f;
-    pinata_hp            = 100.0f;
-    pinata_max_hp        = 100.0f;
-    pinata_swing_x       = pinata_swing_z = pinata_swing_vx = pinata_swing_vz = 0.0f;
-    pinata_hit_flash     = 0.0f;
-    pinata_recover_timer = 0.0f;
-    pinata_crowd_hit_cd  = 0.0f;
-    pinata_bump_cd       = 0.0f;
+    pinata_phase              = PinataPhase::Idle;
+    pinata_player_pull_t      = 1.0f;
+    pinata_drag_t             = 0.0f;
+    pinata_drop_t             = 0.0f;
+    pinata_collapse_t         = 0.0f;
+    pinata_hp                 = 100.0f;
+    pinata_max_hp             = 100.0f;
+    pinata_swing_x            = pinata_swing_z = pinata_swing_vx = pinata_swing_vz = 0.0f;
+    pinata_spin_angle         = 0.0f;
+    pinata_spin_vel           = 2.4f;
+    pinata_jolt_y             = 0.0f;
+    pinata_hit_flash          = 0.0f;
+    pinata_loot_timer         = 0.0f;
+    pinata_loot_elapsed       = 0.0f;
+    pinata_recover_timer      = 0.0f;
+    pinata_crowd_hit_cd       = 0.0f;
+    pinata_bump_cd            = 0.0f;
+    pinata_colliders_restored = true;
     nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
@@ -1114,8 +1122,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // Detect reaching Exit Candy Gate in FPS mega-maps (REQUIRES all level keys + Boss + Exit Sanctum Guardians befriended!)
-    if (level.has_exit && !exit_gate_reached && party.role == PartyRole::Off && length(player_pos - level.exit_pos) <= 4.5f) {
+    // Detect reaching Exit Candy Gate in FPS mega-maps (REQUIRES all level keys + Boss + Exit Sanctum Guardians befriended; paused during Pinata Party!)
+    if (level.has_exit && !exit_gate_reached && party.role == PartyRole::Off && pinata_phase == PinataPhase::Idle && length(player_pos - level.exit_pos) <= 4.5f) {
         u8 req_keys = 0u;
         for (const auto& ks : level.keys) req_keys |= static_cast<u8>(1u << static_cast<u8>(ks.color));
         bool missing_keys = ((keys_owned_mask & req_keys) != req_keys);
@@ -1286,52 +1294,107 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
     }
 
-    // M10 MEXICAN POSADA PINATA PARTY UPDATE ("¡Dale, Dale, Dale!" — Arena Collapse, Swinging Star Pinata & 10s Recovery!)
+    // M10.1 WHOLE-WORLD MEXICAN POSADA PINATA PARTY ("¡Dale, Dale, Dale!"):
+    //   Party   -> Entire world's walls collapse, Pinata drags to world center, EVERY enemy dances around it, hits whip/break it!
+    //   Loot    -> Pinata bursts into ALL power-ups, candy, ammo & extra life; player picks them up!
+    //   Recover -> 5 seconds of invincibility while ALL enemies return to their posts & whole world's walls rise back up!
     pinata_hit_flash    = max_val(0.0f, pinata_hit_flash - kSimDt * 3.8f);
     pinata_crowd_hit_cd = max_val(0.0f, pinata_crowd_hit_cd - kSimDt);
     pinata_bump_cd      = max_val(0.0f, pinata_bump_cd - kSimDt);
+    pinata_jolt_y       = max_val(0.0f, pinata_jolt_y - kSimDt * 3.6f);
+    pinata_spin_vel     = lerp_val(pinata_spin_vel, 2.5f, min_val(1.0f, kSimDt * 3.2f));
+    pinata_spin_angle  += pinata_spin_vel * kSimDt;
     if (pinata_phase == PinataPhase::Party) {
-        pinata_collapse_t = min_val(1.0f, pinata_collapse_t + kSimDt * 1.15f);
-        pinata_drop_t     = min_val(1.0f, pinata_drop_t + kSimDt * 1.25f);
-        // Damped 2D rope-pendulum physics when whacked by you or the laughing crowd!
-        pinata_swing_vx += (-18.0f * pinata_swing_x - 3.2f * pinata_swing_vx) * kSimDt;
-        pinata_swing_vz += (-18.0f * pinata_swing_z - 3.2f * pinata_swing_vz) * kSimDt;
-        pinata_swing_x   = clamp_val(pinata_swing_x + pinata_swing_vx * kSimDt, -1.6f, 1.6f);
-        pinata_swing_z   = clamp_val(pinata_swing_z + pinata_swing_vz * kSimDt, -1.6f, 1.6f);
-        f32 drop_s       = pinata_drop_t * pinata_drop_t * (3.0f - 2.0f * pinata_drop_t);
-        f32 hang_y       = (level.mode == LevelMode::OnFootFPS) ? (pinata_anchor_pos.y - drop_s * 11.8f)
-                                                                : (pinata_anchor_pos.y - drop_s * 7.0f);
-        pinata_pos = {
-            pinata_anchor_pos.x + pinata_swing_x * 1.45f,
-            hang_y + std::sin(sim_time * 3.2f) * 0.22f,
-            pinata_anchor_pos.z + pinata_swing_z * 1.45f
-        };
-        // Player can whack the Pinata by jumping/running into it OR shooting it with ANY weapon!
-        if (pinata_bump_cd <= 0.0f && pinata_drop_t > 0.65f && length(player_pos - pinata_pos) <= 3.1f) {
-            pinata_bump_cd = 0.48f;
-            whack_pinata(14.0f, player_pos, true);
+        pinata_collapse_t = min_val(1.0f, pinata_collapse_t + kSimDt * 1.20f);
+        pinata_drag_t     = min_val(1.0f, pinata_drag_t + kSimDt * 0.85f);
+        pinata_drop_t     = min_val(1.0f, pinata_drop_t + kSimDt * 1.10f);
+        // Smoothly glide player into the front-row fiesta ring when triggered from a distant wing!
+        if (pinata_player_pull_t < 1.0f) {
+            pinata_player_pull_t = min_val(1.0f, pinata_player_pull_t + kSimDt * 1.10f);
+            f32 pt = pinata_player_pull_t * pinata_player_pull_t * (3.0f - 2.0f * pinata_player_pull_t);
+            Vec3 p_now = lerp(pinata_player_pull_start, pinata_player_pull_goal, pt);
+            if (level.mode == LevelMode::OnFootFPS) {
+                fps.pos = p_now;
+                fps.vel = {};
+                fps.grounded = true;
+                curr_body_pos = fps.pos;
+                curr_cam_pos  = fps.eye_position();
+            } else {
+                dof6.pos = p_now;
+                dof6.vel = {};
+                curr_body_pos = dof6.pos;
+                curr_cam_pos  = dof6.pos;
+            }
+            player_pos = p_now;
         }
+        // High-energy damped 2D rope-pendulum whip physics so EVERY weapon hit visibly knocks & spins the Pinata!
+        pinata_swing_vx += (-15.0f * pinata_swing_x - 2.1f * pinata_swing_vx) * kSimDt;
+        pinata_swing_vz += (-15.0f * pinata_swing_z - 2.1f * pinata_swing_vz) * kSimDt;
+        pinata_swing_x   = clamp_val(pinata_swing_x + pinata_swing_vx * kSimDt, -2.4f, 2.4f);
+        pinata_swing_z   = clamp_val(pinata_swing_z + pinata_swing_vz * kSimDt, -2.4f, 2.4f);
+        f32 drag_s       = pinata_drag_t * pinata_drag_t * (3.0f - 2.0f * pinata_drag_t);
+        f32 drop_s       = pinata_drop_t * pinata_drop_t * (3.0f - 2.0f * pinata_drop_t);
+        Vec3 cur_anchor  = lerp(pinata_start_pos, pinata_anchor_pos, drag_s);
+        f32 hang_y       = (level.mode == LevelMode::OnFootFPS) ? (cur_anchor.y - drop_s * 11.7f)
+                                                                : (cur_anchor.y - drop_s * 7.5f);
+        pinata_pos = {
+            cur_anchor.x + pinata_swing_x * 1.45f,
+            hang_y + std::sin(sim_time * 3.6f) * 0.24f + pinata_jolt_y,
+            cur_anchor.z + pinata_swing_z * 1.45f
+        };
+        // Player can also whack the Pinata by jumping/running into it OR shooting it with ANY weapon!
+        if (pinata_bump_cd <= 0.0f && pinata_drop_t > 0.50f && length(player_pos - pinata_pos) <= 3.3f) {
+            pinata_bump_cd = 0.45f;
+            whack_pinata(20.0f, player_pos, true);
+        }
+    } else if (pinata_phase == PinataPhase::Loot) {
+        pinata_drop_t       = max_val(0.0f, pinata_drop_t - kSimDt * 3.2f);
+        pinata_collapse_t   = 1.0f;
+        pinata_loot_elapsed += kSimDt;
+        pinata_loot_timer    = max_val(0.0f, pinata_loot_timer - kSimDt);
+        invincible_timer     = max_val(invincible_timer, 1.5f);  // Safe while picking up the Pinata candy & power-ups!
     } else if (pinata_phase == PinataPhase::Recover) {
-        pinata_drop_t        = max_val(0.0f, pinata_drop_t - kSimDt * 2.5f);
+        pinata_drop_t        = 0.0f;
         pinata_recover_timer = max_val(0.0f, pinata_recover_timer - kSimDt);
-        // Begin smoothly raising the collapsed arena walls back up during the final 1.2s of recovery!
-        if (pinata_recover_timer < 1.2f) {
-            pinata_collapse_t = clamp_val(pinata_recover_timer / 1.2f, 0.0f, 1.0f);
+        // Smoothly raise the whole world's walls & glide ALL enemies back to their original posts during the first 1.4s!
+        if (pinata_recover_timer > 3.6f) {
+            pinata_collapse_t = clamp_val((pinata_recover_timer - 3.6f) / 1.4f, 0.0f, 1.0f);
+            f32 ret_a = clamp_val(kSimDt * 4.5f, 0.0f, 1.0f);
+            for (auto& tg : targets) {
+                if (tg.pinata_has_saved) {
+                    tg.pos = lerp(tg.pos, tg.pinata_saved_pos, ret_a);
+                }
+            }
+        } else if (!pinata_colliders_restored) {
+            pinata_collapse_t         = 0.0f;
+            pinata_colliders_restored = true;
+            for (auto& tg : targets) {
+                if (tg.pinata_has_saved) {
+                    tg.pos             = tg.pinata_saved_pos;
+                    tg.alerted         = false;
+                    tg.ai_state        = EnemyAiState::RoomGuard;
+                    tg.attack_cooldown = 2.0f;
+                }
+            }
+            rebuild_active_colliders();
+            // Safety push-out so neither Gingerbread Man nor any enemy can ever get trapped inside a rising wall!
+            for (int pass = 0; pass < 3; ++pass) {
+                for (const auto& box : active_colliders) {
+                    Vec3 n{};
+                    if (level.mode == LevelMode::OnFootFPS) push_sphere_out_of_aabb(fps.pos, fps.radius, box, n);
+                    else                                    push_sphere_out_of_aabb(dof6.pos, dof6.radius, box, n);
+                    for (auto& tg : targets) {
+                        if (!tg.is_ally && tg.patrol_amp > 0.01f) push_sphere_out_of_aabb(tg.pos, tg.radius, box, n);
+                    }
+                }
+            }
         }
         if (pinata_recover_timer <= 0.0f) {
             pinata_phase      = PinataPhase::Idle;
             pinata_collapse_t = 0.0f;
-            rebuild_active_colliders();
-            // Safety push-out so neither Gingerbread Man nor any enemy can get trapped when arena walls rise back up!
-            for (const auto& box : active_colliders) {
-                Vec3 n{};
-                if (level.mode == LevelMode::OnFootFPS) push_sphere_out_of_aabb(fps.pos, fps.radius, box, n);
-                for (auto& tg : targets) {
-                    if (!tg.is_ally && tg.patrol_amp > 0.01f) push_sphere_out_of_aabb(tg.pos, tg.radius, box, n);
-                }
-            }
-            std::snprintf(pickup_banner, sizeof(pickup_banner), "FIESTA OVER! EVERYONE IS BACK IN ACTION!");
-            pickup_banner_timer = 2.6f;
+            for (auto& tg : targets) tg.pinata_has_saved = false;
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "FIESTA OVER! ENEMIES ARE BACK IN ACTION!");
+            pickup_banner_timer = 2.8f;
         }
     }
     // Howling swirling Polar Wind across Atmos surround & ceiling height channels during Blizzard Snowstorm!
@@ -1549,6 +1612,23 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH STAR MAGNET! 15S LOOT PULL + 2X SCORE!");
                     break;
             }
+        }
+    }
+
+    // M10.1 Finish Loot-Grab phase cleanly once player picks up all collectible Pinata drops (or timer expires) -> 5s Invincibility + Return All Enemies!
+    if (pinata_phase == PinataPhase::Loot) {
+        u32 collectible_left = 0u;
+        for (const auto& pk : pickups) {
+            if (pk.active && pk.pinata_drop && can_collect_pickup(pk.kind)) ++collectible_left;
+        }
+        if ((pinata_loot_elapsed >= 1.25f && collectible_left == 0u) || pinata_loot_timer <= 0.0f) {
+            pinata_phase         = PinataPhase::Recover;
+            pinata_recover_timer = 5.0f;
+            invincible_timer     = max_val(invincible_timer, 5.0f);
+            face_happy_timer     = 2.2f;
+            pickup_banner_timer  = 3.4f;
+            emit_sfx(SfxKind::TreatJarShimmer, player_pos, {}, 1.05f, 1.12f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "5S INVINCIBLE! WORLD & ENEMIES RETURNING!");
         }
     }
 
@@ -1836,48 +1916,50 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             continue;
         }
 
-        // Keep stationary targets pinned for deterministic aiming tests (patrol_amp == 0.0f) or initial 0.7s spawn grace.
-        if (t.patrol_amp <= 0.01f) continue;
-
-        // M10 MEXICAN POSADA PINATA PARTY TRUCE & 10-SECOND DIZZY RECOVERY!
-        // Everyone forgets they are enemies, gathers around the glittering Pinata & whacks it alongside you!
-        if (pinata_phase == PinataPhase::Party) {
-            Vec3 to_pin = pinata_pos - t.pos;
-            bool flyer  = is_6dof_lvl || t.kind == CastKind::Pterodactyl || t.kind == CastKind::NastyBird ||
-                          t.kind == CastKind::NutcrackerMech || t.kind == CastKind::FrostOwlQueen;
-            if (!flyer) to_pin.y = 0.0f;
-            if (length(to_pin) < 64.0f) {
-                t.ai_state = EnemyAiState::Patrol;
-                t.laugh_phase += kSimDt * 9.5f;
-                f32 ang  = static_cast<f32>(i) * 1.37f + sim_time * 0.55f;
-                f32 ring = is_boss_cast(t.kind) ? 5.0f : 3.2f;
-                Vec3 goal = pinata_pos + Vec3{std::cos(ang) * ring, flyer ? 0.6f : (t.pos.y - pinata_pos.y), std::sin(ang) * ring};
-                Vec3 step_d = goal - t.pos;
-                if (!flyer) step_d.y = 0.0f;
-                f32 sd = length(step_d);
-                if (sd > 0.35f) {
-                    f32 spd = flyer ? 11.0f : 7.8f;
-                    Vec3 mv = step_d * (min_val(sd, spd * kSimDt) / sd);
-                    if (is_boss_cast(t.kind) && flyer) t.pos += mv;
-                    else move_enemy_solid(t.pos, t.radius, mv, active_colliders, flyer);
-                }
+        // M10.1 WHOLE-WORLD PINATA PARTY: EVERY ENEMY IN THE LEVEL DANCES AROUND THE PINATA AT WORLD CENTER!
+        if (pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot) {
+            bool flyer = is_6dof_lvl || t.kind == CastKind::Pterodactyl || t.kind == CastKind::NastyBird ||
+                         t.kind == CastKind::NutcrackerMech || t.kind == CastKind::FrostOwlQueen;
+            t.ai_state     = EnemyAiState::Patrol;
+            t.laugh_phase += kSimDt * 11.0f;
+            Vec3 fiesta_c  = pinata_anchor_pos;
+            const u32 ring_id   = static_cast<u32>(i % 4u);
+            const f32 base_ring = (pinata_phase == PinataPhase::Loot) ? 14.5f : 5.8f;
+            const f32 ring_r    = is_boss_cast(t.kind) ? (base_ring + 3.2f) : (base_ring + static_cast<f32>(ring_id) * 3.6f);
+            const f32 dir_sign  = ((ring_id & 1u) == 0u) ? 1.0f : -1.0f;
+            const f32 orbit_ang = static_cast<f32>(i) * 1.17f + sim_time * (0.95f + 0.14f * static_cast<f32>(ring_id)) * dir_sign;
+            f32 goal_y = flyer ? (pinata_pos.y + std::sin(sim_time * 2.6f + static_cast<f32>(i)) * 3.2f) : 0.65f;
+            Vec3 goal{fiesta_c.x + std::cos(orbit_ang) * ring_r, goal_y, fiesta_c.z + std::sin(orbit_ang) * ring_r};
+            Vec3 step_d = goal - t.pos;
+            if (!flyer) step_d.y = 0.0f;
+            f32 sd = length(step_d);
+            if (sd > 0.25f) {
+                f32 spd = (sd > 20.0f) ? 26.0f : (flyer ? 13.5f : 10.5f);
+                Vec3 mv = step_d * (min_val(sd, spd * kSimDt) / sd);
+                if (flyer || sd > 20.0f) t.pos += mv;
+                else move_enemy_solid(t.pos, t.radius, mv, active_colliders, false);
+                if (!flyer) t.pos.y = 0.65f;
+            }
+            // Inner-ring dancers periodically cheer & whack the Pinata (leaving >= 15 HP so YOU get the big final smash!)
+            if (pinata_phase == PinataPhase::Party && ring_id == 0u && pinata_drop_t > 0.65f &&
+                pinata_drag_t > 0.85f && pinata_crowd_hit_cd <= 0.0f && pinata_hp > 18.0f) {
                 Vec3 d_now = pinata_pos - t.pos;
                 if (!flyer) d_now.y = 0.0f;
-                if (pinata_drop_t > 0.55f && pinata_crowd_hit_cd <= 0.0f && length(d_now) <= (ring + 2.4f)) {
-                    pinata_crowd_hit_cd = 0.72f;
-                    whack_pinata(5.5f, t.pos, false);
+                if (length(d_now) <= (ring_r + 3.0f)) {
+                    pinata_crowd_hit_cd = 0.95f;
+                    whack_pinata(min_val(4.5f, pinata_hp - 15.0f), t.pos, false);
                 }
-                continue;
             }
+            continue;
         } else if (pinata_phase == PinataPhase::Recover) {
-            Vec3 to_pin = pinata_pos - t.pos;
-            if (!is_6dof_lvl) to_pin.y = 0.0f;
-            if (length(to_pin) < 64.0f) {
-                t.ai_state = EnemyAiState::Stunned;
-                t.laugh_phase += kSimDt * 3.5f;
-                continue;
-            }
+            // Returning to original posts during the 5s invincibility window -> zero hostility!
+            t.ai_state     = EnemyAiState::RoomGuard;
+            t.laugh_phase += kSimDt * 3.0f;
+            continue;
         }
+
+        // Keep stationary targets pinned for deterministic aiming tests (patrol_amp == 0.0f) or initial 0.7s spawn grace.
+        if (t.patrol_amp <= 0.01f) continue;
 
         Vec3 to_p = player_pos - t.pos;
         Vec3 flat_to_p{to_p.x, 0.0f, to_p.z};
@@ -2238,11 +2320,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
             }
         }
-        if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.35f && length(pinata_pos - pos) <= kBlastR + 2.4f) {
-            whack_pinata(34.0f, pos, true);
+        if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.15f && length(pinata_pos - pos) <= kBlastR + 3.0f) {
+            whack_pinata(55.0f, pos, true);
         }
         // Confetti Grenade AoE shatters nearby Duke-3D Crackable Secret Walls immediately!
-        for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
             if (crack_broken[cw]) continue;
             Vec3 wc = (level.crack_walls[cw].box.min + level.crack_walls[cw].box.max) * 0.5f;
             if (length(wc - pos) <= kBlastR + 2.2f) {
@@ -2424,9 +2506,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                         wall_box_idx      = -1;
                     }
                 }
-            } else if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.30f) {
+            } else if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.10f) {
                 f32 t = 0.0f;
-                if (ray_vs_sphere(origin, dir, best_t, pinata_pos, 2.45f, t)) {
+                if (ray_vs_sphere(origin, dir, best_t, pinata_pos, 2.75f, t)) {
                     best_t          = t;
                     hit_pinata_body = true;
                     hit_idx         = -1;
@@ -2463,14 +2545,14 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 start_pinata_party(sp.pos, sp.disco_anchor_y);
                 any_hit = true;
             } else if (hit_pinata_body) {
-                f32 pdmg = (active_weapon == WeaponSlot::WhippedCreamLauncher) ? 42.0f
-                         : (active_weapon == WeaponSlot::PartyPopper)          ? 24.0f
-                         : (active_weapon == WeaponSlot::CandyThrower)         ? 15.0f : 12.0f;
+                f32 pdmg = (active_weapon == WeaponSlot::WhippedCreamLauncher) ? 100.0f
+                         : (active_weapon == WeaponSlot::PartyPopper)          ? 36.0f
+                         : (active_weapon == WeaponSlot::CandyThrower)         ? 25.0f : 20.0f;
                 whack_pinata(pdmg, origin, true);
                 any_hit = true;
             }
             // Direct-hit & BFG/Popper blast damage on Duke-3D Crackable Secret Walls!
-            for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+            for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
                 if (crack_broken[cw]) continue;
                 const Aabb& wb = level.crack_walls[cw].box;
                 Vec3 cl{clamp_val(impact.x, wb.min.x, wb.max.x), clamp_val(impact.y, wb.min.y, wb.max.y), clamp_val(impact.z, wb.min.z, wb.max.z)};
@@ -2644,39 +2726,42 @@ f32 GameWorld::current_crt_intensity() const {
 
 void GameWorld::rebuild_active_colliders() {
     active_colliders.clear();
-    active_colliders.reserve(level.colliders.size() + level.locked_doors.size() + level.crack_walls.size() + level.elevators.size());
-    const bool collapse_on = (pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Recover);
+    active_colliders.reserve(level.colliders.size() + level.locked_doors.size() + level.crack_walls.size() + level.elevators.size() + 8u);
+    const bool collapse_on = (pinata_phase != PinataPhase::Idle && !pinata_colliders_restored);
     const bool is_6dof_c   = (level.mode == LevelMode::Flight6DoF);
-    for (const auto& box : level.colliders) {
-        if (collapse_on) {
-            Vec3 ctr = (box.min + box.max) * 0.5f;
-            if (!is_6dof_c) {
-                // Collapse interior walls, hedges & houses within 34m of the Pinata Party (preserve floors, outer fortress walls & Exit Sanctum!).
-                if (box.max.y > 0.25f && box.max.y <= 7.80f) {
-                    f32 dx = ctr.x - pinata_anchor_pos.x;
-                    f32 dz = ctr.z - pinata_anchor_pos.z;
-                    f32 ex = ctr.x - level.exit_pos.x;
-                    f32 ez = ctr.z - level.exit_pos.z;
-                    if ((dx * dx + dz * dz) <= 34.0f * 34.0f && (ex * ex + ez * ez) > 15.0f * 15.0f) {
-                        continue;
-                    }
-                }
-            } else {
-                Vec3 ext = box.max - box.min;
-                f32 max_e = max_val(ext.x, max_val(ext.y, ext.z));
-                if (max_e < 28.0f && length(ctr - pinata_anchor_pos) <= 28.0f && length(ctr - level.exit_pos) > 18.0f) {
-                    continue;
-                }
+    if (collapse_on) {
+        if (!is_6dof_c) {
+            // Whole-World Collapse: remove EVERY wall/house/hedge/tower collider across the ENTIRE map!
+            // Keep floor slabs + add one continuous safety snowfloor & far outer horizon guards so nobody can fall into void!
+            for (const auto& box : level.colliders) {
+                if (box.max.y <= 0.25f) active_colliders.push_back(box);
             }
+            active_colliders.push_back({{-180.0f, -1.2f, -370.0f}, {180.0f, 0.0f, 150.0f}});
+            active_colliders.push_back({{-182.0f, -2.0f, -372.0f}, {-176.0f, 36.0f, 152.0f}});
+            active_colliders.push_back({{ 176.0f, -2.0f, -372.0f}, { 182.0f, 36.0f, 152.0f}});
+            active_colliders.push_back({{-182.0f, -2.0f, -372.0f}, { 182.0f, 36.0f, -366.0f}});
+            active_colliders.push_back({{-182.0f, -2.0f,  146.0f}, { 182.0f, 36.0f,  152.0f}});
+        } else {
+            // 6DoF Whole-World Collapse: remove ALL interior rock bulkheads -> open giant starry sky dome!
+            active_colliders.push_back({{-98.0f, -60.0f, -165.0f}, {-94.0f, 80.0f, 165.0f}});
+            active_colliders.push_back({{ 94.0f, -60.0f, -165.0f}, { 98.0f, 80.0f, 165.0f}});
+            active_colliders.push_back({{-98.0f, -60.0f, -165.0f}, { 98.0f, 80.0f,-161.0f}});
+            active_colliders.push_back({{-98.0f, -60.0f,  161.0f}, { 98.0f, 80.0f, 165.0f}});
+            active_colliders.push_back({{-98.0f, -62.0f, -165.0f}, { 98.0f,-56.0f, 165.0f}});
+            active_colliders.push_back({{-98.0f,  76.0f, -165.0f}, { 98.0f, 82.0f, 165.0f}});
         }
+        elev_collider_base = active_colliders.size();
+        return;
+    }
+    for (const auto& box : level.colliders) {
         active_colliders.push_back(box);
     }
-    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+    for (std::size_t d = 0; pinata_collapse_t < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] < 0.72f) {
             active_colliders.push_back(level.locked_doors[d].closed_box);
         }
     }
-    for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+    for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
         if (!crack_broken[cw]) {
             active_colliders.push_back(level.crack_walls[cw].box);
         }
@@ -2766,7 +2851,15 @@ bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos)
     return true;
 }
 
-void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos) {
+Vec3 GameWorld::pinata_world_center() const {
+    if (level.mode == LevelMode::Flight6DoF) {
+        return {0.0f, 12.0f, 0.0f};
+    }
+    // L1's grand Central Mega-Plaza is at z = -152 (88m x 80m); L2..L10 FPS Central Hub Plaza is at (0, 0, 0) (92m x 92m)!
+    return (level.level_index == 1u) ? Vec3{0.0f, 0.0f, -152.0f} : Vec3{0.0f, 0.0f, 0.0f};
+}
+
+void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata_drop) {
     // Reuse any already-collected one-shot slot so long runs stay cleanly bounded in memory!
     for (auto& pk : pickups) {
         if (pk.one_shot && !pk.active) {
@@ -2775,10 +2868,11 @@ void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos) {
             pk.cur_pos       = pos;
             pk.active        = true;
             pk.respawn_timer = 0.0f;
+            pk.pinata_drop   = is_pinata_drop;
             return;
         }
     }
-    if (pickups.size() < 96u) {
+    if (pickups.size() < 112u) {
         PickupEntity drop{};
         drop.kind          = kind;
         drop.base_pos      = pos;
@@ -2786,28 +2880,70 @@ void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos) {
         drop.active        = true;
         drop.respawn_timer = 0.0f;
         drop.one_shot      = true;
+        drop.pinata_drop   = is_pinata_drop;
         pickups.push_back(drop);
     }
 }
 
 void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
-    pinata_phase      = PinataPhase::Party;
-    f32 ay            = (level.mode == LevelMode::OnFootFPS) ? max_val(anchor_y, center.y + 13.5f)
-                                                             : max_val(anchor_y, center.y + 10.0f);
-    pinata_anchor_pos = {center.x, ay, center.z};
-    pinata_pos        = pinata_anchor_pos;
-    pinata_drop_t     = 0.0f;
-    pinata_collapse_t = 0.05f;
-    pinata_hp         = 100.0f;
-    pinata_max_hp     = 100.0f;
-    pinata_swing_x    = 0.42f;
-    pinata_swing_z    = -0.24f;
-    pinata_swing_vx   = 0.0f;
-    pinata_swing_vz   = 0.0f;
-    pinata_hit_flash  = 0.85f;
-    pinata_recover_timer = 0.0f;
-    pinata_crowd_hit_cd  = 1.25f;
-    pinata_bump_cd       = 0.45f;
+    (void)anchor_y;
+    const Vec3 wc     = pinata_world_center();
+    const bool is_fps = (level.mode == LevelMode::OnFootFPS);
+
+    pinata_phase              = PinataPhase::Party;
+    pinata_start_pos          = {center.x, center.y + (is_fps ? 10.5f : 6.0f), center.z};
+    pinata_anchor_pos         = {wc.x, wc.y + (is_fps ? 14.5f : 10.0f), wc.z};
+    pinata_pos                = pinata_start_pos;
+    pinata_drag_t             = 0.0f;
+    pinata_drop_t             = 0.0f;
+    pinata_collapse_t         = 0.06f;
+    pinata_hp                 = 100.0f;
+    pinata_max_hp             = 100.0f;
+    pinata_swing_x            = 0.55f;
+    pinata_swing_z            = -0.35f;
+    pinata_swing_vx           = 0.0f;
+    pinata_swing_vz           = 0.0f;
+    pinata_spin_angle         = 0.0f;
+    pinata_spin_vel           = 3.4f;
+    pinata_jolt_y             = 0.0f;
+    pinata_hit_flash          = 0.90f;
+    pinata_loot_timer         = 0.0f;
+    pinata_loot_elapsed       = 0.0f;
+    pinata_recover_timer      = 0.0f;
+    pinata_crowd_hit_cd       = 1.6f;
+    pinata_bump_cd            = 0.55f;
+    pinata_colliders_restored = false;
+
+    // Smoothly glide player into the front-row fiesta circle facing the world-center Pinata if far away!
+    Vec3 p_now = is_fps ? fps.pos : dof6.pos;
+    f32  d_wc  = length(Vec3{p_now.x - wc.x, 0.0f, p_now.z - wc.z});
+    if (d_wc > 15.0f) {
+        pinata_player_pull_start = p_now;
+        pinata_player_pull_goal  = is_fps ? Vec3{wc.x, 0.65f, wc.z + 11.5f} : Vec3{wc.x, wc.y, wc.z + 16.0f};
+        pinata_player_pull_t     = 0.0f;
+        if (is_fps) {
+            fps.yaw   = 0.0f;   // Face straight North (-Z) right at the glittering Pinata!
+            fps.pitch = 0.06f;
+        }
+    } else {
+        pinata_player_pull_t = 1.0f;
+    }
+
+    // Save EVERY non-ally enemy's original position across the entire world & bring EVERYONE around the Pinata to dance!
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        auto& t = targets[i];
+        if (t.is_ally) continue;
+        t.pinata_saved_pos = t.pos;
+        t.pinata_has_saved = true;
+        t.ai_state         = EnemyAiState::Patrol;
+        t.attack_cooldown  = 2.5f;
+        f32 dist_c = length(Vec3{t.pos.x - wc.x, 0.0f, t.pos.z - wc.z});
+        if (dist_c > 24.0f) {
+            f32 ang  = static_cast<f32>(i) * 1.17f;
+            f32 appr = 18.0f + static_cast<f32>(i % 4u) * 3.8f;
+            t.pos = {wc.x + std::cos(ang) * appr, is_fps ? 0.65f : (wc.y + static_cast<f32>(static_cast<int>(i % 5u) - 2) * 2.5f), wc.z + std::sin(ang) * appr};
+        }
+    }
 
     // Instant Total Truce: clear active hostile projectiles so nobody takes a stray hit!
     for (std::size_t pi = 0; pi < projectiles.size(); ) {
@@ -2821,30 +2957,30 @@ void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
     rebuild_active_colliders();
 
     if (confetti_bursts.size() < 12u) {
-        confetti_bursts.push_back({center + Vec3{0.0f, 2.2f, 0.0f}, 0.0f, 0.95f, static_cast<u32>(tick_count * 41u + 13u)});
+        confetti_bursts.push_back({wc + Vec3{0.0f, 2.8f, 0.0f}, 0.0f, 1.05f, static_cast<u32>(tick_count * 41u + 13u)});
     }
     static constexpr u32 kFiestaCols[5] = {0xFF1C7Eu, 0xFFE024u, 0x1EE8FFu, 0x22EE66u, 0xFF8818u};
-    for (int k = 0; k < 18 && eaten_crumbs.size() < 64u; ++k) {
+    for (int k = 0; k < 20 && eaten_crumbs.size() < 64u; ++k) {
         f32 az = static_cast<f32>(k) * 2.39996f;
-        f32 sp = 4.2f + static_cast<f32>(k % 4) * 1.6f;
+        f32 sp = 4.5f + static_cast<f32>(k % 4) * 1.8f;
         CrumbParticle cp{};
-        cp.pos     = center + Vec3{std::cos(az) * 1.4f, 1.4f, std::sin(az) * 1.4f};
-        cp.vel     = {std::cos(az) * sp, 5.2f + static_cast<f32>(k % 3) * 1.5f, std::sin(az) * sp};
+        cp.pos     = wc + Vec3{std::cos(az) * 1.6f, 1.6f, std::sin(az) * 1.6f};
+        cp.vel     = {std::cos(az) * sp, 5.4f + static_cast<f32>(k % 3) * 1.6f, std::sin(az) * sp};
         cp.radius  = 0.14f;
-        cp.max_age = 1.4f;
+        cp.max_age = 1.45f;
         cp.rgb     = kFiestaCols[k % 5];
         eaten_crumbs.push_back(cp);
     }
 
     add_score(500u, "PINATA PARTY!");
-    add_rumble(0.95f, 0.85f);
+    add_rumble(1.0f, 0.90f);
     blast_kick          = max_val(blast_kick, 1.0f);
-    face_happy_timer    = 2.6f;
-    pickup_banner_timer = 4.2f;
-    emit_sfx(SfxKind::WallCrumble, center, {}, 1.25f, 0.88f, false);
-    emit_sfx(SfxKind::HarpGlissando, center, {}, 0.95f, 1.05f, true);
-    emit_sfx(SfxKind::SecretFlourish, center, {}, 1.10f, 1.02f, true);
-    std::snprintf(pickup_banner, sizeof(pickup_banner), "PINATA PARTY! DALE, DALE, DALE! HIT THE PINATA!");
+    face_happy_timer    = 2.8f;
+    pickup_banner_timer = 4.4f;
+    emit_sfx(SfxKind::WallCrumble, wc, {}, 1.30f, 0.84f, true);
+    emit_sfx(SfxKind::HarpGlissando, wc, {}, 0.95f, 1.05f, true);
+    emit_sfx(SfxKind::SecretFlourish, wc, {}, 1.10f, 1.02f, true);
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "WHOLE WORLD COLLAPSED! DALE, DALE, DALE! SMASH THE PINATA!");
 }
 
 void GameWorld::whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player) {
@@ -2853,86 +2989,99 @@ void GameWorld::whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player) {
     Vec3 push = pinata_pos - from_pos;
     push.y = 0.0f;
     push = normalize_or(push, {1.0f, 0.0f, 0.0f});
-    f32 imp = clamp_val(dmg * 0.24f, 2.2f, 8.5f);
-    pinata_swing_vx = clamp_val(pinata_swing_vx + push.x * imp, -10.0f, 10.0f);
-    pinata_swing_vz = clamp_val(pinata_swing_vz + push.z * imp, -10.0f, 10.0f);
+    // Every weapon shot dramatically knocks, whips, bounces & spins the Pinata on its golden rope!
+    f32 imp = clamp_val(dmg * 0.45f, 5.2f, 16.0f);
+    pinata_swing_vx  = clamp_val(pinata_swing_vx + push.x * imp, -16.0f, 16.0f);
+    pinata_swing_vz  = clamp_val(pinata_swing_vz + push.z * imp, -16.0f, 16.0f);
+    pinata_spin_vel  = min_val(24.0f, pinata_spin_vel + (by_player ? 13.5f : 5.5f));
+    pinata_jolt_y    = min_val(1.15f, pinata_jolt_y + (by_player ? 0.68f : 0.28f));
     pinata_hit_flash = 1.0f;
 
     f32 progress = 1.0f - (pinata_hp / max_val(pinata_max_hp, 1.0f));
-    emit_sfx(SfxKind::PinataWhack, pinata_pos, {}, by_player ? 1.15f : 0.72f, 0.92f + progress * 0.30f, false);
+    emit_sfx(SfxKind::PinataWhack, pinata_pos, {}, by_player ? 1.20f : 0.72f, 0.90f + progress * 0.36f, false);
 
     static constexpr u32 kPaperCols[6] = {0xFF1C7Eu, 0xFFE024u, 0x1EE8FFu, 0x22EE66u, 0xFF2828u, 0xB832FFu};
-    for (int k = 0; k < 6 && eaten_crumbs.size() < 64u; ++k) {
-        f32 az = static_cast<f32>(k) * 1.0472f + sim_time * 7.0f;
+    const int shard_n = by_player ? 12 : 5;
+    for (int k = 0; k < shard_n && eaten_crumbs.size() < 64u; ++k) {
+        f32 az = static_cast<f32>(k) * (kTwoPi / static_cast<f32>(shard_n)) + sim_time * 7.0f;
         CrumbParticle cp{};
-        cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.8f, -0.2f, std::sin(az) * 0.8f};
-        cp.vel     = {std::cos(az) * 4.5f, 3.6f + static_cast<f32>(k % 3) * 1.2f, std::sin(az) * 4.5f};
-        cp.radius  = 0.11f;
-        cp.max_age = 1.15f;
+        cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.85f, -0.15f, std::sin(az) * 0.85f};
+        cp.vel     = {std::cos(az) * 5.2f, 4.0f + static_cast<f32>(k % 3) * 1.4f, std::sin(az) * 5.2f};
+        cp.radius  = 0.12f;
+        cp.max_age = 1.25f;
         cp.rgb     = kPaperCols[(k + static_cast<int>(tick_count)) % 6];
         eaten_crumbs.push_back(cp);
     }
 
     if (by_player) {
         trigger_hitmarker(pinata_hp <= 0.0f, false);
-        add_rumble(0.45f, 0.68f);
-        add_score(75u, "DALE! DALE!");
+        add_rumble(0.55f, 0.78f);
+        add_score(100u, "DALE! DALE!");
         face_happy_timer = 1.2f;
     }
 
     if (pinata_hp <= 0.0f) {
-        // GLORIOUS PINATA BURST: Confetti Explosion + Extra Life + Ammo + Special Belt Loot + 10s Invincibility!
-        pinata_phase         = PinataPhase::Recover;
-        pinata_recover_timer = 10.0f;
-        invincible_timer     = max_val(invincible_timer, 10.0f);
-        blast_kick           = 1.0f;
-        face_happy_timer     = 3.5f;
-        add_rumble(1.0f, 0.95f);
-        add_score(2500u, "PINATA BURST!");
-        emit_sfx(SfxKind::PinataBurst, pinata_pos, {}, 1.35f, 1.0f, false);
-        emit_sfx(SfxKind::HarpGlissando, pinata_pos, {}, 1.00f, 1.12f, true);
-        emit_sfx(SfxKind::SecretFlourish, pinata_pos, {}, 1.15f, 1.05f, true);
+        // GLORIOUS PINATA BREAK -> Enter Loot Phase so player scoops up ALL dropped candy, ammo, extra life & power-ups!
+        pinata_phase        = PinataPhase::Loot;
+        pinata_loot_timer   = 9.0f;
+        pinata_loot_elapsed = 0.0f;
+        invincible_timer    = max_val(invincible_timer, 9.0f);
+        blast_kick          = 1.0f;
+        face_happy_timer    = 3.5f;
+        add_rumble(1.0f, 1.0f);
+        add_score(2500u, "PINATA BROKEN!");
+        emit_sfx(SfxKind::PinataBurst, pinata_pos, {}, 1.40f, 1.0f, false);
+        emit_sfx(SfxKind::HarpGlissando, pinata_pos, {}, 1.00f, 1.14f, true);
+        emit_sfx(SfxKind::SecretFlourish, pinata_pos, {}, 1.18f, 1.05f, true);
 
-        for (int b = 0; b < 3 && confetti_bursts.size() < 12u; ++b) {
-            Vec3 off{static_cast<f32>(b - 1) * 1.8f, static_cast<f32>(b % 2) * 0.9f, (b == 1) ? 1.4f : -1.0f};
-            confetti_bursts.push_back({pinata_pos + off, 0.0f, 1.15f, static_cast<u32>(tick_count * 97u + b * 29u)});
+        for (int b = 0; b < 4 && confetti_bursts.size() < 14u; ++b) {
+            f32 ba = static_cast<f32>(b) * (kTwoPi * 0.25f);
+            Vec3 off{std::cos(ba) * 2.0f, static_cast<f32>(b % 2) * 1.1f, std::sin(ba) * 2.0f};
+            confetti_bursts.push_back({pinata_pos + off, 0.0f, 1.25f, static_cast<u32>(tick_count * 97u + b * 29u)});
         }
-        for (int k = 0; k < 24 && eaten_crumbs.size() < 64u; ++k) {
+        for (int k = 0; k < 28 && eaten_crumbs.size() < 64u; ++k) {
             f32 az = static_cast<f32>(k) * 2.39996f;
-            f32 sp = 3.6f + static_cast<f32>(k % 5) * 1.55f;
+            f32 sp = 4.0f + static_cast<f32>(k % 5) * 1.75f;
             CrumbParticle cp{};
-            cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.5f, 0.0f, std::sin(az) * 0.5f};
-            cp.vel     = {std::cos(az) * sp, 4.8f + static_cast<f32>(k % 4) * 1.4f, std::sin(az) * sp};
-            cp.radius  = 0.13f + static_cast<f32>(k % 3) * 0.03f;
-            cp.max_age = 1.65f;
+            cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.6f, 0.0f, std::sin(az) * 0.6f};
+            cp.vel     = {std::cos(az) * sp, 5.2f + static_cast<f32>(k % 4) * 1.5f, std::sin(az) * sp};
+            cp.radius  = 0.14f + static_cast<f32>(k % 3) * 0.03f;
+            cp.max_age = 1.75f;
             cp.rgb     = kPaperCols[k % 6];
             eaten_crumbs.push_back(cp);
         }
 
-        // Shower a joyous ring of Ammo, +1 Extra Life & Special Utility Belt Items around the burst!
-        const f32 ly = (level.mode == LevelMode::Flight6DoF) ? pinata_pos.y : 0.92f;
-        const PickupKind loot[10] = {
+        // Drop ALL power-ups, candy, ammo, extra life, armor, jetpack & Utility Belt treasures around world center!
+        const Vec3 wc = pinata_world_center();
+        const f32  ly = (level.mode == LevelMode::Flight6DoF) ? wc.y : 0.92f;
+        const PickupKind loot[14] = {
             PickupKind::GoldenStarCookie,                                                                         // +1 Extra Life!
-            PickupKind::PeppermintCandyJar,                                                                       // Candy Ammo!
-            has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::PeppermintCandyJar,  // Popper Ammo!
+            PickupKind::PeppermintCandyJar,                                                                       // Candy #1!
+            PickupKind::PeppermintCandyJar,                                                                       // Candy #2!
+            has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::PeppermintCandyJar,  // Party Popper!
             has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? PickupKind::ConfettiGrenadeCrate
                 : (has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::WarmMilkMug),
             has_weapon(WeaponSlot::WhippedCreamLauncher) ? PickupKind::WhippedCreamTank : PickupKind::WarmMilkMug,
-            PickupKind::WarmMilkMug,                                                                              // Health / Flask!
+            PickupKind::WarmMilkMug,                                                                              // Warm Milk #1!
+            PickupKind::WarmMilkMug,                                                                              // Warm Milk #2!
             PickupKind::FrostShieldBell,                                                                          // +60 Frost Armor!
-            PickupKind::SpringBootsBox,                                                                           // Special Belt: Boots!
-            PickupKind::SuperHotCocoa,                                                                            // Special Belt: Cocoa!
-            PickupKind::RapidFireCandyClock,                                                                      // Special Belt: Clock!
+            PickupKind::SpringBootsBox,                                                                           // Belt: Spring Boots!
+            PickupKind::SuperHotCocoa,                                                                            // Belt: Super Cocoa!
+            PickupKind::RapidFireCandyClock,                                                                      // Belt: Turbo Clock!
+            PickupKind::UltimateTreatJar,                                                                         // Belt: Treat Jar!
+            PickupKind::MagnetStarCharm,                                                                          // North Star Magnet!
         };
-        for (int li = 0; li < 10; ++li) {
-            f32 a = static_cast<f32>(li) * (kTwoPi / 10.0f);
-            f32 r = (li == 0) ? 0.0f : (2.6f + static_cast<f32>(li % 2) * 1.4f);
-            spawn_loot_drop(loot[li], {pinata_anchor_pos.x + std::cos(a) * r, ly, pinata_anchor_pos.z + std::sin(a) * r});
+        for (int li = 0; li < 14; ++li) {
+            f32 a = static_cast<f32>(li) * (kTwoPi / 14.0f);
+            f32 r = (li == 0) ? 0.0f : ((li % 2 == 0) ? 3.2f : 5.4f);
+            spawn_loot_drop(loot[li], {wc.x + std::cos(a) * r, ly, wc.z + std::sin(a) * r}, true);
         }
-        spawn_loot_drop(PickupKind::MagnetStarCharm, {pinata_anchor_pos.x, ly, pinata_anchor_pos.z + 2.2f});
+        if (level.mode == LevelMode::OnFootFPS) {
+            spawn_loot_drop(PickupKind::BubbleJetpack, {wc.x, ly, wc.z + 2.4f}, true);
+        }
 
-        std::snprintf(pickup_banner, sizeof(pickup_banner), "PINATA BURST! EXTRA LIFE + AMMO + LOOT + 10S INVINCIBLE!");
-        pickup_banner_timer = 4.6f;
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "PINATA BROKE! GRAB ALL POWER-UPS & CANDY!");
+        pickup_banner_timer = 4.4f;
     }
 }
 
@@ -3274,13 +3423,14 @@ void GameWorld::build_dynamic_mesh(
         f32 anim = t.is_ally ? t.laugh_phase : (sim_time * 3.2f + static_cast<f32>(i));
         f32 joy_ratio = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
         Vec3 draw_pos = t.pos;
-        if (pinata_phase == PinataPhase::Party && !t.is_ally && length(pinata_pos - t.pos) < 64.0f) {
-            Vec3 to_pin = pinata_pos - t.pos;
-            yaw = std::atan2(to_pin.x, to_pin.z);
+        if ((pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot) && !t.is_ally) {
+            // Festive Posada circle dance: face the Pinata, hop joyfully to the beat & twirl!
+            Vec3 to_pin = pinata_anchor_pos - t.pos;
+            yaw  = std::atan2(to_pin.x, to_pin.z) + std::sin(sim_time * 5.2f + static_cast<f32>(i)) * 0.55f;
             anim = t.laugh_phase;
-            draw_pos.y += std::fabs(std::sin(sim_time * 9.5f + static_cast<f32>(i) * 0.9f)) * 0.52f;
-        } else if (pinata_phase == PinataPhase::Recover && !t.is_ally && length(pinata_pos - t.pos) < 64.0f) {
-            yaw += std::sin(sim_time * 6.5f + static_cast<f32>(i)) * 0.85f;
+            draw_pos.y += std::fabs(std::sin(sim_time * 10.5f + static_cast<f32>(i) * 0.85f)) * 0.62f;
+        } else if (pinata_phase == PinataPhase::Recover && !t.is_ally) {
+            yaw += std::sin(sim_time * 6.5f + static_cast<f32>(i)) * 0.65f;
         } else if (disco_drop_t > 0.05f) {
             draw_pos.y += std::fabs(std::sin(sim_time * 6.49f + static_cast<f32>(i) * 0.8f)) * 0.48f * disco_drop_t;
         }
@@ -3411,11 +3561,24 @@ void GameWorld::build_dynamic_mesh(
     }
     if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.02f) {
         f32 dist = 0.0f;
-        if (in_view(pinata_pos, 4.5f, 200.0f, dist)) {
-            f32 beat = 0.5f + 0.5f * std::sin(sim_time * 14.4f);
-            sculpt_pinata(verts, indices, pinata_anchor_pos, pinata_pos, sim_time * 2.35f,
-                          pinata_swing_x, pinata_swing_z, pinata_hit_flash, beat);
+        if (in_view(pinata_pos, 6.0f, 320.0f, dist)) {
+            f32 beat   = 0.5f + 0.5f * std::sin(sim_time * 14.4f);
+            f32 drag_s = pinata_drag_t * pinata_drag_t * (3.0f - 2.0f * pinata_drag_t);
+            Vec3 cur_a = lerp(pinata_start_pos, pinata_anchor_pos, drag_s);
+            f32 crack_glow = clamp_val(1.0f - (pinata_hp / max_val(pinata_max_hp, 1.0f)), 0.0f, 1.0f) * 0.45f;
+            sculpt_pinata(verts, indices, cur_a, pinata_pos, pinata_spin_angle,
+                          pinata_swing_x, pinata_swing_z, min_val(1.0f, pinata_hit_flash + crack_glow), beat);
         }
+    }
+    // Glowing Mexican Posada Fiesta Dance Floor Rings right at the center of the collapsed world!
+    if ((pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot) && level.mode == LevelMode::OnFootFPS) {
+        Vec3 fc = pinata_world_center() + Vec3{0.0f, 0.14f, 0.0f};
+        f32  a  = sim_time * 1.4f;
+        Vec3 rr{std::cos(a), 0.0f, -std::sin(a)};
+        Vec3 rf{std::sin(a), 0.0f,  std::cos(a)};
+        mesh_add_torus_ring(verts, indices, fc, rr, rf,  6.0f, 0.16f, 24, 4, {1.00f, 0.18f, 0.68f}, MAT_ORNAMENT_BRASS, 5.2f);
+        mesh_add_torus_ring(verts, indices, fc, rf, rr, 11.5f, 0.14f, 28, 4, {1.00f, 0.86f, 0.18f}, MAT_ORNAMENT_BRASS, 4.6f);
+        mesh_add_torus_ring(verts, indices, fc, rr, rf, 17.0f, 0.12f, 32, 4, {0.16f, 0.94f, 1.00f}, MAT_ORNAMENT_BRASS, 4.2f);
     }
 
     // 1C-2. Shimmering Hidden Ultra-Secret Pac-Man Portal Ring (on L1..L10) & Edible 3D Pac-Man Candies (inside Secret Maze!)
@@ -3431,8 +3594,8 @@ void GameWorld::build_dynamic_mesh(
             mesh_add_sphere(verts, indices, pp, {0.46f, 0.46f, 0.24f}, 9, 6, {1.0f, 0.88f, 0.14f}, MAT_ORNAMENT_BRASS, 5.5f, -2.0f);
         }
     }
-    // M9 Cozy Rising Woodsmoke Plumes above nearby Gingerbread Cottage Chimneys!
-    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret) {
+    // M9 Cozy Rising Woodsmoke Plumes above nearby Gingerbread Cottage Chimneys (hidden while whole world is collapsed!)
+    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret && pinata_collapse_t < 0.08f) {
         for (std::size_t ch = 0; ch < level.chimney_tops.size(); ++ch) {
             f32 dist = 0.0f;
             if (!in_view(level.chimney_tops[ch] + Vec3{0.0f, 2.2f, 0.0f}, 3.2f, 125.0f, dist)) continue;
@@ -3468,7 +3631,7 @@ void GameWorld::build_dynamic_mesh(
         f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
         sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f);
     }
-    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+    for (std::size_t d = 0; pinata_collapse_t < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] >= 0.99f) continue;
         const auto& ld = level.locked_doors[d];
         Vec3 lift{0.0f, door_open_t[d] * ld.open_height, 0.0f};
@@ -3496,7 +3659,7 @@ void GameWorld::build_dynamic_mesh(
         ScopedMeshLod lod(dist >= 34.0f);
         sculpt_elevator_platform(verts, indices, ctr, el.half_ext, el.base_pos.y, el.travel_y, sim_time);
     }
-    for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+    for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
         if (crack_broken[cw]) continue;
         const auto& w = level.crack_walls[cw];
         Vec3 ctr = (w.box.min + w.box.max) * 0.5f;
@@ -3660,6 +3823,9 @@ void GameWorld::build_dynamic_mesh(
                                     fps.yaw + eaten_timer * 7.5f, 0.0f, 0.0f, 0.0f, 0.4f, active_weapon, 0.0f,
                                     sim_time, false, has_jetpack, false);
         }
+        if (pinata_collapse_t > 0.001f) {
+            for (auto& v : verts) if (v.rough_hint >= -0.5f) v.rough_hint += 100.0f;
+        }
         return;
     }
     bool scoped = (zoom_mag > 1.45f);
@@ -3678,6 +3844,12 @@ void GameWorld::build_dynamic_mesh(
         }
     } else if (level.mode == LevelMode::Flight6DoF) {
         sculpt_pterodactyl_cockpit(verts, indices, cam_pos, cam_rot, sim_time, current_speed());
+    }
+    // Tag all dynamic meshes (+100 rough_hint) during Whole-World Collapse so ONLY static world walls sink in pbr_vs!
+    if (pinata_collapse_t > 0.001f) {
+        for (auto& v : verts) {
+            if (v.rough_hint >= -0.5f) v.rough_hint += 100.0f;
+        }
     }
 }
 
@@ -3770,15 +3942,17 @@ void GameWorld::fill_scene_uniforms(
         u.light_col_int[lc] = Vec4(dc2, 34.0f * disco_drop_t * beat);
         ++lc;
     }
-    // Live pulsing Mexican Posada Fiesta Spotlights radiating from the Glittering 7-Point Star Pinata!
-    if (pinata_drop_t > 0.08f && lc + 2u <= 24u) {
+    // Live pulsing Mexican Posada Fiesta Spotlights radiating over the Pinata & Loot Pile!
+    if ((pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot) && lc + 2u <= 24u) {
         f32 a    = sim_time * 3.1f;
         f32 beat = 0.72f + 0.28f * std::sin(sim_time * 14.4f);
-        u.light_pos_rad[lc] = Vec4(pinata_pos + Vec3{std::cos(a) * 3.4f, 0.8f, std::sin(a) * 3.4f}, 42.0f);
-        u.light_col_int[lc] = Vec4({1.0f, 0.20f, 0.72f}, (38.0f + pinata_hit_flash * 26.0f) * pinata_drop_t * beat);
+        Vec3 lp_c = (pinata_phase == PinataPhase::Party) ? pinata_pos : (pinata_world_center() + Vec3{0.0f, 3.2f, 0.0f});
+        f32 str   = (pinata_phase == PinataPhase::Party) ? max_val(pinata_drop_t, 0.4f) : 0.95f;
+        u.light_pos_rad[lc] = Vec4(lp_c + Vec3{std::cos(a) * 3.8f, 0.8f, std::sin(a) * 3.8f}, 48.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.20f, 0.72f}, (40.0f + pinata_hit_flash * 28.0f) * str * beat);
         ++lc;
-        u.light_pos_rad[lc] = Vec4(pinata_pos + Vec3{-std::cos(a) * 3.4f, 0.8f, -std::sin(a) * 3.4f}, 42.0f);
-        u.light_col_int[lc] = Vec4({1.0f, 0.84f, 0.16f}, (38.0f + pinata_hit_flash * 26.0f) * pinata_drop_t * beat);
+        u.light_pos_rad[lc] = Vec4(lp_c + Vec3{-std::cos(a) * 3.8f, 0.8f, -std::sin(a) * 3.8f}, 48.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.84f, 0.16f}, (40.0f + pinata_hit_flash * 28.0f) * str * beat);
         ++lc;
     }
     if (!confetti_bursts.empty() && lc < 24u) {
@@ -3796,23 +3970,25 @@ void GameWorld::fill_scene_uniforms(
         ++lc;
     }
 
-    // Proximity Top-24 RT Occluder Selector around the player!
+    // Proximity Top-24 RT Occluder Selector around the player (cleared during Whole-World Collapse so collapsed walls cast zero ghost shadows!)
     constexpr u32 kMaxRt = 24u;
     u32 best_s_idx[kMaxRt];
     f32 best_s_d2[kMaxRt];
     u32 sc = 0;
-    for (u32 i = 0; i < static_cast<u32>(level.sdf_boxes.size()); ++i) {
-        f32 d2 = length_sq(level.sdf_boxes[i].center - cam_pos);
-        if (sc < kMaxRt) {
-            best_s_idx[sc] = i;
-            best_s_d2[sc]  = d2;
-            ++sc;
-        } else {
-            u32 worst = 0;
-            for (u32 k = 1; k < kMaxRt; ++k) if (best_s_d2[k] > best_s_d2[worst]) worst = k;
-            if (d2 < best_s_d2[worst]) {
-                best_s_idx[worst] = i;
-                best_s_d2[worst]  = d2;
+    if (pinata_collapse_t < 0.25f) {
+        for (u32 i = 0; i < static_cast<u32>(level.sdf_boxes.size()); ++i) {
+            f32 d2 = length_sq(level.sdf_boxes[i].center - cam_pos);
+            if (sc < kMaxRt) {
+                best_s_idx[sc] = i;
+                best_s_d2[sc]  = d2;
+                ++sc;
+            } else {
+                u32 worst = 0;
+                for (u32 k = 1; k < kMaxRt; ++k) if (best_s_d2[k] > best_s_d2[worst]) worst = k;
+                if (d2 < best_s_d2[worst]) {
+                    best_s_idx[worst] = i;
+                    best_s_d2[worst]  = d2;
+                }
             }
         }
     }
@@ -3829,9 +4005,9 @@ void GameWorld::fill_scene_uniforms(
     f32 w_8bit   = (fx_8bit_timer > 0.0f) ? 1.0f : 0.0f;
     f32 w_crt    = current_crt_intensity();
     f32 w_halluc = clamp_val(fx_halluc_timer * 0.85f, 0.0f, 1.0f);
-    f32 w_glit   = max_val(disco_drop_t, (pinata_phase == PinataPhase::Party) ? (pinata_drop_t * 0.88f) : 0.0f);
+    f32 w_glit   = max_val(disco_drop_t, (pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot) ? 0.90f : 0.0f);
     u.fx_weights      = Vec4(w_8bit, w_crt, w_halluc, w_glit);
-    u.disco_pos_phase = (pinata_collapse_t > 0.01f) ? Vec4(pinata_anchor_pos, sim_time * 2.35f)
+    u.disco_pos_phase = (pinata_collapse_t > 0.01f) ? Vec4(pinata_pos, sim_time * 2.45f)
                                                     : Vec4(disco_ball_pos, sim_time * 1.95f);
 
     // Pack the 3 new M4 Reality-Bending FX weights cleanly into unused flags_pad[1] (0 bytes struct growth!):
@@ -3860,7 +4036,7 @@ void GameWorld::fill_scene_uniforms(
 
 AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
     if (out_indoor) *out_indoor = 0.0f;
-    if (level.is_pacman_secret || level.level_index == 6u || fx_disco_timer > 0.0f || pinata_phase == PinataPhase::Party) {
+    if (level.is_pacman_secret || level.level_index == 6u || fx_disco_timer > 0.0f || pinata_active()) {
         return AcousticBiome::PsychedelicDisco;
     }
     if (level.mode == LevelMode::Flight6DoF) {

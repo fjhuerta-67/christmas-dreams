@@ -67,8 +67,10 @@ struct TargetEntity {
     f32          los_lost_timer  = 0.0f;
     u32          boss_phase      = 1u;
     u8           armor_tier      = 0u;     // 0=None, 1=Tin Plate (L3-5), 2=Glacial Ice Mail (L6-8), 3=Royal Gold Plate (L9-10)!
-    bool         is_ally         = false;
-    bool         alerted         = false;  // Starts false (RoomGuard) until LOS or loud-weapon P_NoiseAlert!
+    bool         is_ally          = false;
+    bool         alerted          = false;  // Starts false (RoomGuard) until LOS or loud-weapon P_NoiseAlert!
+    Vec3         pinata_saved_pos{};        // Original map position restored after Pinata Party!
+    bool         pinata_has_saved = false;
 };
 
 // M4 Tactical Strategy: strict weapon-vs-enemy & progressive armor immunity matrix!
@@ -92,6 +94,7 @@ struct PickupEntity {
     bool       active        = true;
     f32        respawn_timer = 0.0f;
     bool       one_shot      = false;  // True for Enemy Gift Drops & Pinata Party loot shower (vanishes once collected!)
+    bool       pinata_drop   = false;  // True for items burst out of the Pinata (tracks loot-grab completion!)
 };
 
 struct PulseTracer {
@@ -155,8 +158,9 @@ enum class EatenPhase : u8 {
 
 enum class PinataPhase : u8 {
     Idle    = 0,
-    Party   = 1,  // Arena walls collapsed! Glittering 7-point Star Pinata lowered, "Dale, Dale, Dale!", ALL enemies truce & whack!
-    Recover = 2,  // Pinata burst! Drops Extra Life + Ammo + Special Belt items + 10s Invincibility while crowd recovers!
+    Party   = 1,  // Whole world's walls collapsed! Pinata dragged to world center, "Dale, Dale, Dale!", EVERY enemy dancing around it!
+    Loot    = 2,  // Pinata broke! ALL power-ups, candy, ammo & extra life showered -> player picks them up!
+    Recover = 3,  // 5 seconds of invincibility while ALL enemies return to their positions & world walls rise back up!
 };
 
 struct GameWorld {
@@ -285,22 +289,33 @@ struct GameWorld {
     bool             low_crumb_tv_alert = false;
     std::vector<f32> special_cooldown;
 
-    // M10 Mexican Posada Pinata Party ("¡Dale, Dale, Dale!" — Arena Collapse + Total Truce + Loot Shower + 10s Recovery!)
-    PinataPhase pinata_phase         = PinataPhase::Idle;
-    Vec3        pinata_anchor_pos    = {};
-    Vec3        pinata_pos           = {};
-    f32         pinata_drop_t        = 0.0f;
-    f32         pinata_collapse_t    = 0.0f;
-    f32         pinata_hp            = 100.0f;
-    f32         pinata_max_hp        = 100.0f;
-    f32         pinata_swing_x       = 0.0f;
-    f32         pinata_swing_z       = 0.0f;
-    f32         pinata_swing_vx      = 0.0f;
-    f32         pinata_swing_vz      = 0.0f;
-    f32         pinata_hit_flash     = 0.0f;
-    f32         pinata_recover_timer = 0.0f;
-    f32         pinata_crowd_hit_cd  = 0.0f;
-    f32         pinata_bump_cd       = 0.0f;
+    // M10.1 Whole-World Mexican Posada Pinata Party ("¡Dale, Dale, Dale!" -> Drag to Center -> All Dance -> Break -> Loot -> 5s Invincible Return!)
+    PinataPhase pinata_phase              = PinataPhase::Idle;
+    Vec3        pinata_start_pos          = {};
+    Vec3        pinata_anchor_pos         = {};
+    Vec3        pinata_pos                = {};
+    Vec3        pinata_player_pull_start  = {};
+    Vec3        pinata_player_pull_goal   = {};
+    f32         pinata_player_pull_t      = 1.0f;
+    f32         pinata_drag_t             = 0.0f;
+    f32         pinata_drop_t             = 0.0f;
+    f32         pinata_collapse_t         = 0.0f;
+    f32         pinata_hp                 = 100.0f;
+    f32         pinata_max_hp             = 100.0f;
+    f32         pinata_swing_x            = 0.0f;
+    f32         pinata_swing_z            = 0.0f;
+    f32         pinata_swing_vx           = 0.0f;
+    f32         pinata_swing_vz           = 0.0f;
+    f32         pinata_spin_angle         = 0.0f;
+    f32         pinata_spin_vel           = 2.4f;
+    f32         pinata_jolt_y             = 0.0f;
+    f32         pinata_hit_flash          = 0.0f;
+    f32         pinata_loot_timer         = 0.0f;
+    f32         pinata_loot_elapsed       = 0.0f;
+    f32         pinata_recover_timer      = 0.0f;
+    f32         pinata_crowd_hit_cd       = 0.0f;
+    f32         pinata_bump_cd            = 0.0f;
+    bool        pinata_colliders_restored = true;
 
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
@@ -388,10 +403,11 @@ struct GameWorld {
     bool cycle_belt(i32 delta);
     bool use_belt_slot(BeltSlot slot, const Config& cfg);
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
-    bool pinata_active() const { return pinata_phase == PinataPhase::Party; }
+    bool pinata_active() const { return pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot; }
+    Vec3 pinata_world_center() const;
     void start_pinata_party(const Vec3& center, f32 anchor_y);
     void whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player);
-    void spawn_loot_drop(PickupKind kind, const Vec3& pos);
+    void spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata_drop = false);
     void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;
     void add_rumble(f32 low_freq, f32 high_freq);

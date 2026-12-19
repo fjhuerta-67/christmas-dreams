@@ -2569,26 +2569,34 @@ void build_hud_and_menu_ui(
         ui.text_script_centered(0.5f, 0.095f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, true);
     }
 
-    // M10 Festive Mexican Posada Pinata Party Meter ("¡DALE, DALE, DALE!") & 10s Invincible Recovery Countdown!
+    // M10.1 Festive Whole-World Mexican Posada Pinata Party Meter (Party -> Loot Grab -> 5s Invincible Return!)
     if (world.pinata_phase != PinataPhase::Idle && !ui_state.menu_open) {
         f32 by = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
         if (world.pinata_phase == PinataPhase::Party) {
             f32 hp_r = clamp_val(world.pinata_hp / max_val(world.pinata_max_hp, 1.0f), 0.0f, 1.0f);
             f32 pulse = 0.5f + 0.5f * std::sin(world.sim_time * 12.0f);
-            ui.box_framed(0.22f, by, 0.56f, 0.060f, 0.0040f,
+            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
                           1.00f, 0.24f + 0.62f * pulse, 0.72f, 0.98f,
                           0.14f, 0.02f, 0.10f, 0.90f);
-            ui.quad(0.227f, by + 0.030f, 0.546f * hp_r, 0.023f,
+            ui.quad(0.207f, by + 0.030f, 0.586f * hp_r, 0.023f,
                     1.00f, 0.20f + 0.65f * (1.0f - hp_r), 0.18f + 0.74f * hp_r, 0.96f);
-            std::snprintf(buf, sizeof(buf), "DALE, DALE, DALE! HIT THE PINATA! (%.0f%%) - TRUCE ON!", hp_r * 100.0f);
+            std::snprintf(buf, sizeof(buf), "DALE, DALE, DALE! SMASH THE PINATA! (%.0f%%) - ALL DANCING!", hp_r * 100.0f);
             ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.95f, 0.42f);
+        } else if (world.pinata_phase == PinataPhase::Loot) {
+            f32 lt_r = clamp_val(world.pinata_loot_timer / 9.0f, 0.0f, 1.0f);
+            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+                          1.00f, 0.86f, 0.18f, 0.98f,
+                          0.14f, 0.08f, 0.02f, 0.90f);
+            ui.quad(0.207f, by + 0.030f, 0.586f * lt_r, 0.023f, 0.22f, 0.98f, 0.54f, 0.96f);
+            std::snprintf(buf, sizeof(buf), "PINATA BROKE! PICK UP ALL POWER-UPS & CANDY! (%.1FS)", world.pinata_loot_timer);
+            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.96f, 0.68f);
         } else {
-            f32 rec_r = clamp_val(world.pinata_recover_timer / 10.0f, 0.0f, 1.0f);
-            ui.box_framed(0.22f, by, 0.56f, 0.060f, 0.0040f,
+            f32 rec_r = clamp_val(world.pinata_recover_timer / 5.0f, 0.0f, 1.0f);
+            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
                           0.20f, 0.98f, 0.88f, 0.98f,
                           0.04f, 0.10f, 0.14f, 0.90f);
-            ui.quad(0.227f, by + 0.030f, 0.546f * rec_r, 0.023f, 1.00f, 0.84f, 0.18f, 0.95f);
-            std::snprintf(buf, sizeof(buf), "PINATA BURST! GRAB LOOT! INVINCIBLE %.1FS!", world.pinata_recover_timer);
+            ui.quad(0.207f, by + 0.030f, 0.586f * rec_r, 0.023f, 1.00f, 0.84f, 0.18f, 0.95f);
+            std::snprintf(buf, sizeof(buf), "INVINCIBLE %.1FS! ENEMIES & WORLD RETURNING!", world.pinata_recover_timer);
             ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 0.68f, 1.00f, 0.94f);
         }
     }
