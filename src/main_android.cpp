@@ -228,6 +228,7 @@ void android_game_thread(AndroidApp* app) {
     f32 display_fps = 60.0f;
     f64 hud_timer = 0.0;
     u32 fps_frames = 0;
+    PendingSimInput pend{};
 
     while (!app->quit.load(std::memory_order_relaxed)) {
         {
@@ -279,6 +280,7 @@ void android_game_thread(AndroidApp* app) {
         };
 
         if (ui_state.cutscene != CutsceneMode::None) {
+            pend.clear();
             CutsceneMode prev_cm = ui_state.cutscene;
             if (!ui_state.step_cutscene(pin.menu_ev, static_cast<f32>(dt))) {
                 accum = 0.0;
@@ -317,6 +319,10 @@ void android_game_thread(AndroidApp* app) {
                 load_lv(mact.target_level, true);
             }
 
+            if (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) {
+                pend.clear();
+            }
+
             if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None) {
                 if (pin.req_toggle_camera) {
                     cfg.third_person = !cfg.third_person;
@@ -325,38 +331,45 @@ void android_game_thread(AndroidApp* app) {
                 }
                 accum += dt;
                 f32 sens = ((world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof) / max_val(world.zoom_mag, 1.0f);
+                f32 pad_yaw   = 4.20f * cfg.gamepad_aim_sens / max_val(world.zoom_mag, 1.0f);
+                f32 pad_pitch = 3.10f * cfg.gamepad_aim_sens / max_val(world.zoom_mag, 1.0f);
+                f32 pad_mx    = clamp_val(pin.pad_lx * cfg.gamepad_move_sens, -1.0f, 1.0f);
+                f32 pad_my    = clamp_val(pin.pad_ly * cfg.gamepad_move_sens, -1.0f, 1.0f);
+
+                pend.look_dx += pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
+                pend.look_dy += pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
+                pend.weapon_cycle += pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                pend.belt_cycle   += pin.req_belt_cycle;
+                if (pin.req_belt_use)      pend.belt_use  = true;
+                if (pin.req_belt_milk)     pend.belt_milk = true;
+                if (pin.req_belt_tap >= 0) pend.belt_tap  = pin.req_belt_tap;
+                if (pin.menu_ev.mouse_click || pin.pad_a_edge) pend.respawn = true;
+
                 UnifiedInput uin{};
-                uin.move_right    = clamp_val(app->touch_lx + pin.pad_lx, -1.0f, 1.0f);
-                uin.move_fwd      = clamp_val(app->touch_ly + pin.pad_ly, -1.0f, 1.0f);
+                uin.move_right    = clamp_val(app->touch_lx + pad_mx, -1.0f, 1.0f);
+                uin.move_fwd      = clamp_val(app->touch_ly + pad_my, -1.0f, 1.0f);
                 uin.move_up       = (app->touch_jump || pin.pad_a) ? 1.0f : (pin.pad_b ? -1.0f : 0.0f);
                 uin.roll_input    = (pin.pad_rb ? 1.0f : 0.0f) - (pin.pad_lb ? 1.0f : 0.0f);
-                f32 pad_yaw   = 3.90f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
-                f32 pad_pitch = 2.85f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
-                uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
-                uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
                 uin.jump          = app->touch_jump || pin.pad_a;
                 uin.crouch        = pin.pad_b;
                 uin.sprint_boost  = (std::fabs(uin.move_fwd) > 0.85f) || pin.pad_l3;
                 uin.fire_pulse    = app->touch_fire || (pin.pad_rt > 0.25f);
                 uin.zoom_hold     = (pin.pad_lt > 0.25f);
-                uin.respawn_press = pin.menu_ev.mouse_click || pin.pad_a_edge;
                 uin.tickle_press  = app->touch_fire || app->touch_jump || pin.pad_a;
-                uin.weapon_cycle    = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
-                uin.belt_cycle      = pin.req_belt_cycle;
-                uin.belt_use        = pin.req_belt_use;
-                uin.belt_quick_milk = pin.req_belt_milk;
-                uin.belt_use_slot   = pin.req_belt_tap;
 
-                bool applied = false;
                 while (accum >= static_cast<f64>(kSimDt)) {
                     UnifiedInput s = uin;
-                    if (applied) {
-                        s.look_dx = s.look_dy = 0.0f; s.weapon_cycle = 0; s.respawn_press = false;
-                        s.belt_cycle = 0; s.belt_use = false; s.belt_quick_milk = false; s.belt_use_slot = -1;
-                    }
+                    s.look_dx         = pend.look_dx;
+                    s.look_dy         = pend.look_dy;
+                    s.weapon_cycle    = pend.weapon_cycle;
+                    s.belt_cycle      = pend.belt_cycle;
+                    s.belt_use        = pend.belt_use;
+                    s.belt_quick_milk = pend.belt_milk;
+                    s.belt_use_slot   = pend.belt_tap;
+                    s.respawn_press   = pend.respawn;
+                    pend.clear();
                     world.step(s, cfg);
                     world.step_partymatch_net(now, s, cfg);
-                    applied = true;
                     accum -= static_cast<f64>(kSimDt);
                 }
                 if (world.score > cfg.high_score) cfg.high_score = world.score;

@@ -332,7 +332,7 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 
 i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 11;
-    if (p == MenuPage::Controls) return 18;
+    if (p == MenuPage::Controls) return 19;
     if (p == MenuPage::PartyMatch) return 14;
     return 20;  // Advanced: 4 Sound + 5 Video + 9 Quality/Filter/AA/SSAA/C64/Flare/FOV/Cap/Cam + Apply + Back
 }
@@ -2303,23 +2303,26 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             cfg.mouse_sens_fps  = clamp_val(cfg.mouse_sens_fps  + static_cast<f32>(slider_dir) * 0.0003f, 0.0004f, 0.010f);
             cfg.mouse_sens_6dof = clamp_val(cfg.mouse_sens_6dof + static_cast<f32>(slider_dir) * 0.0003f, 0.0004f, 0.012f);
         } else if (cursor == 3 && (dir != 0 || activate)) {
-            cfg.gamepad_sens = clamp_val(cfg.gamepad_sens + static_cast<f32>(slider_dir) * 0.15f, 0.40f, 3.00f);
+            cfg.gamepad_move_sens = clamp_val(cfg.gamepad_move_sens + static_cast<f32>(slider_dir) * 0.10f, 0.30f, 2.00f);
         } else if (cursor == 4 && (dir != 0 || activate)) {
+            cfg.gamepad_aim_sens = clamp_val(cfg.gamepad_aim_sens + static_cast<f32>(slider_dir) * 0.15f, 0.30f, 4.00f);
+        } else if (cursor == 5 && (dir != 0 || activate)) {
             cfg.invert_pitch_fps  = !cfg.invert_pitch_fps;
             cfg.invert_pitch_6dof = cfg.invert_pitch_fps;
-        } else if (cursor == 5 && (dir != 0 || activate)) {
+        } else if (cursor == 6 && (dir != 0 || activate)) {
             int h = (static_cast<int>(cfg.dof6_horizon_assist) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.dof6_horizon_assist = static_cast<HorizonAssist>(h);
-        } else if (cursor >= 6 && cursor <= 15 && activate) {
-            rebinding_slot = cursor - 6;
-        } else if (cursor == 16 && activate) {
-            cfg.binds           = KeyBindings{};
-            cfg.mouse_sens_fps  = 0.0022f;
-            cfg.mouse_sens_6dof = 0.0026f;
-            cfg.gamepad_sens    = 1.00f;
+        } else if (cursor >= 7 && cursor <= 16 && activate) {
+            rebinding_slot = cursor - 7;
+        } else if (cursor == 17 && activate) {
+            cfg.binds             = KeyBindings{};
+            cfg.mouse_sens_fps    = 0.0022f;
+            cfg.mouse_sens_6dof   = 0.0026f;
+            cfg.gamepad_move_sens = 1.00f;
+            cfg.gamepad_aim_sens  = 1.25f;
             std::snprintf(status_msg, sizeof(status_msg), "CONTROLS & SENSITIVITY RESET!");
             saved_flash = 1.8f;
-        } else if (cursor == 17 && activate) {
+        } else if (cursor == 18 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
             cursor = 3;
@@ -3264,9 +3267,10 @@ void build_hud_and_menu_ui(
         std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", control_device_label(cfg.control_device));
         std::snprintf(rows[1],  sizeof(rows[1]),  "TOUCH HUD OVERLAY   : < %s >", cfg.touch_hud_overlay ? "ON" : "OFF");
         std::snprintf(rows[2],  sizeof(rows[2]),  "MOUSE SENSITIVITY   : < %.2fX >", cfg.mouse_sens_fps / 0.0022f);
-        std::snprintf(rows[3],  sizeof(rows[3]),  "GAMEPAD SENSITIVITY : < %.2fX >", cfg.gamepad_sens);
-        std::snprintf(rows[4],  sizeof(rows[4]),  "INVERT PITCH        : < %s >", cfg.invert_pitch_fps ? "ON" : "OFF");
-        std::snprintf(rows[5],  sizeof(rows[5]),  "6DOF HORIZON ASSIST : < %s >",
+        std::snprintf(rows[3],  sizeof(rows[3]),  "MOVE STICK SENS     : < %.2fX >", cfg.gamepad_move_sens);
+        std::snprintf(rows[4],  sizeof(rows[4]),  "AIM STICK SENS      : < %.2fX >", cfg.gamepad_aim_sens);
+        std::snprintf(rows[5],  sizeof(rows[5]),  "INVERT PITCH        : < %s >", cfg.invert_pitch_fps ? "ON" : "OFF");
+        std::snprintf(rows[6],  sizeof(rows[6]),  "6DOF HORIZON ASSIST : < %s >",
                       cfg.dof6_horizon_assist == HorizonAssist::Off ? "OFF (PURE DESCENT!)"
                       : (cfg.dof6_horizon_assist == HorizonAssist::Strong ? "STRONG" : "GENTLE"));
         const char* bnames[10] = {
@@ -3278,10 +3282,10 @@ void build_hud_and_menu_ui(
         for (int b = 0; b < 10; ++b) {
             const KeyCode* kc = bind_slot_ptr(tmp, b);
             const char* label = (ui_state.rebinding_slot == b) ? "PRESS ANY KEY..." : key_code_label(kc ? *kc : KeyCode::None);
-            std::snprintf(rows[6 + b], sizeof(rows[6 + b]), "%s  : [ %s ]", bnames[b], label);
+            std::snprintf(rows[7 + b], sizeof(rows[7 + b]), "%s  : [ %s ]", bnames[b], label);
         }
-        std::snprintf(rows[16], sizeof(rows[16]), "RESET CONTROLS & SENSITIVITY");
-        std::snprintf(rows[17], sizeof(rows[17]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[17], sizeof(rows[17]), "RESET CONTROLS & SENSITIVITY");
+        std::snprintf(rows[18], sizeof(rows[18]), "<- BACK TO MAIN MENU");
     } else {
         std::snprintf(rows[0],  sizeof(rows[0]),  "A. SOUND OUTPUT     : < %s >", audio_mode_label(cfg.spatial_mode));
         std::snprintf(rows[1],  sizeof(rows[1]),  "   MASTER VOLUME    : < %.0f%% >", cfg.vol_master * 100.0f);
@@ -3355,9 +3359,13 @@ void build_hud_and_menu_ui(
         std::snprintf(buf, sizeof(buf), "YOUR INTERNET IP (STUN): %s  |  LAN: %zu  |  TAB: SCOREBOARD  |  --dedicated FOR CLOUD",
                       world.party.public_str, world.party.lan_servers.size());
         ui.text_centered_fit(0.49f, 0.838f, 0.58f, 0.015f, buf, 0.36f, 0.96f, 1.00f);
-    } else if (ui_state.page == MenuPage::Controls && pad_label && pad_label[0]) {
-        std::snprintf(buf, sizeof(buf), "CONTROLLER ACTIVE: %s  |  RT:FIRE  LT:SCOPE  LB/RB:GUN  A:JUMP  B:CROUCH  START:MENU", pad_label);
-        ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, buf, 0.28f, 1.00f, 0.62f);
+    } else if (ui_state.page == MenuPage::Controls) {
+        if (pad_label && pad_label[0]) {
+            std::snprintf(buf, sizeof(buf), "DETECTED PAD: %s  |  RT:FIRE  LT:SCOPE  LB/RB:GUN  A:JUMP  B:CROUCH  START:MENU", pad_label);
+            ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, buf, 0.28f, 1.00f, 0.62f);
+        } else {
+            ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, "NO CONTROLLER DETECTED YET - SWITCH TO GAMEPAD MODE & MOVE ANY STICK!", 1.00f, 0.80f, 0.30f);
+        }
     } else {
         ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.016f, "ARROWS / WHEEL / GAMEPAD: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER/A: SELECT  |  ESC/B: BACK", 0.76f, 0.86f, 0.96f);
     }

@@ -69,6 +69,21 @@ struct PlatformInputState {
     }
 };
 
+struct PendingSimInput {
+    f32  look_dx       = 0.0f;
+    f32  look_dy       = 0.0f;
+    i32  select_weapon = -1;
+    i32  weapon_cycle  = 0;
+    i32  belt_cycle    = 0;
+    bool belt_use      = false;
+    bool belt_milk     = false;
+    i32  belt_tap      = -1;
+    bool zoom_cycle    = false;
+    bool respawn       = false;
+
+    void clear() { *this = PendingSimInput{}; }
+};
+
 struct PlatformWindow {
     void* native_handle   = nullptr;  // HWND on Windows, CAMetalLayer* on macOS
     void* native_instance = nullptr;  // HINSTANCE on Windows, NSWindow* on macOS

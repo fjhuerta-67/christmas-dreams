@@ -5,6 +5,12 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <xinput.h>
+#pragma warning(push, 0)
+#include <objbase.h>
+#include <hstring.h>
+#include <roapi.h>
+#include <windows.gaming.input.h>
+#pragma warning(pop)
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +20,30 @@
 namespace cd {
 
 namespace {
+
+using FnXInputGetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+using FnXInputSetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+using FnXInputEnable   = void(WINAPI*)(BOOL);
+
+using FnRoInitialize          = HRESULT(WINAPI*)(RO_INIT_TYPE);
+using FnRoGetActivationFactory = HRESULT(WINAPI*)(HSTRING, REFIID, void**);
+using FnWindowsCreateString   = HRESULT(WINAPI*)(PCNZWCH, UINT32, HSTRING*);
+using FnWindowsDeleteString   = HRESULT(WINAPI*)(HSTRING);
+
+struct PadCandidate {
+    bool valid   = false;
+    bool active  = false;
+    bool changed = false;
+    u8   backend = 0;  // 1=XInput, 2=WGI, 3=WinMM
+    u8   slot    = 0;
+    char label[24] = {};
+    f32  lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
+    f32  lt = 0.0f, rt = 0.0f;
+    bool a = false, b = false, x = false, y = false;
+    bool lb = false, rb = false, l3 = false, r3 = false;
+    bool start = false, back = false;
+    bool dup = false, ddown = false, dleft = false, dright = false;
+};
 
 struct Win32State {
     PlatformWindow*     win   = nullptr;
@@ -27,17 +57,101 @@ struct Win32State {
     LARGE_INTEGER       qpc_start{};
     int                 wheel_accum   = 0;
 
-    // Universal PC Gamepad state (Layer 1: Standard XInput 0..3, Layer 2: winmm joyGetPosEx HID/DirectInput 0..15)
-    DWORD            active_xslot  = 0;
-    bool             xinput_active = false;
-    bool             prev_a = false, prev_b = false, prev_x = false, prev_y = false;
-    bool             prev_lb = false, prev_rb = false, prev_r3 = false;
-    bool             prev_start = false, prev_back = false;
-    bool             prev_dup = false, prev_ddown = false, prev_dleft = false, prev_dright = false;
-    f64              stick_nav_next_t = 0.0;
+    // Layer 1: Dynamic XInput (xinput1_4.dll -> xinput1_3.dll -> xinput9_1_0.dll, ALL 4 slots!)
+    bool             xinput_init     = false;
+    HMODULE          xinput_dll      = nullptr;
+    FnXInputGetState fn_xi_get       = nullptr;
+    FnXInputSetState fn_xi_set       = nullptr;
+    FnXInputEnable   fn_xi_enable    = nullptr;
+    char             xinput_tag[8]   = "XI14";
+    bool             xi_seen[4]      = {};
+    DWORD            xi_pkt[4]       = {};
+    int              xi_probe_cd     = 0;
+
+    // Layer 2: Dynamic Windows.Gaming.Input (Windows 10/11 native GIP/ROG Ally/Xbox/BT, ALL pads!)
+    bool    wgi_init    = false;
+    HMODULE combase_dll = nullptr;
+    ABI::Windows::Gaming::Input::IGamepadStatics* wgi_statics = nullptr;
+    bool    wgi_seen[8] = {};
+    UINT64  wgi_ts[8]   = {};
+
+    // Layer 3: WinMM joyGetPosEx (ALL 16 slots, smart Xbox/ROG Ally + DualSense + Switch + HID!)
+    bool    winmm_seen[16] = {};
+    DWORD   winmm_sig[16]  = {};
+    int     winmm_probe_cd = 0;
+
+    // Activity-driven multi-backend selection (eliminates phantom Slot 0 lockouts forever!)
+    u8      active_backend = 0;  // 0=none, 1=XInput, 2=WGI, 3=WinMM
+    u8      active_slot    = 0;
+    bool    prev_a = false, prev_b = false, prev_x = false, prev_y = false;
+    bool    prev_lb = false, prev_rb = false, prev_r3 = false;
+    bool    prev_start = false, prev_back = false;
+    bool    prev_dup = false, prev_ddown = false, prev_dleft = false, prev_dright = false;
+    f64     stick_nav_next_t = 0.0;
 };
 
 Win32State g_w32{};
+
+void init_win32_gamepad_backends() {
+    if (!g_w32.xinput_init) {
+        g_w32.xinput_init = true;
+        const char* dlls[3] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
+        const char* tags[3] = {"XI14", "XI13", "XI91"};
+        for (int i = 0; i < 3; ++i) {
+            HMODULE m = LoadLibraryA(dlls[i]);
+            if (!m) continue;
+            auto g = reinterpret_cast<FnXInputGetState>(GetProcAddress(m, "XInputGetState"));
+            if (!g) { FreeLibrary(m); continue; }
+            g_w32.xinput_dll   = m;
+            g_w32.fn_xi_get    = g;
+            g_w32.fn_xi_set    = reinterpret_cast<FnXInputSetState>(GetProcAddress(m, "XInputSetState"));
+            g_w32.fn_xi_enable = reinterpret_cast<FnXInputEnable>(GetProcAddress(m, "XInputEnable"));
+            std::snprintf(g_w32.xinput_tag, sizeof(g_w32.xinput_tag), "%s", tags[i]);
+            if (g_w32.fn_xi_enable) g_w32.fn_xi_enable(TRUE);
+            break;
+        }
+    }
+    if (!g_w32.wgi_init) {
+        g_w32.wgi_init = true;
+        HMODULE cb = LoadLibraryA("combase.dll");
+        if (cb) {
+            auto p_ro_init = reinterpret_cast<FnRoInitialize>(GetProcAddress(cb, "RoInitialize"));
+            auto p_ro_act  = reinterpret_cast<FnRoGetActivationFactory>(GetProcAddress(cb, "RoGetActivationFactory"));
+            auto p_w_new   = reinterpret_cast<FnWindowsCreateString>(GetProcAddress(cb, "WindowsCreateString"));
+            auto p_w_del   = reinterpret_cast<FnWindowsDeleteString>(GetProcAddress(cb, "WindowsDeleteString"));
+            if (p_ro_init && p_ro_act && p_w_new && p_w_del) {
+                HRESULT hr = p_ro_init(RO_INIT_MULTITHREADED);
+                if (SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE) {
+                    static const wchar_t kWgiCls[] = L"Windows.Gaming.Input.Gamepad";
+                    HSTRING hs = nullptr;
+                    if (SUCCEEDED(p_w_new(kWgiCls, static_cast<UINT32>((sizeof(kWgiCls) / sizeof(wchar_t)) - 1u), &hs)) && hs) {
+                        static const IID kIidGamepadStatics = {
+                            0x8BBCE529u, 0xD49Cu, 0x39E9u, {0x95, 0x60, 0xE4, 0x7D, 0xDE, 0x96, 0xB7, 0xC8}
+                        };
+                        void* raw_factory = nullptr;
+                        if (SUCCEEDED(p_ro_act(hs, kIidGamepadStatics, &raw_factory)) && raw_factory) {
+                            g_w32.wgi_statics = static_cast<ABI::Windows::Gaming::Input::IGamepadStatics*>(raw_factory);
+                            g_w32.combase_dll = cb;
+                        }
+                        p_w_del(hs);
+                    }
+                }
+            }
+            if (!g_w32.wgi_statics) FreeLibrary(cb);
+        }
+    }
+}
+
+void shutdown_win32_gamepad_backends() {
+    if (g_w32.wgi_statics) { g_w32.wgi_statics->Release(); g_w32.wgi_statics = nullptr; }
+    if (g_w32.combase_dll) { FreeLibrary(g_w32.combase_dll); g_w32.combase_dll = nullptr; }
+    if (g_w32.xinput_dll)  { FreeLibrary(g_w32.xinput_dll);  g_w32.xinput_dll  = nullptr; }
+    g_w32.fn_xi_get = nullptr;
+    g_w32.fn_xi_set = nullptr;
+    g_w32.fn_xi_enable = nullptr;
+    g_w32.xinput_init = false;
+    g_w32.wgi_init    = false;
+}
 
 inline void apply_radial_deadzone(f32 ix, f32 iy, f32 dz, bool cubic_curve, f32& ox, f32& oy) {
     f32 mag = std::sqrt(ix * ix + iy * iy);
@@ -56,7 +170,39 @@ inline f32 norm_joy_axis(DWORD val, UINT mn, UINT mx) {
     return clamp_val(t * 2.0f - 1.0f, -1.0f, 1.0f);
 }
 
+inline bool candidate_has_controls(const PadCandidate& c) {
+    return (std::fabs(c.lx) > 0.20f) || (std::fabs(c.ly) > 0.20f) ||
+           (std::fabs(c.rx) > 0.20f) || (std::fabs(c.ry) > 0.20f) ||
+           (c.lt > 0.15f) || (c.rt > 0.15f) ||
+           c.a || c.b || c.x || c.y || c.lb || c.rb || c.l3 || c.r3 ||
+           c.start || c.back || c.dup || c.ddown || c.dleft || c.dright;
+}
+
+inline bool candidate_has_digital(const PadCandidate& c) {
+    return c.a || c.b || c.x || c.y || c.lb || c.rb || c.l3 || c.r3 ||
+           c.start || c.back || c.dup || c.ddown || c.dleft || c.dright;
+}
+
+void consider_candidate(const PadCandidate& c, PadCandidate& best_active, PadCandidate& best_pref, PadCandidate& best_any) {
+    if (!c.valid) return;
+    if (!best_any.valid) best_any = c;
+    if (c.backend == g_w32.active_backend && c.slot == g_w32.active_slot) best_pref = c;
+    if (c.active) {
+        if (!best_active.valid) {
+            best_active = c;
+        } else if (c.backend < best_active.backend) {
+            // Higher-fidelity backend (XInput > WGI > WinMM) wins if both are live simultaneously!
+            best_active = c;
+        } else if (c.backend == best_active.backend &&
+                   c.backend == g_w32.active_backend && c.slot == g_w32.active_slot) {
+            best_active = c;
+        }
+    }
+}
+
 void poll_windows_gamepad(PlatformInputState& input) {
+    init_win32_gamepad_backends();
+
     input.pad_connected = false;
     input.pad_label[0]  = '\0';
     input.pad_lx = input.pad_ly = input.pad_rx = input.pad_ry = 0.0f;
@@ -66,128 +212,246 @@ void poll_windows_gamepad(PlatformInputState& input) {
     input.pad_start = input.pad_back = false;
     input.pad_a_edge = input.pad_lb_edge = input.pad_rb_edge = false;
 
-    bool dup = false, ddown = false, dleft = false, dright = false;
-    f32 raw_lx = 0.0f, raw_ly = 0.0f, raw_rx = 0.0f, raw_ry = 0.0f;
-    g_w32.xinput_active = false;
+    PadCandidate best_active{}, best_pref{}, best_any{};
 
-    // Layer 1: Standard XInput (Xbox Series X|S, Xbox One, Xbox 360, 8BitDo X-mode, ROG Ally, Steam Input, DS4Windows)
-    for (DWORD slot = 0; slot < 4u; ++slot) {
-        XINPUT_STATE xs{};
-        if (XInputGetState(slot, &xs) == ERROR_SUCCESS) {
-            const auto& gp = xs.Gamepad;
-            input.pad_connected = true;
-            g_w32.xinput_active = true;
-            g_w32.active_xslot  = slot;
-            std::snprintf(input.pad_label, sizeof(input.pad_label), "XBOX/XINPUT P%u", static_cast<unsigned>(slot + 1u));
-            raw_lx = clamp_val(static_cast<f32>(gp.sThumbLX) / 32767.0f, -1.0f, 1.0f);
-            raw_ly = clamp_val(static_cast<f32>(gp.sThumbLY) / 32767.0f, -1.0f, 1.0f);
-            raw_rx = clamp_val(static_cast<f32>(gp.sThumbRX) / 32767.0f, -1.0f, 1.0f);
-            raw_ry = clamp_val(static_cast<f32>(gp.sThumbRY) / 32767.0f, -1.0f, 1.0f);
-            input.pad_lt = (gp.bLeftTrigger  > 30u) ? clamp_val(static_cast<f32>(gp.bLeftTrigger  - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
-            input.pad_rt = (gp.bRightTrigger > 30u) ? clamp_val(static_cast<f32>(gp.bRightTrigger - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
-            WORD b = gp.wButtons;
-            dup    = (b & 0x0001u) != 0u;
-            ddown  = (b & 0x0002u) != 0u;
-            dleft  = (b & 0x0004u) != 0u;
-            dright = (b & 0x0008u) != 0u;
-            input.pad_start = (b & 0x0010u) != 0u;
-            input.pad_back  = (b & 0x0020u) != 0u;
-            input.pad_l3    = (b & 0x0040u) != 0u;
-            input.pad_r3    = (b & 0x0080u) != 0u;
-            input.pad_lb    = (b & 0x0100u) != 0u;
-            input.pad_rb    = (b & 0x0200u) != 0u;
-            input.pad_a     = (b & 0x1000u) != 0u;
-            input.pad_b     = (b & 0x2000u) != 0u;
-            input.pad_x     = (b & 0x4000u) != 0u;
-            input.pad_y     = (b & 0x8000u) != 0u;
-            break;
+    // Layer 1: Dynamic XInput (xinput1_4.dll -> xinput1_3.dll -> xinput9_1_0.dll) — scan ALL 4 slots!
+    const bool probe_all_xi = (--g_w32.xi_probe_cd <= 0);
+    if (probe_all_xi) g_w32.xi_probe_cd = 15;
+    if (g_w32.fn_xi_get) {
+        for (DWORD slot = 0; slot < 4u; ++slot) {
+            if (!g_w32.xi_seen[slot] && !probe_all_xi) continue;
+            XINPUT_STATE xs{};
+            if (g_w32.fn_xi_get(slot, &xs) == ERROR_SUCCESS) {
+                const auto& gp = xs.Gamepad;
+                PadCandidate c{};
+                c.valid   = true;
+                c.backend = 1;
+                c.slot    = static_cast<u8>(slot);
+                c.changed = g_w32.xi_seen[slot] && (xs.dwPacketNumber != g_w32.xi_pkt[slot]);
+                g_w32.xi_seen[slot] = true;
+                g_w32.xi_pkt[slot]  = xs.dwPacketNumber;
+                std::snprintf(c.label, sizeof(c.label), "%s P%u", g_w32.xinput_tag, static_cast<unsigned>(slot + 1u));
+                c.lx = clamp_val(static_cast<f32>(gp.sThumbLX) / 32767.0f, -1.0f, 1.0f);
+                c.ly = clamp_val(static_cast<f32>(gp.sThumbLY) / 32767.0f, -1.0f, 1.0f);
+                c.rx = clamp_val(static_cast<f32>(gp.sThumbRX) / 32767.0f, -1.0f, 1.0f);
+                c.ry = clamp_val(static_cast<f32>(gp.sThumbRY) / 32767.0f, -1.0f, 1.0f);
+                c.lt = (gp.bLeftTrigger  > 30u) ? clamp_val(static_cast<f32>(gp.bLeftTrigger  - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
+                c.rt = (gp.bRightTrigger > 30u) ? clamp_val(static_cast<f32>(gp.bRightTrigger - 30u) / 225.0f, 0.0f, 1.0f) : 0.0f;
+                WORD b = gp.wButtons;
+                c.dup    = (b & 0x0001u) != 0u;
+                c.ddown  = (b & 0x0002u) != 0u;
+                c.dleft  = (b & 0x0004u) != 0u;
+                c.dright = (b & 0x0008u) != 0u;
+                c.start  = (b & 0x0010u) != 0u;
+                c.back   = (b & 0x0020u) != 0u;
+                c.l3     = (b & 0x0040u) != 0u;
+                c.r3     = (b & 0x0080u) != 0u;
+                c.lb     = (b & 0x0100u) != 0u;
+                c.rb     = (b & 0x0200u) != 0u;
+                c.a      = (b & 0x1000u) != 0u;
+                c.b      = (b & 0x2000u) != 0u;
+                c.x      = (b & 0x4000u) != 0u;
+                c.y      = (b & 0x8000u) != 0u;
+                c.active = c.changed || candidate_has_controls(c);
+                consider_candidate(c, best_active, best_pref, best_any);
+            } else {
+                g_w32.xi_seen[slot] = false;
+                g_w32.xi_pkt[slot]  = 0;
+            }
         }
     }
 
-    // Layer 2: Automatic winmm DirectInput/HID Fallback (PS5 DualSense, PS4 DualShock 4, Switch Pro, Logitech, Generic USB/BT!)
-    if (!input.pad_connected) {
-        UINT best_id = 0xFFFFu;
-        JOYCAPSA best_caps{};
-        JOYINFOEX best_ji{};
+    // Layer 2: Native Windows 10/11 Windows.Gaming.Input (catches ROG Ally / GIP / BT Xbox even when XInput stalls!)
+    if (g_w32.wgi_statics) {
+        ABI::Windows::Foundation::Collections::IVectorView<ABI::Windows::Gaming::Input::Gamepad*>* pads = nullptr;
+        if (SUCCEEDED(g_w32.wgi_statics->get_Gamepads(&pads)) && pads) {
+            UINT32 count = 0;
+            if (SUCCEEDED(pads->get_Size(&count))) {
+                if (count > 8u) count = 8u;
+                for (UINT32 i = count; i < 8u; ++i) { g_w32.wgi_seen[i] = false; g_w32.wgi_ts[i] = 0; }
+                for (UINT32 i = 0; i < count; ++i) {
+                    ABI::Windows::Gaming::Input::IGamepad* pad = nullptr;
+                    if (SUCCEEDED(pads->GetAt(i, &pad)) && pad) {
+                        ABI::Windows::Gaming::Input::GamepadReading rd{};
+                        if (SUCCEEDED(pad->GetCurrentReading(&rd))) {
+                            PadCandidate c{};
+                            c.valid   = true;
+                            c.backend = 2;
+                            c.slot    = static_cast<u8>(i);
+                            c.changed = g_w32.wgi_seen[i] && (rd.Timestamp != g_w32.wgi_ts[i]);
+                            g_w32.wgi_seen[i] = true;
+                            g_w32.wgi_ts[i]   = rd.Timestamp;
+                            std::snprintf(c.label, sizeof(c.label), "WGI PAD #%u", static_cast<unsigned>(i + 1u));
+                            c.lx = clamp_val(static_cast<f32>(rd.LeftThumbstickX),  -1.0f, 1.0f);
+                            c.ly = clamp_val(static_cast<f32>(rd.LeftThumbstickY),  -1.0f, 1.0f);
+                            c.rx = clamp_val(static_cast<f32>(rd.RightThumbstickX), -1.0f, 1.0f);
+                            c.ry = clamp_val(static_cast<f32>(rd.RightThumbstickY), -1.0f, 1.0f);
+                            c.lt = clamp_val(static_cast<f32>(rd.LeftTrigger),       0.0f, 1.0f);
+                            c.rt = clamp_val(static_cast<f32>(rd.RightTrigger),      0.0f, 1.0f);
+                            u32 wb = static_cast<u32>(rd.Buttons);
+                            c.start  = (wb & 0x0001u) != 0u;
+                            c.back   = (wb & 0x0002u) != 0u;
+                            c.a      = (wb & 0x0004u) != 0u;
+                            c.b      = (wb & 0x0008u) != 0u;
+                            c.x      = (wb & 0x0010u) != 0u;
+                            c.y      = (wb & 0x0020u) != 0u;
+                            c.dup    = (wb & 0x0040u) != 0u;
+                            c.ddown  = (wb & 0x0080u) != 0u;
+                            c.dleft  = (wb & 0x0100u) != 0u;
+                            c.dright = (wb & 0x0200u) != 0u;
+                            c.lb     = (wb & 0x0400u) != 0u;
+                            c.rb     = (wb & 0x0800u) != 0u;
+                            c.l3     = (wb & 0x1000u) != 0u;
+                            c.r3     = (wb & 0x2000u) != 0u;
+                            c.active = c.changed || candidate_has_controls(c);
+                            consider_candidate(c, best_active, best_pref, best_any);
+                        }
+                        pad->Release();
+                    }
+                }
+            }
+            pads->Release();
+        }
+    }
+
+    // Layer 3: WinMM DirectInput/HID Fallback (ALL 16 slots — PS5 DualSense, PS4 DS4, Switch Pro, ROG Ally HID, Generic USB/BT!)
+    const bool probe_all_mm = (--g_w32.winmm_probe_cd <= 0);
+    if (probe_all_mm) g_w32.winmm_probe_cd = 20;
+    if (!best_active.valid) {
         for (UINT jid = 0; jid < 16u; ++jid) {
+            if (!g_w32.winmm_seen[jid] && !probe_all_mm) continue;
             JOYINFOEX ji{};
             ji.dwSize  = sizeof(JOYINFOEX);
             ji.dwFlags = JOY_RETURNALL;
             if (joyGetPosEx(jid, &ji) == JOYERR_NOERROR) {
                 JOYCAPSA caps{};
-                if (joyGetDevCapsA(jid, &caps, sizeof(caps)) == JOYERR_NOERROR) {
-                    // Prefer real gamepads (>= 8 buttons) over virtual pedals/mice!
-                    if (best_id == 0xFFFFu || (caps.wNumButtons >= 8u && best_caps.wNumButtons < 8u)) {
-                        best_id   = jid;
-                        best_caps = caps;
-                        best_ji   = ji;
-                        if (caps.wNumButtons >= 8u) break;
+                if (joyGetDevCapsA(jid, &caps, sizeof(caps)) != JOYERR_NOERROR || caps.wNumButtons < 8u) {
+                    g_w32.winmm_seen[jid] = false;
+                    continue;
+                }
+                DWORD sig = (ji.dwXpos >> 8) ^ ((ji.dwYpos >> 8) << 8) ^ ((ji.dwZpos >> 8) << 16) ^
+                            ((ji.dwRpos >> 8) << 24) ^ (ji.dwUpos >> 7) ^ (ji.dwVpos >> 5) ^
+                            (ji.dwButtons * 2654435761u) ^ ji.dwPOV;
+                PadCandidate c{};
+                c.valid   = true;
+                c.backend = 3;
+                c.slot    = static_cast<u8>(jid);
+                c.changed = g_w32.winmm_seen[jid] && (sig != g_w32.winmm_sig[jid]);
+                g_w32.winmm_seen[jid] = true;
+                g_w32.winmm_sig[jid]  = sig;
+
+                const bool is_sony   = (caps.wMid == 0x054Cu);
+                const bool is_switch = (caps.wMid == 0x057Eu);
+                const bool is_xbox   = (caps.wMid == 0x045Eu || caps.wMid == 0x0B05u ||
+                                        (caps.wNumButtons == 10u && (caps.wCaps & JOYCAPS_HASU) && (caps.wCaps & JOYCAPS_HASR)));
+                if (is_sony)        std::snprintf(c.label, sizeof(c.label), "DUALSENSE #%u", static_cast<unsigned>(jid + 1u));
+                else if (is_switch) std::snprintf(c.label, sizeof(c.label), "SWITCH PRO #%u", static_cast<unsigned>(jid + 1u));
+                else if (is_xbox)   std::snprintf(c.label, sizeof(c.label), "XBOX HID #%u", static_cast<unsigned>(jid + 1u));
+                else                std::snprintf(c.label, sizeof(c.label), "USB/HID #%u", static_cast<unsigned>(jid + 1u));
+
+                c.lx =  norm_joy_axis(ji.dwXpos, caps.wXmin, caps.wXmax);
+                c.ly = -norm_joy_axis(ji.dwYpos, caps.wYmin, caps.wYmax);
+                DWORD bt = ji.dwButtons;
+                if (is_xbox) {
+                    // Xbox / ROG Ally WinMM HID layout: U/R = Right Stick, Z = Combined Triggers, 0..9 = A,B,X,Y,LB,RB,Back,Start,L3,R3!
+                    if ((caps.wCaps & JOYCAPS_HASU) && (caps.wCaps & JOYCAPS_HASR)) {
+                        c.rx =  norm_joy_axis(ji.dwUpos, caps.wUmin, caps.wUmax);
+                        c.ry = -norm_joy_axis(ji.dwRpos, caps.wRmin, caps.wRmax);
+                    }
+                    if (caps.wCaps & JOYCAPS_HASZ) {
+                        f32 trig = norm_joy_axis(ji.dwZpos, caps.wZmin, caps.wZmax);
+                        c.lt = clamp_val( trig, 0.0f, 1.0f);
+                        c.rt = clamp_val(-trig, 0.0f, 1.0f);
+                    }
+                    c.a     = (bt & (1u << 0)) != 0u;
+                    c.b     = (bt & (1u << 1)) != 0u;
+                    c.x     = (bt & (1u << 2)) != 0u;
+                    c.y     = (bt & (1u << 3)) != 0u;
+                    c.lb    = (bt & (1u << 4)) != 0u;
+                    c.rb    = (bt & (1u << 5)) != 0u;
+                    c.back  = (bt & (1u << 6)) != 0u;
+                    c.start = (bt & (1u << 7)) != 0u;
+                    c.l3    = (bt & (1u << 8)) != 0u;
+                    c.r3    = (bt & (1u << 9)) != 0u;
+                } else {
+                    if ((caps.wCaps & JOYCAPS_HASZ) && (caps.wCaps & JOYCAPS_HASR)) {
+                        c.rx =  norm_joy_axis(ji.dwZpos, caps.wZmin, caps.wZmax);
+                        c.ry = -norm_joy_axis(ji.dwRpos, caps.wRmin, caps.wRmax);
+                    } else if ((caps.wCaps & JOYCAPS_HASU) && (caps.wCaps & JOYCAPS_HASV)) {
+                        c.rx =  norm_joy_axis(ji.dwUpos, caps.wUmin, caps.wUmax);
+                        c.ry = -norm_joy_axis(ji.dwVpos, caps.wVmin, caps.wVmax);
+                    }
+                    if (is_sony || (!is_switch && caps.wNumButtons >= 12u)) {
+                        c.x     = (bt & (1u << 0)) != 0u;
+                        c.a     = (bt & (1u << 1)) != 0u;
+                        c.b     = (bt & (1u << 2)) != 0u;
+                        c.y     = (bt & (1u << 3)) != 0u;
+                        c.lb    = (bt & (1u << 4)) != 0u;
+                        c.rb    = (bt & (1u << 5)) != 0u;
+                        c.lt    = ((bt & (1u << 6)) != 0u) ? 1.0f : 0.0f;
+                        c.rt    = ((bt & (1u << 7)) != 0u) ? 1.0f : 0.0f;
+                        c.back  = (bt & (1u << 8)) != 0u;
+                        c.start = (bt & (1u << 9)) != 0u;
+                        c.l3    = (bt & (1u << 10)) != 0u;
+                        c.r3    = (bt & (1u << 11)) != 0u;
+                    } else {
+                        c.a     = (bt & (1u << 0)) != 0u;
+                        c.b     = (bt & (1u << 1)) != 0u;
+                        c.x     = (bt & (1u << 2)) != 0u;
+                        c.y     = (bt & (1u << 3)) != 0u;
+                        c.lb    = (bt & (1u << 4)) != 0u;
+                        c.rb    = (bt & (1u << 5)) != 0u;
+                        c.lt    = ((bt & (1u << 6)) != 0u) ? 1.0f : 0.0f;
+                        c.rt    = ((bt & (1u << 7)) != 0u) ? 1.0f : 0.0f;
+                        c.back  = (bt & (1u << 8)) != 0u;
+                        c.start = (bt & (1u << 9)) != 0u;
+                        c.l3    = (bt & (1u << 10)) != 0u;
+                        c.r3    = (bt & (1u << 11)) != 0u;
                     }
                 }
-            }
-        }
-        if (best_id != 0xFFFFu) {
-            input.pad_connected = true;
-            const bool is_sony   = (best_caps.wMid == 0x054Cu);  // Sony PS5 DualSense / PS4 DualShock 4!
-            const bool is_switch = (best_caps.wMid == 0x057Eu);  // Nintendo Switch Pro!
-            std::snprintf(input.pad_label, sizeof(input.pad_label), "%s",
-                          is_sony ? "DUALSENSE/PS" : (is_switch ? "SWITCH PRO" : "USB/HID PAD"));
-
-            raw_lx =  norm_joy_axis(best_ji.dwXpos, best_caps.wXmin, best_caps.wXmax);
-            raw_ly = -norm_joy_axis(best_ji.dwYpos, best_caps.wYmin, best_caps.wYmax);
-            if ((best_caps.wCaps & JOYCAPS_HASZ) && (best_caps.wCaps & JOYCAPS_HASR)) {
-                raw_rx =  norm_joy_axis(best_ji.dwZpos, best_caps.wZmin, best_caps.wZmax);
-                raw_ry = -norm_joy_axis(best_ji.dwRpos, best_caps.wRmin, best_caps.wRmax);
-            } else if ((best_caps.wCaps & JOYCAPS_HASU) && (best_caps.wCaps & JOYCAPS_HASV)) {
-                raw_rx =  norm_joy_axis(best_ji.dwUpos, best_caps.wUmin, best_caps.wUmax);
-                raw_ry = -norm_joy_axis(best_ji.dwVpos, best_caps.wVmin, best_caps.wVmax);
-            }
-
-            DWORD bt = best_ji.dwButtons;
-            if (is_sony || (!is_switch && best_caps.wNumButtons >= 12u)) {
-                // PlayStation DualSense / DS4 & Logitech DirectInput layout:
-                // 0:Square/X, 1:Cross/A, 2:Circle/B, 3:Triangle/Y, 4:L1, 5:R1, 6:L2, 7:R2, 8:Share/Back, 9:Options/Start, 10:L3, 11:R3
-                input.pad_x     = (bt & (1u << 0)) != 0u;
-                input.pad_a     = (bt & (1u << 1)) != 0u;
-                input.pad_b     = (bt & (1u << 2)) != 0u;
-                input.pad_y     = (bt & (1u << 3)) != 0u;
-                input.pad_lb    = (bt & (1u << 4)) != 0u;
-                input.pad_rb    = (bt & (1u << 5)) != 0u;
-                input.pad_lt    = ((bt & (1u << 6)) != 0u) ? 1.0f : 0.0f;
-                input.pad_rt    = ((bt & (1u << 7)) != 0u) ? 1.0f : 0.0f;
-                input.pad_back  = (bt & (1u << 8)) != 0u;
-                input.pad_start = (bt & (1u << 9)) != 0u;
-                input.pad_l3    = (bt & (1u << 10)) != 0u;
-                input.pad_r3    = (bt & (1u << 11)) != 0u;
+                if ((caps.wCaps & JOYCAPS_HASPOV) && ji.dwPOV != JOY_POVCENTERED && ji.dwPOV < 36000u) {
+                    DWORD p = ji.dwPOV;
+                    c.dup    = (p <= 4500u || p >= 31500u);
+                    c.dright = (p >= 4500u && p <= 13500u);
+                    c.ddown  = (p >= 13500u && p <= 22500u);
+                    c.dleft  = (p >= 22500u && p <= 31500u);
+                }
+                // Only treat WinMM as active on actual change or digital press so static phantom axes never steal XInput/WGI!
+                c.active = c.changed || candidate_has_digital(c);
+                consider_candidate(c, best_active, best_pref, best_any);
             } else {
-                // Standard DirectInput / Switch Pro layout
-                input.pad_a     = (bt & (1u << 0)) != 0u;
-                input.pad_b     = (bt & (1u << 1)) != 0u;
-                input.pad_x     = (bt & (1u << 2)) != 0u;
-                input.pad_y     = (bt & (1u << 3)) != 0u;
-                input.pad_lb    = (bt & (1u << 4)) != 0u;
-                input.pad_rb    = (bt & (1u << 5)) != 0u;
-                input.pad_lt    = ((bt & (1u << 6)) != 0u) ? 1.0f : 0.0f;
-                input.pad_rt    = ((bt & (1u << 7)) != 0u) ? 1.0f : 0.0f;
-                input.pad_back  = (bt & (1u << 8)) != 0u;
-                input.pad_start = (bt & (1u << 9)) != 0u;
-                input.pad_l3    = (bt & (1u << 10)) != 0u;
-                input.pad_r3    = (bt & (1u << 11)) != 0u;
-            }
-
-            if ((best_caps.wCaps & JOYCAPS_HASPOV) && best_ji.dwPOV != JOY_POVCENTERED && best_ji.dwPOV < 36000u) {
-                DWORD p = best_ji.dwPOV;
-                dup    = (p <= 4500u || p >= 31500u);
-                dright = (p >= 4500u && p <= 13500u);
-                ddown  = (p >= 13500u && p <= 22500u);
-                dleft  = (p >= 22500u && p <= 31500u);
+                g_w32.winmm_seen[jid] = false;
+                g_w32.winmm_sig[jid]  = 0;
             }
         }
     }
 
-    if (input.pad_connected) {
-        apply_radial_deadzone(raw_lx, raw_ly, 0.16f, false, input.pad_lx, input.pad_ly);
-        apply_radial_deadzone(raw_rx, raw_ry, 0.16f, true,  input.pad_rx, input.pad_ry);
+    const PadCandidate& chosen = best_active.valid ? best_active : (best_pref.valid ? best_pref : best_any);
+    bool dup = false, ddown = false, dleft = false, dright = false;
+
+    if (chosen.valid) {
+        g_w32.active_backend = chosen.backend;
+        g_w32.active_slot    = chosen.slot;
+        input.pad_connected  = true;
+        std::snprintf(input.pad_label, sizeof(input.pad_label), "%s", chosen.label);
+        apply_radial_deadzone(chosen.lx, chosen.ly, 0.16f, false, input.pad_lx, input.pad_ly);
+        apply_radial_deadzone(chosen.rx, chosen.ry, 0.14f, true,  input.pad_rx, input.pad_ry);
+        input.pad_lt    = chosen.lt;
+        input.pad_rt    = chosen.rt;
+        input.pad_a     = chosen.a;
+        input.pad_b     = chosen.b;
+        input.pad_x     = chosen.x;
+        input.pad_y     = chosen.y;
+        input.pad_lb    = chosen.lb;
+        input.pad_rb    = chosen.rb;
+        input.pad_l3    = chosen.l3;
+        input.pad_r3    = chosen.r3;
+        input.pad_start = chosen.start;
+        input.pad_back  = chosen.back;
+        dup    = chosen.dup;
+        ddown  = chosen.ddown;
+        dleft  = chosen.dleft;
+        dright = chosen.dright;
 
         bool e_a     = input.pad_a     && !g_w32.prev_a;
         bool e_b     = input.pad_b     && !g_w32.prev_b;
@@ -222,19 +486,21 @@ void poll_windows_gamepad(PlatformInputState& input) {
         }
         if (e_r3)    input.req_zoom_cycle      = true;
 
-        // Smooth left-stick repeat for menu navigation!
+        // Smooth left-stick repeat for menu navigation (instant center reset for snappy flicks)!
         f64 now = platform_time_sec();
-        if (std::fabs(input.pad_ly) > 0.55f || std::fabs(input.pad_lx) > 0.55f) {
+        if (std::fabs(input.pad_ly) > 0.50f || std::fabs(input.pad_lx) > 0.50f) {
             if (now >= g_w32.stick_nav_next_t) {
-                if (input.pad_ly >  0.55f) input.menu_ev.nav_up    = true;
-                if (input.pad_ly < -0.55f) input.menu_ev.nav_down  = true;
-                if (input.pad_lx < -0.55f) input.menu_ev.nav_left  = true;
-                if (input.pad_lx >  0.55f) input.menu_ev.nav_right = true;
-                g_w32.stick_nav_next_t = now + 0.22;
+                if (input.pad_ly >  0.50f) input.menu_ev.nav_up    = true;
+                if (input.pad_ly < -0.50f) input.menu_ev.nav_down  = true;
+                if (input.pad_lx < -0.50f) input.menu_ev.nav_left  = true;
+                if (input.pad_lx >  0.50f) input.menu_ev.nav_right = true;
+                g_w32.stick_nav_next_t = now + 0.19;
             }
         } else {
             g_w32.stick_nav_next_t = 0.0;
         }
+    } else {
+        g_w32.active_backend = 0;
     }
 
     g_w32.prev_a     = input.pad_a;
@@ -321,6 +587,19 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_w32.input->mouse_left = false;
             }
             return 0;
+        case WM_SETFOCUS:
+        case WM_DEVICECHANGE:
+            if (g_w32.fn_xi_enable) g_w32.fn_xi_enable(TRUE);
+            g_w32.xi_probe_cd    = 0;
+            g_w32.winmm_probe_cd = 0;
+            return DefWindowProcA(hwnd, msg, wp, lp);
+        case WM_ACTIVATE:
+            if (LOWORD(wp) != WA_INACTIVE) {
+                if (g_w32.fn_xi_enable) g_w32.fn_xi_enable(TRUE);
+                g_w32.xi_probe_cd    = 0;
+                g_w32.winmm_probe_cd = 0;
+            }
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_MOUSEMOVE:
             if (g_w32.input && g_w32.win && g_w32.win->width > 0 && g_w32.win->height > 0) {
                 g_w32.input->menu_ev.mouse_x_01 = static_cast<f32>(static_cast<short>(LOWORD(lp))) / static_cast<f32>(g_w32.win->width);
@@ -512,6 +791,7 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
 }
 
 void platform_destroy_window(PlatformWindow& win) {
+    shutdown_win32_gamepad_backends();
     if (win.native_handle) {
         DestroyWindow(static_cast<HWND>(win.native_handle));
         win.native_handle = nullptr;
@@ -664,11 +944,30 @@ void platform_set_title(PlatformWindow& win, const char* title) {
 }
 
 void platform_set_rumble(f32 low_freq, f32 high_freq) {
-    if (!g_w32.xinput_active) return;
-    XINPUT_VIBRATION vib{};
-    vib.wLeftMotorSpeed  = static_cast<WORD>(clamp_val(low_freq,  0.0f, 1.0f) * 65535.0f);
-    vib.wRightMotorSpeed = static_cast<WORD>(clamp_val(high_freq, 0.0f, 1.0f) * 65535.0f);
-    XInputSetState(g_w32.active_xslot, &vib);
+    f32 lo = clamp_val(low_freq,  0.0f, 1.0f);
+    f32 hi = clamp_val(high_freq, 0.0f, 1.0f);
+    if (g_w32.active_backend == 1 && g_w32.fn_xi_set) {
+        XINPUT_VIBRATION vib{};
+        vib.wLeftMotorSpeed  = static_cast<WORD>(lo * 65535.0f);
+        vib.wRightMotorSpeed = static_cast<WORD>(hi * 65535.0f);
+        g_w32.fn_xi_set(static_cast<DWORD>(g_w32.active_slot), &vib);
+    } else if (g_w32.active_backend == 2 && g_w32.wgi_statics) {
+        ABI::Windows::Foundation::Collections::IVectorView<ABI::Windows::Gaming::Input::Gamepad*>* pads = nullptr;
+        if (SUCCEEDED(g_w32.wgi_statics->get_Gamepads(&pads)) && pads) {
+            UINT32 count = 0;
+            if (SUCCEEDED(pads->get_Size(&count)) && static_cast<UINT32>(g_w32.active_slot) < count) {
+                ABI::Windows::Gaming::Input::IGamepad* pad = nullptr;
+                if (SUCCEEDED(pads->GetAt(static_cast<UINT32>(g_w32.active_slot), &pad)) && pad) {
+                    ABI::Windows::Gaming::Input::GamepadVibration vib{};
+                    vib.LeftMotor  = static_cast<double>(lo);
+                    vib.RightMotor = static_cast<double>(hi);
+                    pad->put_Vibration(vib);
+                    pad->Release();
+                }
+            }
+            pads->Release();
+        }
+    }
 }
 
 f64 platform_time_sec() {

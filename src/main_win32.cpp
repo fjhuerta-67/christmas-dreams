@@ -120,6 +120,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     const u64 exe_kb = platform_exe_size_bytes() / 1024ULL;
     f64 prev_t       = platform_time_sec();
     f64 accum        = 0.0;
+    PendingSimInput pend{};
     f64 hud_timer    = 0.0;
     u32 fps_frames   = 0;
     f32 display_fps  = 60.0f;
@@ -149,6 +150,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // Handle Opening Backstory, Hidden CDInteractive Credits, Pre-Level Briefing, Ultra-Secret Splash & Cartoon Ending!
         bool in_cutscene = (ui_state.cutscene != CutsceneMode::None);
         if (in_cutscene) {
+            pend.clear();
             CutsceneMode prev_cm = ui_state.cutscene;
             bool still_active = ui_state.step_cutscene(pin.menu_ev, static_cast<f32>(dt));
             if (!still_active) {
@@ -250,6 +252,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
                 platform_set_mouse_lock(win, pin, true);
             }
 
+            if (ui_state.menu_open || ui_state.cutscene != CutsceneMode::None) {
+                pend.clear();
+            }
+
             if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None) {
                 const bool in_pm = (world.party.role != PartyRole::Off);
                 world.scoreboard_open = in_pm && pin.is_bound_down(KeyCode::Tab);
@@ -307,19 +313,34 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
                 if (ui_state.cutscene == CutsceneMode::None) {
                     accum += dt;
                     f32 sens = ((world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof) / max_val(world.zoom_mag, 1.0f);
-                    f32 pad_yaw   = 3.90f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
-                    f32 pad_pitch = 2.85f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
+                    f32 pad_yaw   = 4.20f * cfg.gamepad_aim_sens / max_val(world.zoom_mag, 1.0f);
+                    f32 pad_pitch = 3.10f * cfg.gamepad_aim_sens / max_val(world.zoom_mag, 1.0f);
                     f32 kb_r    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
                     f32 kb_f    = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
                     f32 kb_u    = (pin.is_bound_down(cfg.binds.jump_up)      ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.crouch_down) ? 1.0f : 0.0f);
                     f32 kb_roll = (pin.is_bound_down(cfg.binds.roll_right)   ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.roll_left)   ? 1.0f : 0.0f);
+                    f32 pad_mx  = clamp_val(pin.pad_lx * cfg.gamepad_move_sens, -1.0f, 1.0f);
+                    f32 pad_my  = clamp_val(pin.pad_ly * cfg.gamepad_move_sens, -1.0f, 1.0f);
+
+                    // Accumulate look deltas & latch edge inputs across high-refresh frames (90/120/240Hz+) so zero aim/buttons drop!
+                    pend.look_dx += pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
+                    pend.look_dy += pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
+                    if (pin.req_weapon >= 0) pend.select_weapon = pin.req_weapon;
+                    pend.weapon_cycle += pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                    pend.belt_cycle   += pin.req_belt_cycle;
+                    if (pin.req_belt_use)      pend.belt_use   = true;
+                    if (pin.req_belt_milk)     pend.belt_milk  = true;
+                    if (pin.req_belt_tap >= 0) pend.belt_tap   = pin.req_belt_tap;
+                    if (pin.req_zoom_cycle)    pend.zoom_cycle = true;
+                    if (pin.menu_ev.nav_enter || pin.menu_ev.mouse_click || (pin.menu_ev.any_key == KeyCode::Space) || pin.pad_a_edge) {
+                        pend.respawn = true;
+                    }
+
                     UnifiedInput uin{};
-                    uin.move_right    = clamp_val(kb_r + pin.pad_lx, -1.0f, 1.0f);
-                    uin.move_fwd      = clamp_val(kb_f + pin.pad_ly, -1.0f, 1.0f);
+                    uin.move_right    = clamp_val(kb_r + pad_mx, -1.0f, 1.0f);
+                    uin.move_fwd      = clamp_val(kb_f + pad_my, -1.0f, 1.0f);
                     uin.move_up       = clamp_val(kb_u + (pin.pad_a ? 1.0f : 0.0f) - (pin.pad_b ? 1.0f : 0.0f), -1.0f, 1.0f);
                     uin.roll_input    = clamp_val(kb_roll + (pin.pad_rb ? 1.0f : 0.0f) - (pin.pad_lb ? 1.0f : 0.0f), -1.0f, 1.0f);
-                    uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
-                    uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
                     uin.jump          = pin.is_bound_down(cfg.binds.jump_up) || pin.pad_a;
                     uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C) || pin.pad_b;
                     uin.jetpack       = pin.is_bound_down(KeyCode::J);
@@ -327,34 +348,23 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
                     uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
                     uin.fire_pulse    = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || (pin.pad_rt > 0.25f);
                     uin.zoom_hold     = (pin.mouse_locked && pin.is_bound_down(KeyCode::MouseRight)) || (pin.pad_lt > 0.25f);
-                    uin.zoom_cycle    = pin.req_zoom_cycle;
-                    uin.respawn_press = pin.menu_ev.nav_enter || pin.menu_ev.mouse_click || (pin.menu_ev.any_key == KeyCode::Space) || pin.pad_a_edge;
                     uin.tickle_press  = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || pin.is_bound_down(KeyCode::Space) || pin.is_bound_down(KeyCode::E) || (pin.pad_rt > 0.25f) || pin.pad_a || pin.pad_x;
-                    uin.select_weapon   = pin.req_weapon;
-                    uin.weapon_cycle    = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
-                    uin.belt_cycle      = pin.req_belt_cycle;
-                    uin.belt_use        = pin.req_belt_use;
-                    uin.belt_quick_milk = pin.req_belt_milk;
-                    uin.belt_use_slot   = pin.req_belt_tap;
 
-                    bool applied_mouse = false;
                     while (accum >= static_cast<f64>(kSimDt)) {
                         UnifiedInput step_in = uin;
-                        if (applied_mouse) {
-                            step_in.look_dx         = 0.0f;
-                            step_in.look_dy         = 0.0f;
-                            step_in.select_weapon   = -1;
-                            step_in.weapon_cycle    = 0;
-                            step_in.belt_cycle      = 0;
-                            step_in.belt_use        = false;
-                            step_in.belt_quick_milk = false;
-                            step_in.belt_use_slot   = -1;
-                            step_in.zoom_cycle      = false;
-                            step_in.respawn_press   = false;
-                        }
+                        step_in.look_dx         = pend.look_dx;
+                        step_in.look_dy         = pend.look_dy;
+                        step_in.select_weapon   = pend.select_weapon;
+                        step_in.weapon_cycle    = pend.weapon_cycle;
+                        step_in.belt_cycle      = pend.belt_cycle;
+                        step_in.belt_use        = pend.belt_use;
+                        step_in.belt_quick_milk = pend.belt_milk;
+                        step_in.belt_use_slot   = pend.belt_tap;
+                        step_in.zoom_cycle      = pend.zoom_cycle;
+                        step_in.respawn_press   = pend.respawn;
+                        pend.clear();
                         world.step(step_in, cfg);
                         world.step_partymatch_net(now, step_in, cfg);
-                        applied_mouse = true;
                         accum -= static_cast<f64>(kSimDt);
                     }
 

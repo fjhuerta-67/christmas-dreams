@@ -1,5 +1,6 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@
 #undef Bool
 #undef Status
 #include <fcntl.h>
+#include <linux/input.h>
 #include <linux/joystick.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -23,6 +25,22 @@
 namespace cd {
 
 namespace {
+
+constexpr int kMaxLinuxPads = 4;
+
+struct LinuxPadSlot {
+    int  fd       = -1;
+    int  dev_num  = -1;
+    bool is_evdev = false;
+    bool is_sony  = false;
+    char name[24] = {};
+    f32  axes[12] = {};
+    bool btns[20] = {};
+    bool dpad[4]  = {};  // U, D, L, R (evdev digital dpad fallback)
+    int  abs_min[8] = {};  // X, Y, Z(LT), RX, RY, RZ(RT), HAT0X, HAT0Y
+    int  abs_max[8] = {};
+    bool had_event  = false;
+};
 
 struct LinuxState {
     Display*  dpy       = nullptr;
@@ -35,12 +53,10 @@ struct LinuxState {
     int       last_my   = -1;
     f64       start_t   = 0.0;
 
-    // Native Linux / Steam Deck Joystick (/dev/input/js0..3 — zero SDL2 dependency!)
-    int       js_fd        = -1;
-    int       js_probe_cd  = 0;
-    char      js_name[24]  = {};
-    f32       axes[12]     = {};
-    bool      btns[20]     = {};
+    // Multi-device Hot-Swap Linux / Steam Deck / ROG Ally (Bazzite/SteamOS) Gamepad Stack (joydev + evdev fallback!)
+    LinuxPadSlot pads[kMaxLinuxPads]{};
+    int       active_pad   = -1;
+    int       pad_probe_cd = 0;
     bool      prev_a = false, prev_b = false, prev_x = false, prev_y = false;
     bool      prev_lb = false, prev_rb = false, prev_r3 = false;
     bool      prev_start = false, prev_back = false;
@@ -99,6 +115,120 @@ void apply_deadzone(f32 ix, f32 iy, f32 dz, bool look_curve, f32& ox, f32& oy) {
     oy = (iy / m) * g;
 }
 
+bool is_sony_pad_name(const char* name) {
+    return std::strstr(name, "DualSense") || std::strstr(name, "DualShock") ||
+           std::strstr(name, "Wireless Controller") || std::strstr(name, "Sony") ||
+           std::strstr(name, "PS5") || std::strstr(name, "PS4");
+}
+
+bool ev_test_bit(const u8* bits, int bit) {
+    return (bits[bit / 8] & (1u << (bit % 8))) != 0u;
+}
+
+f32 norm_evdev_abs(int val, int mn, int mx, bool trigger_01) {
+    if (mx <= mn) return 0.0f;
+    f32 t = clamp_val(static_cast<f32>(val - mn) / static_cast<f32>(mx - mn), 0.0f, 1.0f);
+    return trigger_01 ? t : (t * 2.0f - 1.0f);
+}
+
+void close_linux_pad_slot(int idx) {
+    if (idx < 0 || idx >= kMaxLinuxPads) return;
+    if (g_lin.pads[idx].fd >= 0) close(g_lin.pads[idx].fd);
+    g_lin.pads[idx] = LinuxPadSlot{};
+    if (g_lin.active_pad == idx) g_lin.active_pad = -1;
+}
+
+bool linux_pad_already_open(bool is_evdev, int dev_num) {
+    for (int i = 0; i < kMaxLinuxPads; ++i) {
+        if (g_lin.pads[i].fd >= 0 && g_lin.pads[i].is_evdev == is_evdev && g_lin.pads[i].dev_num == dev_num) return true;
+    }
+    return false;
+}
+
+int find_free_linux_pad_slot() {
+    for (int i = 0; i < kMaxLinuxPads; ++i) {
+        if (g_lin.pads[i].fd < 0) return i;
+    }
+    return -1;
+}
+
+void probe_linux_gamepads() {
+    // 1. Scan /dev/input/js0..15 (hot-plug friendly: keeps up to 4 real gamepads open simultaneously!)
+    int js_open = 0;
+    for (int i = 0; i < kMaxLinuxPads; ++i) {
+        if (g_lin.pads[i].fd >= 0 && !g_lin.pads[i].is_evdev) ++js_open;
+    }
+    for (int d = 0; d < 16; ++d) {
+        if (linux_pad_already_open(false, d)) continue;
+        int slot = find_free_linux_pad_slot();
+        if (slot < 0) break;
+        char dev[32];
+        std::snprintf(dev, sizeof(dev), "/dev/input/js%d", d);
+        int fd = open(dev, O_RDONLY | O_NONBLOCK);
+        if (fd < 0) continue;
+        u8 n_axes = 0, n_btns = 0;
+        ioctl(fd, JSIOCGAXES, &n_axes);
+        ioctl(fd, JSIOCGBUTTONS, &n_btns);
+        if (n_axes < 4u || n_btns < 8u) { close(fd); continue; }
+        char name[64] = "LINUX PAD";
+        ioctl(fd, JSIOCGNAME(sizeof(name)), name);
+        LinuxPadSlot& p = g_lin.pads[slot];
+        p = LinuxPadSlot{};
+        p.fd       = fd;
+        p.dev_num  = d;
+        p.is_evdev = false;
+        p.is_sony  = is_sony_pad_name(name);
+        p.axes[2]  = -1.0f;  // Triggers rest at -1 on joydev until first init event
+        p.axes[5]  = -1.0f;
+        std::snprintf(p.name, sizeof(p.name), "%.23s", name);
+        ++js_open;
+    }
+
+    // 2. Fallback: Scan /dev/input/event0..31 (evdev) when no joydev pads exist (Flatpak / Bazzite / modern kernels!)
+    if (js_open == 0) {
+        for (int d = 0; d < 32; ++d) {
+            if (linux_pad_already_open(true, d)) continue;
+            int slot = find_free_linux_pad_slot();
+            if (slot < 0) break;
+            char dev[32];
+            std::snprintf(dev, sizeof(dev), "/dev/input/event%d", d);
+            int fd = open(dev, O_RDONLY | O_NONBLOCK);
+            if (fd < 0) continue;
+            u8 ev_bits[(EV_MAX + 7) / 8] = {};
+            u8 key_bits[(KEY_MAX + 7) / 8] = {};
+            u8 abs_bits[(ABS_MAX + 7) / 8] = {};
+            if (ioctl(fd, EVIOCGBIT(0, sizeof(ev_bits)), ev_bits) < 0 ||
+                !ev_test_bit(ev_bits, EV_KEY) || !ev_test_bit(ev_bits, EV_ABS) ||
+                ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0 ||
+                ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) < 0 ||
+                !ev_test_bit(key_bits, BTN_SOUTH) || !ev_test_bit(abs_bits, ABS_X) || !ev_test_bit(abs_bits, ABS_Y)) {
+                close(fd);
+                continue;
+            }
+            char name[64] = "EVDEV PAD";
+            ioctl(fd, EVIOCGNAME(sizeof(name)), name);
+            LinuxPadSlot& p = g_lin.pads[slot];
+            p = LinuxPadSlot{};
+            p.fd       = fd;
+            p.dev_num  = d;
+            p.is_evdev = true;
+            p.is_sony  = is_sony_pad_name(name);
+            std::snprintf(p.name, sizeof(p.name), "%.23s", name);
+            const int codes[8] = {ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y};
+            for (int k = 0; k < 8; ++k) {
+                struct input_absinfo ai{};
+                if (ioctl(fd, EVIOCGABS(codes[k]), &ai) == 0 && ai.maximum > ai.minimum) {
+                    p.abs_min[k] = ai.minimum;
+                    p.abs_max[k] = ai.maximum;
+                } else {
+                    p.abs_min[k] = -32768;
+                    p.abs_max[k] =  32767;
+                }
+            }
+        }
+    }
+}
+
 void poll_linux_gamepad(PlatformInputState& in) {
     in.pad_connected = false;
     in.pad_label[0]  = '\0';
@@ -109,82 +239,128 @@ void poll_linux_gamepad(PlatformInputState& in) {
     in.pad_start = in.pad_back = false;
     in.pad_a_edge = in.pad_lb_edge = in.pad_rb_edge = false;
 
-    if (g_lin.js_fd < 0) {
-        if (--g_lin.js_probe_cd <= 0) {
-            g_lin.js_probe_cd = 60;
-            int best_fd = -1;
-            int best_score = -1;
-            char best_name[64] = "STEAM DECK / PAD";
-            for (int i = 0; i < 8; ++i) {
-                char dev[32];
-                std::snprintf(dev, sizeof(dev), "/dev/input/js%d", i);
-                int fd = open(dev, O_RDONLY | O_NONBLOCK);
-                if (fd < 0) continue;
-                u8 n_axes = 0, n_btns = 0;
-                ioctl(fd, JSIOCGAXES, &n_axes);
-                ioctl(fd, JSIOCGBUTTONS, &n_btns);
-                // Skip Steam Deck IMU/gyroscope/touchpad pseudo-joysticks (typically <= 3 axes or < 8 buttons)!
-                if (n_axes < 4u || n_btns < 8u) { close(fd); continue; }
-                char name[64] = "STEAM DECK / PAD";
-                ioctl(fd, JSIOCGNAME(sizeof(name)), name);
-                int score = static_cast<int>(n_btns);
-                if (std::strstr(name, "X-Box") || std::strstr(name, "Xbox") || std::strstr(name, "Steam") ||
-                    std::strstr(name, "Deck") || std::strstr(name, "Gamepad") || std::strstr(name, "Controller") ||
-                    std::strstr(name, "DualSense") || std::strstr(name, "Wireless")) {
-                    score += 100;
-                }
-                if (score > best_score) {
-                    if (best_fd >= 0) close(best_fd);
-                    best_fd    = fd;
-                    best_score = score;
-                    std::snprintf(best_name, sizeof(best_name), "%s", name);
-                } else {
-                    close(fd);
-                }
-            }
-            if (best_fd >= 0) {
-                g_lin.js_fd = best_fd;
-                std::memset(g_lin.axes, 0, sizeof(g_lin.axes));
-                std::memset(g_lin.btns, 0, sizeof(g_lin.btns));
-                std::snprintf(g_lin.js_name, sizeof(g_lin.js_name), "%.23s", best_name);
-            }
-        }
-    }
-    if (g_lin.js_fd < 0) return;
-
-    struct js_event ev{};
-    ssize_t n = 0;
-    while ((n = read(g_lin.js_fd, &ev, sizeof(ev))) == static_cast<ssize_t>(sizeof(ev))) {
-        u8 t = ev.type & ~JS_EVENT_INIT;
-        if (t == JS_EVENT_AXIS && ev.number < 12) {
-            g_lin.axes[ev.number] = clamp_val(static_cast<f32>(ev.value) / 32767.0f, -1.0f, 1.0f);
-        } else if (t == JS_EVENT_BUTTON && ev.number < 20) {
-            g_lin.btns[ev.number] = (ev.value != 0);
-        }
-    }
-    if (n == 0) {
-        close(g_lin.js_fd);
-        g_lin.js_fd = -1;
-        return;
+    if (--g_lin.pad_probe_cd <= 0) {
+        g_lin.pad_probe_cd = 45;  // Re-scan periodically for hot-plugged / mode-switched ROG Ally & Steam Deck pads!
+        probe_linux_gamepads();
     }
 
+    int best_active = -1;
+    int first_open  = -1;
+
+    for (int i = 0; i < kMaxLinuxPads; ++i) {
+        LinuxPadSlot& p = g_lin.pads[i];
+        if (p.fd < 0) continue;
+        p.had_event = false;
+        if (!p.is_evdev) {
+            struct js_event ev{};
+            ssize_t n = 0;
+            while ((n = read(p.fd, &ev, sizeof(ev))) == static_cast<ssize_t>(sizeof(ev))) {
+                bool is_init = (ev.type & JS_EVENT_INIT) != 0;
+                u8 t = ev.type & ~JS_EVENT_INIT;
+                if (t == JS_EVENT_AXIS && ev.number < 12) {
+                    p.axes[ev.number] = clamp_val(static_cast<f32>(ev.value) / 32767.0f, -1.0f, 1.0f);
+                    if (!is_init && std::fabs(p.axes[ev.number]) > 0.25f) p.had_event = true;
+                } else if (t == JS_EVENT_BUTTON && ev.number < 20) {
+                    p.btns[ev.number] = (ev.value != 0);
+                    if (!is_init) p.had_event = true;
+                }
+            }
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+                close_linux_pad_slot(i);
+                g_lin.pad_probe_cd = 0;  // Immediately scan for the newly hot-swapped device!
+                continue;
+            }
+        } else {
+            struct input_event ev{};
+            ssize_t n = 0;
+            while ((n = read(p.fd, &ev, sizeof(ev))) == static_cast<ssize_t>(sizeof(ev))) {
+                if (ev.type == EV_ABS) {
+                    switch (ev.code) {
+                        case ABS_X:     p.axes[0] = norm_evdev_abs(ev.value, p.abs_min[0], p.abs_max[0], false); if (std::fabs(p.axes[0]) > 0.25f) p.had_event = true; break;
+                        case ABS_Y:     p.axes[1] = norm_evdev_abs(ev.value, p.abs_min[1], p.abs_max[1], false); if (std::fabs(p.axes[1]) > 0.25f) p.had_event = true; break;
+                        case ABS_Z:     p.axes[2] = norm_evdev_abs(ev.value, p.abs_min[2], p.abs_max[2], true) * 2.0f - 1.0f; if (p.axes[2] > -0.5f) p.had_event = true; break;
+                        case ABS_RX:    p.axes[3] = norm_evdev_abs(ev.value, p.abs_min[3], p.abs_max[3], false); if (std::fabs(p.axes[3]) > 0.25f) p.had_event = true; break;
+                        case ABS_RY:    p.axes[4] = norm_evdev_abs(ev.value, p.abs_min[4], p.abs_max[4], false); if (std::fabs(p.axes[4]) > 0.25f) p.had_event = true; break;
+                        case ABS_RZ:    p.axes[5] = norm_evdev_abs(ev.value, p.abs_min[5], p.abs_max[5], true) * 2.0f - 1.0f; if (p.axes[5] > -0.5f) p.had_event = true; break;
+                        case ABS_HAT0X: p.axes[6] = static_cast<f32>(clamp_val(ev.value, -1, 1)); p.had_event = true; break;
+                        case ABS_HAT0Y: p.axes[7] = static_cast<f32>(clamp_val(ev.value, -1, 1)); p.had_event = true; break;
+                        default: break;
+                    }
+                } else if (ev.type == EV_KEY) {
+                    bool dn = (ev.value != 0);
+                    p.had_event = true;
+                    switch (ev.code) {
+                        case BTN_SOUTH:  p.btns[0] = dn; break;
+                        case BTN_EAST:   p.btns[1] = dn; break;
+                        case BTN_NORTH:  p.btns[p.is_sony ? 3 : 2] = dn; break;
+                        case BTN_WEST:   p.btns[p.is_sony ? 2 : 3] = dn; break;
+                        case BTN_TL:     p.btns[4] = dn; break;
+                        case BTN_TR:     p.btns[5] = dn; break;
+                        case BTN_SELECT: p.btns[6] = dn; break;
+                        case BTN_START:  p.btns[7] = dn; break;
+                        case BTN_THUMBL: p.btns[9] = dn; break;
+                        case BTN_THUMBR: p.btns[10] = dn; break;
+                        case BTN_TL2:    if (dn) p.axes[2] = 1.0f; else if (p.axes[2] > 0.9f) p.axes[2] = -1.0f; break;
+                        case BTN_TR2:    if (dn) p.axes[5] = 1.0f; else if (p.axes[5] > 0.9f) p.axes[5] = -1.0f; break;
+                        case BTN_DPAD_UP:    p.dpad[0] = dn; break;
+                        case BTN_DPAD_DOWN:  p.dpad[1] = dn; break;
+                        case BTN_DPAD_LEFT:  p.dpad[2] = dn; break;
+                        case BTN_DPAD_RIGHT: p.dpad[3] = dn; break;
+                        default: break;
+                    }
+                }
+            }
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+                close_linux_pad_slot(i);
+                g_lin.pad_probe_cd = 0;
+                continue;
+            }
+        }
+        if (first_open < 0) first_open = i;
+        if (p.had_event) best_active = i;
+    }
+
+    if (best_active >= 0) {
+        g_lin.active_pad = best_active;
+    } else if (g_lin.active_pad < 0 || g_lin.pads[g_lin.active_pad].fd < 0) {
+        g_lin.active_pad = first_open;
+    }
+    if (g_lin.active_pad < 0) return;
+
+    const LinuxPadSlot& p = g_lin.pads[g_lin.active_pad];
     in.pad_connected = true;
-    std::snprintf(in.pad_label, sizeof(in.pad_label), "%s", g_lin.js_name);
-    apply_deadzone(g_lin.axes[0], -g_lin.axes[1], 0.16f, false, in.pad_lx, in.pad_ly);
-    apply_deadzone(g_lin.axes[3], -g_lin.axes[4], 0.14f, true,  in.pad_rx, in.pad_ry);
-    in.pad_lt = clamp_val((g_lin.axes[2] + 1.0f) * 0.5f, 0.0f, 1.0f);
-    in.pad_rt = clamp_val((g_lin.axes[5] + 1.0f) * 0.5f, 0.0f, 1.0f);
+    std::snprintf(in.pad_label, sizeof(in.pad_label), "%s", p.name);
+    apply_deadzone(p.axes[0], -p.axes[1], 0.16f, false, in.pad_lx, in.pad_ly);
+    apply_deadzone(p.axes[3], -p.axes[4], 0.14f, true,  in.pad_rx, in.pad_ry);
+    in.pad_lt = clamp_val((p.axes[2] + 1.0f) * 0.5f, 0.0f, 1.0f);
+    in.pad_rt = clamp_val((p.axes[5] + 1.0f) * 0.5f, 0.0f, 1.0f);
 
-    in.pad_a     = g_lin.btns[0];
-    in.pad_b     = g_lin.btns[1];
-    in.pad_x     = g_lin.btns[2];
-    in.pad_y     = g_lin.btns[3];
-    in.pad_lb    = g_lin.btns[4];
-    in.pad_rb    = g_lin.btns[5];
-    in.pad_back  = g_lin.btns[6];
-    in.pad_start = g_lin.btns[7];
-    in.pad_l3    = g_lin.btns[9];
-    in.pad_r3    = g_lin.btns[10];
+    if (!p.is_evdev && p.is_sony) {
+        // Linux hid-playstation joydev mapping (DualSense / DualShock 4 — Bazzite HHD default on ROG Ally!):
+        in.pad_a     = p.btns[0];
+        in.pad_b     = p.btns[1];
+        in.pad_y     = p.btns[2];
+        in.pad_x     = p.btns[3];
+        in.pad_lb    = p.btns[4];
+        in.pad_rb    = p.btns[5];
+        if (p.btns[6]) in.pad_lt = 1.0f;
+        if (p.btns[7]) in.pad_rt = 1.0f;
+        in.pad_back  = p.btns[8];
+        in.pad_start = p.btns[9];
+        in.pad_l3    = p.btns[11];
+        in.pad_r3    = p.btns[12];
+    } else {
+        in.pad_a     = p.btns[0];
+        in.pad_b     = p.btns[1];
+        in.pad_x     = p.btns[2];
+        in.pad_y     = p.btns[3];
+        in.pad_lb    = p.btns[4];
+        in.pad_rb    = p.btns[5];
+        in.pad_back  = p.btns[6];
+        in.pad_start = p.btns[7];
+        in.pad_l3    = p.btns[9];
+        in.pad_r3    = p.btns[10];
+    }
 
     in.pad_a_edge  = in.pad_a  && !g_lin.prev_a;
     in.pad_lb_edge = in.pad_lb && !g_lin.prev_lb;
@@ -199,11 +375,11 @@ void poll_linux_gamepad(PlatformInputState& in) {
         if (in.pad_lb && in.pad_rb) in.req_secret_credits = true;
         else                        in.req_toggle_map     = true;
     }
-    const bool dup    = (g_lin.axes[7] < -0.5f);
-    const bool ddown  = (g_lin.axes[7] >  0.5f);
-    const bool dleft  = (g_lin.axes[6] < -0.5f);
-    const bool dright = (g_lin.axes[6] >  0.5f);
-    // Instant edge-triggered D-Pad response for razor-sharp Steam Deck menu & Utility Belt navigation!
+    const bool dup    = (p.axes[7] < -0.5f) || p.dpad[0];
+    const bool ddown  = (p.axes[7] >  0.5f) || p.dpad[1];
+    const bool dleft  = (p.axes[6] < -0.5f) || p.dpad[2];
+    const bool dright = (p.axes[6] >  0.5f) || p.dpad[3];
+    // Instant edge-triggered D-Pad response for razor-sharp Steam Deck / ROG Ally menu & Utility Belt navigation!
     if (dup    && !g_lin.prev_dup)    in.menu_ev.nav_up    = true;
     if (ddown  && !g_lin.prev_ddown)  { in.menu_ev.nav_down  = true; in.req_belt_use    = true; }
     if (dleft  && !g_lin.prev_dleft)  { in.menu_ev.nav_left  = true; in.req_belt_cycle -= 1; }
@@ -306,7 +482,7 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
 }
 
 void platform_destroy_window(PlatformWindow& win) {
-    if (g_lin.js_fd >= 0) { close(g_lin.js_fd); g_lin.js_fd = -1; }
+    for (int i = 0; i < kMaxLinuxPads; ++i) close_linux_pad_slot(i);
     if (g_lin.dpy) {
         if (g_lin.blank_cur) { XFreeCursor(g_lin.dpy, g_lin.blank_cur); g_lin.blank_cur = 0; }
         if (g_lin.win) { XDestroyWindow(g_lin.dpy, g_lin.win); g_lin.win = 0; }

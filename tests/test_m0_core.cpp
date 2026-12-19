@@ -2498,7 +2498,7 @@ void test_m10_pinata_party_elevators_and_ammo() {
     gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 1);
     gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 2);
     gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 3);
-    // Enter Controls page (row 3), step to GAMEPAD SENSITIVITY (row 3) & bump right twice -> 1.30x!
+    // Enter Controls page (row 3), adjust MOVE STICK SENS (row 3) & AIM STICK SENS (row 4) independently!
     MenuEvents enter = parked; enter.nav_enter = true;
     gui.handle_menu(enter, cfg, 0.016f);
     CHECK(gui.page == MenuPage::Controls && gui.cursor == 0);
@@ -2506,15 +2506,47 @@ void test_m10_pinata_party_elevators_and_ammo() {
     gui.handle_menu(ddown, cfg, 0.016f);
     gui.handle_menu(ddown, cfg, 0.016f);
     CHECK(gui.cursor == 3);
+    MenuEvents dleft = parked; dleft.nav_left = true;
     MenuEvents dright = parked; dright.nav_right = true;
-    gui.handle_menu(dright, cfg, 0.016f);
-    gui.handle_menu(dright, cfg, 0.016f);
-    CHECK(cfg.gamepad_sens > 1.28f && cfg.gamepad_sens < 1.32f);
+    gui.handle_menu(dleft, cfg, 0.016f);   // 1.00 -> 0.90x move stick
+    gui.handle_menu(dleft, cfg, 0.016f);   // 0.90 -> 0.80x move stick
+    CHECK(cfg.gamepad_move_sens > 0.78f && cfg.gamepad_move_sens < 0.82f);
+    gui.handle_menu(ddown, cfg, 0.016f);   // Row 4: AIM STICK SENS (default 1.25x)
+    CHECK(gui.cursor == 4);
+    gui.handle_menu(dright, cfg, 0.016f);  // 1.25 -> 1.40x
+    gui.handle_menu(dright, cfg, 0.016f);  // 1.40 -> 1.55x
+    CHECK(cfg.gamepad_aim_sens > 1.53f && cfg.gamepad_aim_sens < 1.57f);
+    // Changing aim stick must NEVER alter move stick!
+    CHECK(cfg.gamepad_move_sens > 0.78f && cfg.gamepad_move_sens < 0.82f);
     Config rt_cfg{};
     CHECK(save_config("build/test_m10_pad.ini", cfg));
     CHECK(load_config("build/test_m10_pad.ini", rt_cfg));
-    CHECK(std::fabs(rt_cfg.gamepad_sens - cfg.gamepad_sens) < 0.02f);
+    CHECK(std::fabs(rt_cfg.gamepad_move_sens - cfg.gamepad_move_sens) < 0.02f);
+    CHECK(std::fabs(rt_cfg.gamepad_aim_sens  - cfg.gamepad_aim_sens)  < 0.02f);
     std::remove("build/test_m10_pad.ini");
+
+    // Backwards-compatible legacy gamepad_sens key migrates into gamepad_aim_sens!
+    Config leg_cfg{};
+    CHECK(parse_config_text("[controls]\ngamepad_sens = 2.10\n", leg_cfg));
+    CHECK(std::fabs(leg_cfg.gamepad_aim_sens - 2.10f) < 0.02f);
+
+    // True analog Left-Stick movement speed scaling in FpsController (0.5 stick runs slower than 1.0 stick)!
+    Aabb flat_floor{{-40.0f, -1.0f, -40.0f}, {40.0f, 0.0f, 40.0f}};
+    FpsController fps_half{}, fps_full{};
+    fps_half.reset({0.0f, 0.55f, 0.0f}, 0.0f);
+    fps_full.reset({0.0f, 0.55f, 0.0f}, 0.0f);
+    FpsInput in_half{}, in_full{};
+    in_half.move_fwd = 0.50f;
+    in_full.move_fwd = 1.00f;
+    for (int i = 0; i < 60; ++i) {
+        fps_half.step(in_half, &flat_floor, 1u, kSimDt);
+        fps_full.step(in_full, &flat_floor, 1u, kSimDt);
+    }
+    f32 sp_half = std::hypot(fps_half.vel.x, fps_half.vel.z);
+    f32 sp_full = std::hypot(fps_full.vel.x, fps_full.vel.z);
+    CHECK(sp_half > 4.5f && sp_half < 6.5f);
+    CHECK(sp_full > 10.5f && sp_full < 12.2f);
+    CHECK(sp_full > sp_half * 1.75f);
 }
 
 }  // namespace

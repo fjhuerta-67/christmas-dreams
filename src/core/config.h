@@ -149,7 +149,8 @@ struct Config {
     KeyBindings   binds{};
     f32           mouse_sens_fps      = 0.0022f;
     f32           mouse_sens_6dof     = 0.0026f;
-    f32           gamepad_sens        = 1.00f;   // Dedicated Gamepad / Steam Deck right-stick turn speed multiplier (0.40x..3.00x)
+    f32           gamepad_move_sens   = 1.00f;   // Left-stick movement/strafe responsiveness (0.30x..2.00x)
+    f32           gamepad_aim_sens    = 1.25f;   // Right-stick aiming/turn speed multiplier (0.30x..4.00x)
     bool          invert_pitch_fps    = false;
     bool          invert_pitch_6dof   = false;
     HorizonAssist dof6_horizon_assist = HorizonAssist::Off;

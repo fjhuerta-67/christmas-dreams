@@ -97,11 +97,12 @@ void FpsController::step(
     const f32  min_fuel = jetpack_active ? 0.005f : 0.08f;  // Hysteresis prevents sputter on empty tank!
     const bool can_jet  = want_jet && (jetpack_fuel > min_fuel || in.infinite_jetpack);
 
-    // Quake/Doom-style directional acceleration (responsive air control while Bubble Jetpack is firing!).
+    // Quake/Doom-style directional acceleration with true analog stick speed scaling (WASD = 1.0 full speed!).
     if (wish_len > 0.001f) {
         Vec3 wish_dir = normalize_or(wish);
+        f32 wish_speed = max_speed * clamp_val(wish_len, 0.0f, 1.0f);
         f32 current_proj = vel.x * wish_dir.x + vel.z * wish_dir.z;
-        f32 add_speed = max_speed - current_proj;
+        f32 add_speed = wish_speed - current_proj;
         if (add_speed > 0.0f) {
             f32 accel_mul = grounded ? (in.on_ice ? 2.8f : kGroundAccel) : (can_jet ? 5.6f : kAirAccel);
             f32 accel = accel_mul * max_speed * dt;

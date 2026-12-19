@@ -27,9 +27,9 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="1.0.3" date="2026-12-19">
+    <release version="1.0.4" date="2026-12-19">
       <description>
-        <p>Fixed Steam Deck / Gamepad config menu navigation (no longer hijacked by stationary pointer), added IMU-safe Steam Deck controller detection, boosted dual-zone stick turn speed, and added dedicated Gamepad Sensitivity slider.</p>
+        <p>ROG Ally and universal PC/handheld controller overhaul: 3-layer Windows gamepad fusion (dynamic xinput1_4.dll all 4 slots + Windows.Gaming.Input + WinMM 16-slot activity-driven selection), Linux hot-swap ENODEV + evdev fallback + DualSense mapping, 90Hz/120Hz/240Hz+ aim delta accumulator fix, and independent Left-Stick Move and Right-Stick Aim sensitivities.</p>
       </description>
     </release>
   </releases>

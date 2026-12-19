@@ -120,7 +120,7 @@ if(WIN32)
         win32/christmas_dreams.manifest
         win32/christmas_dreams.rc
     )
-    target_link_libraries(ChristmasDreams PRIVATE cd_core user32 kernel32 xinput9_1_0)
+    target_link_libraries(ChristmasDreams PRIVATE cd_core user32 kernel32)
     if(VULKAN_HEADERS_DIR)
         target_include_directories(ChristmasDreams PRIVATE "${VULKAN_HEADERS_DIR}")
     endif()
