@@ -30,8 +30,21 @@ struct UnifiedInput {
     bool zoom_cycle    = false;  // Key 'Z' edge -> cycle Sniper Scope (Off -> 2.5x -> 5x -> Off)
     bool respawn_press = false;  // Space / Enter / Click -> Re-bake level, skip bite beat, or tickle!
     bool tickle_press  = false;  // Click / Space / E mash while caught in Ultra-Secret Pac-Man Maze!
-    i32  select_weapon = -1;     // 0..4 selects Friendship Arsenal slot (-1 = no change)
-    i32  weapon_cycle  = 0;      // -1 / +1 mouse wheel or controller weapon cycle through unlocked guns!
+    i32  select_weapon   = -1;     // 0..4 selects Friendship Arsenal slot (-1 = no change)
+    i32  weapon_cycle    = 0;      // -1 / +1 mouse wheel or controller weapon cycle through unlocked guns!
+    i32  belt_cycle      = 0;      // -1 / +1 cycle Duke-3D Portable Utility Belt ('G' / Gamepad D-Pad L-R)!
+    bool belt_use        = false;  // Activate selected Utility Belt item ('F' / Gamepad D-Pad Down)!
+    bool belt_quick_milk = false;  // 1-tap emergency sip from Portable Warm Milk Flask ('H')!
+    i32  belt_use_slot   = -1;     // 0..4 direct touch tap on Utility Belt slot (-1 = none)!
+};
+
+enum class BeltSlot : u8 {
+    MilkFlask   = 0,  // Duke 3D Portable Medkit: stores 0..100 reserve Crumb Energy (sips only what's needed!)
+    SpringBoots = 1,  // 0..2 stashed pairs of 15s Peppermint Spring Boots Super-Jump
+    TreatJar    = 2,  // 0..2 stashed Ultimate Treat Jars (difficulty-scaled Invincibility!)
+    SuperCocoa  = 3,  // 0..2 stashed mugs of 10s Super Hot Cocoa (Turbo + 2x Joy!)
+    TurboClock  = 4,  // 0..2 stashed Elf Turbo Clocks (12s 2.1x Rapid-Fire!)
+    Count       = 5,
 };
 
 struct TargetEntity {
@@ -227,6 +240,14 @@ struct GameWorld {
     f32  rapid_fire_timer    = 0.0f; // 12s Elf Turbo Clock (2.1x Rapid-Fire Overclock!)
     f32  spring_boots_timer  = 0.0f; // 15s Bouncy Peppermint Springs (Super-Jump + Speed!)
     f32  magnet_star_timer   = 0.0f; // 15s North Star Pickup Magnet + 2x Score Bonus!
+
+    // Duke Nukem 3D Portable Holiday Utility Belt (save powerups & health for when you really need them!)
+    BeltSlot belt_selected     = BeltSlot::MilkFlask;
+    f32      belt_milk_reserve = 0.0f;  // 0..100 reserve Crumb Energy
+    u8       belt_boots        = 0u;    // 0..2 Spring Boots charges
+    u8       belt_treat_jar    = 0u;    // 0..2 Ultimate Treat Jar charges
+    u8       belt_cocoa        = 0u;    // 0..2 Super Hot Cocoa charges
+    u8       belt_clock        = 0u;    // 0..2 Elf Turbo Clock charges
     f32  nibble_cooldown     = 0.0f;
     f32  last_nibble_time    = -99.0f;
     i32  last_nibble_source  = -1;
@@ -337,6 +358,9 @@ struct GameWorld {
     void rebuild_active_colliders();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }
+    u32  belt_slot_amount(BeltSlot slot) const;
+    bool cycle_belt(i32 delta);
+    bool use_belt_slot(BeltSlot slot, const Config& cfg);
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
     void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;

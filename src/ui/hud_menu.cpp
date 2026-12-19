@@ -2866,6 +2866,63 @@ void build_hud_and_menu_ui(
                              0.78f, 0.86f, 0.92f);
     }
 
+    // ==================== 3B. DUKE NUKEM 3D PORTABLE HOLIDAY UTILITY BELT (5 ON-DEMAND SLOTS!) ====================
+    if (!ui_state.menu_open && !world.level.is_pacman_secret) {
+        const bool touch_ui = (cfg.control_device == ControlDevice::TouchScreen || cfg.touch_hud_overlay);
+        const f32 bx0 = touch_ui ? 0.545f : 0.706f;
+        const f32 bw  = 0.280f;
+        const f32 by0 = 0.776f;
+        const f32 bh  = 0.071f;
+        ui.box_framed(bx0, by0, bw, bh, 0.0024f, 0.96f, 0.78f, 0.24f, 0.88f, 0.04f, 0.06f, 0.14f, 0.84f);
+        const char* bhdr = touch_ui ? "UTILITY BELT (TAP SLOT TO USE!)"
+                         : ((pad_label && pad_label[0]) ? "BELT: D-PAD L/R NEXT | DOWN USE"
+                                                        : "BELT: [G] NEXT | [F] USE | [H] MILK");
+        ui.text_centered_fit(bx0 + bw * 0.5f, by0 + 0.004f, bw - 0.010f, 0.0125f, bhdr, 1.00f, 0.92f, 0.56f);
+
+        struct BCard { BeltSlot slot; const char* tag; char qty[16]; f32 r, g, b; };
+        BCard bcards[5] = {
+            {BeltSlot::MilkFlask,   "MILK", "", 1.00f, 0.96f, 0.86f},
+            {BeltSlot::SpringBoots, "BOOT", "", 0.26f, 1.00f, 0.56f},
+            {BeltSlot::TreatJar,    "JAR",  "", 1.00f, 0.84f, 0.24f},
+            {BeltSlot::SuperCocoa,  "COCA", "", 0.24f, 0.94f, 1.00f},
+            {BeltSlot::TurboClock,  "CLOK", "", 1.00f, 0.56f, 0.18f},
+        };
+        const u32 m_pct = world.belt_slot_amount(BeltSlot::MilkFlask);
+        if (m_pct > 0u) std::snprintf(bcards[0].qty, sizeof(bcards[0].qty), "%u%%", m_pct);
+        else            std::snprintf(bcards[0].qty, sizeof(bcards[0].qty), "--");
+        for (int k = 1; k < 5; ++k) {
+            u32 cnt = world.belt_slot_amount(bcards[k].slot);
+            if (cnt > 0u) std::snprintf(bcards[k].qty, sizeof(bcards[k].qty), "X%u", cnt);
+            else          std::snprintf(bcards[k].qty, sizeof(bcards[k].qty), "--");
+        }
+
+        const f32 pad_x = 0.004f;
+        const f32 sw = (bw - pad_x * 6.0f) / 5.0f;
+        const f32 sy = by0 + 0.020f;
+        const f32 sh = 0.046f;
+        for (int k = 0; k < 5; ++k) {
+            f32 sx = bx0 + pad_x + static_cast<f32>(k) * (sw + pad_x);
+            bool has = world.belt_slot_amount(bcards[k].slot) > 0u;
+            bool sel = (world.belt_selected == bcards[k].slot);
+            if (sel) {
+                ui.box_framed(sx, sy - 0.002f, sw, sh + 0.002f, 0.0028f,
+                              1.00f, 0.88f, 0.26f, 1.00f,
+                              has ? bcards[k].r * 0.34f : 0.12f,
+                              has ? bcards[k].g * 0.34f : 0.12f,
+                              has ? bcards[k].b * 0.34f : 0.16f, 0.96f);
+            } else if (has) {
+                ui.box_framed(sx, sy, sw, sh, 0.0018f, bcards[k].r, bcards[k].g, bcards[k].b, 0.82f, 0.06f, 0.08f, 0.14f, 0.88f);
+            } else {
+                ui.box_framed(sx, sy, sw, sh, 0.0012f, 0.26f, 0.30f, 0.38f, 0.48f, 0.03f, 0.04f, 0.07f, 0.65f);
+            }
+            f32 dim = has ? 1.0f : 0.42f;
+            ui.text_centered_fit(sx + sw * 0.5f, sy + 0.005f, sw - 0.006f, 0.013f, bcards[k].tag,
+                                 bcards[k].r * dim, bcards[k].g * dim, bcards[k].b * dim);
+            ui.text_centered_fit(sx + sw * 0.5f, sy + 0.023f, sw - 0.006f, has ? 0.018f : 0.013f, bcards[k].qty,
+                                 has ? 1.00f : 0.48f, has ? 1.00f : 0.54f, has ? 0.92f : 0.62f);
+        }
+    }
+
     // ==================== 4. TOUCH SCREEN VIRTUAL OVERLAY (WHEN ENABLED) ====================
     if (!ui_state.menu_open && (cfg.control_device == ControlDevice::TouchScreen || cfg.touch_hud_overlay)) {
         ui.box_framed(0.035f, 0.62f, 0.12f, 0.18f, 0.003f, 0.35f, 0.90f, 1.0f, 0.55f, 0.06f, 0.14f, 0.24f, 0.35f);

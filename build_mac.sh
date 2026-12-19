@@ -48,8 +48,8 @@ cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
   <key>CFBundleName</key><string>Christmas Dreams</string>
   <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
   <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-  <key>CFBundleVersion</key><string>0.8.1</string>
-  <key>CFBundleShortVersionString</key><string>0.8.1</string>
+  <key>CFBundleVersion</key><string>0.8.2</string>
+  <key>CFBundleShortVersionString</key><string>0.8.2</string>
   <key>CFBundleExecutable</key><string>ChristmasDreams</string>
   <key>CFBundleIconFile</key><string>ChristmasDreams</string>
   <key>CFBundlePackageType</key><string>APPL</string>

@@ -198,8 +198,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>0.8.1</string>
-            <key>CFBundleShortVersionString</key><string>0.8.1</string>
+            <key>CFBundleVersion</key><string>0.8.2</string>
+            <key>CFBundleShortVersionString</key><string>0.8.2</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -431,7 +431,7 @@ jobs:
           * **Real 16-Player Internet & LAN Cross-Play PartyMatch (M2):** Play over the Internet via **RFC-5389 STUN + UDP NAT Hole-Punching**, auto-discovered **LAN**, or built-in \`--dedicated\` cloud server mode (\`< 15 KB/s\` at 16 players, up to 15 AI bots)!
           * **Sealed Exit Sanctums, L1–L10 Key Chains, Dev Mode Gate & 6-Scene Cartoon Ending:** Roofed Sealed Exit Sanctums, **Gingerbread Man Flying on Santa's Reindeer** finale scene, and **"Special Thanks to: Arturo Garza"**!
 
-          **Controls:** \`Tab\` (PartyMatch Scoreboard) • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`Q\`/\`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1P/3P Cam • \`M\` Automap • \`Esc\` Config
+          **Controls:** \`G\`/\`F\`/\`H\` (Duke-3D Utility Belt: Next / Use / Sip Milk) • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`Q\`/\`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1P/3P Cam • \`M\` Automap • \`Tab\` Scoreboard • \`Esc\` Config
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')

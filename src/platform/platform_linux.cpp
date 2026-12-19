@@ -44,6 +44,7 @@ struct LinuxState {
     bool      prev_a = false, prev_b = false, prev_x = false, prev_y = false;
     bool      prev_lb = false, prev_rb = false, prev_r3 = false;
     bool      prev_start = false, prev_back = false;
+    bool      prev_ddown = false, prev_dleft = false, prev_dright = false;
     f64       stick_nav_next_t = 0.0;
 };
 
@@ -175,16 +176,24 @@ void poll_linux_gamepad(PlatformInputState& in) {
         if (in.pad_lb && in.pad_rb) in.req_secret_credits = true;
         else                        in.req_toggle_map     = true;
     }
+    const bool ddown  = (g_lin.axes[7] >  0.5f);
+    const bool dleft  = (g_lin.axes[6] < -0.5f);
+    const bool dright = (g_lin.axes[6] >  0.5f);
+    if (ddown  && !g_lin.prev_ddown)  in.req_belt_use    = true;
+    if (dleft  && !g_lin.prev_dleft)  in.req_belt_cycle -= 1;
+    if (dright && !g_lin.prev_dright) in.req_belt_cycle += 1;
+
     f64 now = platform_time_sec();
     if (now >= g_lin.stick_nav_next_t) {
         if (in.pad_ly >  0.55f || g_lin.axes[7] < -0.5f) { in.menu_ev.nav_up    = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_ly < -0.55f || g_lin.axes[7] >  0.5f) { in.menu_ev.nav_down  = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_lx < -0.55f || g_lin.axes[6] < -0.5f) { in.menu_ev.nav_left  = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_lx >  0.55f || g_lin.axes[6] >  0.5f) { in.menu_ev.nav_right = true; g_lin.stick_nav_next_t = now + 0.18; }
+        if (in.pad_ly < -0.55f || ddown)                 { in.menu_ev.nav_down  = true; g_lin.stick_nav_next_t = now + 0.18; }
+        if (in.pad_lx < -0.55f || dleft)                 { in.menu_ev.nav_left  = true; g_lin.stick_nav_next_t = now + 0.18; }
+        if (in.pad_lx >  0.55f || dright)                { in.menu_ev.nav_right = true; g_lin.stick_nav_next_t = now + 0.18; }
     }
     g_lin.prev_a = in.pad_a; g_lin.prev_b = in.pad_b; g_lin.prev_x = in.pad_x; g_lin.prev_y = in.pad_y;
     g_lin.prev_lb = in.pad_lb; g_lin.prev_rb = in.pad_rb; g_lin.prev_r3 = in.pad_r3;
     g_lin.prev_start = in.pad_start; g_lin.prev_back = in.pad_back;
+    g_lin.prev_ddown = ddown; g_lin.prev_dleft = dleft; g_lin.prev_dright = dright;
 }
 
 }  // namespace
@@ -314,6 +323,10 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_toggle_fullscreen = false;
     input.req_ending_video      = false;
     input.req_secret_credits    = false;
+    input.req_belt_cycle        = 0;
+    input.req_belt_use          = false;
+    input.req_belt_milk         = false;
+    input.req_belt_tap          = -1;
     input.req_new_seed          = false;
     input.req_quit              = false;
     input.menu_ev               = MenuEvents{};
@@ -362,6 +375,9 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
                 else if (ks == XK_4) input.req_weapon = 3;
                 else if (ks == XK_5) input.req_weapon = 4;
                 else if (ks == XK_z || ks == XK_Z) input.req_zoom_cycle        = true;
+                else if (ks == XK_g || ks == XK_G) input.req_belt_cycle       += 1;
+                else if (ks == XK_f || ks == XK_F) input.req_belt_use          = true;
+                else if (ks == XK_h || ks == XK_H) input.req_belt_milk         = true;
                 else if (ks == XK_m || ks == XK_M) input.req_toggle_map        = true;
                 else if (ks == XK_v || ks == XK_V) input.req_toggle_camera     = true;
                 else if (ks == XK_n || ks == XK_N) input.req_new_seed          = true;

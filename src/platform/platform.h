@@ -29,7 +29,11 @@ struct PlatformInputState {
 
     // Edge-triggered actions.
     i32  req_weapon       = -1;     // Keys '1'..'5' -> 0..4 Friendship Arsenal
-    i32  req_weapon_delta = 0;      // Mouse Scroll Wheel / Gamepad Y / D-Pad L-R -> cycle unlocked weapons!
+    i32  req_weapon_delta = 0;      // Mouse Scroll Wheel / Gamepad Y / LB-RB -> cycle unlocked weapons!
+    i32  req_belt_cycle   = 0;      // Key 'G' / Gamepad D-Pad Left-Right -> cycle Duke-3D Utility Belt!
+    bool req_belt_use     = false;  // Key 'F' / Gamepad D-Pad Down -> activate selected Belt item!
+    bool req_belt_milk    = false;  // Key 'H' -> 1-tap quick-sip Portable Warm Milk Flask!
+    i32  req_belt_tap     = -1;     // Android Touch Screen direct tap on belt card 0..4 (-1 = none)!
     bool req_zoom_cycle   = false;  // Key 'Z' / Gamepad R3 -> cycle 1x -> 2.5x -> 5x Sniper Zoom!
     bool req_toggle_mode  = false;  // Key 'Tab' -> toggle strictly between FPS & 6DoF
     bool req_mode_fps     = false;  // Key 'F1'

@@ -285,7 +285,7 @@ void test_dashboard_config_menu_and_treat_jar() {
     CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::BlizzardBlitz) - 10.0f) < 0.01f);
     CHECK(std::fabs(treat_jar_invincibility_sec(DifficultyLevel::SantasOven) - 6.0f) < 0.01f);
 
-    // 2. Verify picking up the Treat Jar grants skill-scaled Invincibility & blocks nibbles completely!
+    // 2. Verify Treat Jar stashes into the Duke-3D Utility Belt, then activates on-demand for skill-scaled Invincibility!
     GameWorld w{};
     Config cfg{};
     cfg.difficulty = DifficultyLevel::BlizzardBlitz;  // Hard -> 10.0s Treat Jar!
@@ -296,6 +296,12 @@ void test_dashboard_config_menu_and_treat_jar() {
     UnifiedInput idle{};
     w.step(idle, cfg);
     CHECK(!w.pickups[0].active);
+    CHECK(w.belt_treat_jar == 1u && w.belt_selected == BeltSlot::TreatJar && w.invincible_timer <= 0.01f);
+    // Activate stashed Treat Jar on demand ('F' / Gamepad D-Pad Down)!
+    UnifiedInput use_belt{};
+    use_belt.belt_use = true;
+    w.step(use_belt, cfg);
+    CHECK(w.belt_treat_jar == 0u);
     CHECK(w.invincible_timer >= 9.9f && w.invincible_timer <= 10.01f);
     // While invincible, nibbles deal 0 crumb loss!
     CHECK(!w.record_nibble(1, 50.0f));
@@ -1655,29 +1661,41 @@ void test_dashboard_config_menu_and_treat_jar() {
             pw.load_level_index(1u, 20261225ULL);
             pw.pickups.clear();
             Vec3 p0 = pw.fps.pos;
-            // 1) Frost Shield Bell (+60 Cyan Overshield absorbs nibbles before Crumbs!)
+            // 1) Frost Shield Bell (+60 Cyan Overshield absorbs nibbles before Crumbs + No-Waste at 100%!)
             pw.pickups.push_back({PickupKind::FrostShieldBell, p0, p0, true, 0.0f});
             UnifiedInput idle{};
             pw.step(idle, cfg);
             CHECK(pw.shield_meter >= 59.0f);
+            pw.shield_meter = 100.0f;
+            pw.pickups.push_back({PickupKind::FrostShieldBell, p0, p0, true, 0.0f});
+            pw.step(idle, cfg);
+            CHECK(pw.pickups.back().active);  // Smart No-Waste: stays glowing on the floor when Shield == 100%!
+            pw.pickups.pop_back();
+            pw.shield_meter = 60.0f;
             pw.crumb_meter = 100.0f;
             pw.record_nibble(0, 20.0f);
             CHECK(pw.crumb_meter > 99.5f && pw.shield_meter < 50.0f);
 
-            // 2) Rapid-Fire Candy Clock (2.1x fire rate overclock!)
+            // 2) Rapid-Fire Candy Clock (stashes into Utility Belt -> pop on-demand with 'F' for 2.1x fire rate!)
             pw.pickups.push_back({PickupKind::RapidFireCandyClock, p0, p0, true, 0.0f});
             pw.step(idle, cfg);
-            CHECK(pw.rapid_fire_timer > 11.5f);
+            CHECK(pw.belt_clock == 1u && pw.rapid_fire_timer <= 0.01f);
+            UnifiedInput use_clk{}; use_clk.belt_use = true;
+            pw.step(use_clk, cfg);
+            CHECK(pw.belt_clock == 0u && pw.rapid_fire_timer > 11.5f);
             UnifiedInput fire{};
             fire.fire_pulse = true;
             pw.step(fire, cfg);
             CHECK(pw.fire_cooldown > 0.0f && pw.fire_cooldown < 0.095f);
 
-            // 3) Spring Boots Box (1.62x Super-Jump height — test under open sky outside the 4.55m Entry Foyer!)
+            // 3) Spring Boots Box (stashes in Utility Belt -> pop on demand right before a rooftop jump!)
             pw.fps.reset({0.0f, 0.56f, 10.0f}, 0.0f);
             pw.pickups.push_back({PickupKind::SpringBootsBox, {0.0f, 0.56f, 10.0f}, {0.0f, 0.56f, 10.0f}, true, 0.0f});
             for (int i = 0; i < 20; ++i) pw.step(idle, cfg);
-            CHECK(pw.spring_boots_timer > 14.0f && pw.fps.grounded);
+            CHECK(pw.belt_boots == 1u && pw.spring_boots_timer <= 0.01f && pw.fps.grounded);
+            UnifiedInput use_boots{}; use_boots.belt_use = true;
+            pw.step(use_boots, cfg);
+            CHECK(pw.belt_boots == 0u && pw.spring_boots_timer > 14.0f);
             UnifiedInput jmp{}; jmp.jump = true;
             f32 base_y = pw.fps.pos.y, jump_peak = base_y;
             pw.step(jmp, cfg);
@@ -1686,6 +1704,31 @@ void test_dashboard_config_menu_and_treat_jar() {
                 if (pw.fps.pos.y > jump_peak) jump_peak = pw.fps.pos.y;
             }
             CHECK(jump_peak - base_y > 3.8f);  // Normal jump is ~1.76m; Spring Boots launches ~4.5m!
+
+            // 3B) Duke-3D Portable Warm Milk Flask (banks at 100% HP, leaves untouched at 100%+100%, sips ONLY what's needed!)
+            pw.pickups.clear();
+            pw.crumb_meter = 100.0f;
+            pw.belt_milk_reserve = 0.0f;
+            pw.pickups.push_back({PickupKind::WarmMilkMug, pw.fps.pos, pw.fps.pos, true, 0.0f});
+            pw.step(idle, cfg);
+            CHECK(!pw.pickups[0].active && pw.belt_milk_reserve >= 29.5f);
+            pw.pickups.push_back({PickupKind::WarmMilkMug, pw.fps.pos, pw.fps.pos, true, 0.0f});
+            pw.step(idle, cfg);
+            CHECK(pw.belt_milk_reserve >= 59.5f);
+            pw.crumb_meter = 75.0f;
+            UnifiedInput sip{}; sip.belt_quick_milk = true;
+            pw.step(sip, cfg);
+            CHECK(pw.crumb_meter > 99.5f && pw.belt_milk_reserve >= 34.5f && pw.belt_milk_reserve <= 35.5f);
+            // Belt cycling ('G') + cross-level persistence (L1 -> L2 keeps stashed items!)
+            pw.belt_cocoa = 1u;
+            pw.belt_selected = BeltSlot::MilkFlask;
+            UnifiedInput cyc{}; cyc.belt_cycle = 1;
+            pw.step(cyc, cfg);
+            CHECK(pw.belt_selected == BeltSlot::SuperCocoa);
+            pw.load_level_index(2u, 20261225ULL);
+            CHECK(pw.belt_cocoa == 1u && pw.belt_milk_reserve >= 34.5f);
+            pw.load_level_index(1u, 20261225ULL);
+            pw.fps.reset({0.0f, 0.56f, 10.0f}, 0.0f);
 
             // 4) North Star Magnet Charm (13.5m pickup pull + 2x score!)
             pw.pickups.clear();

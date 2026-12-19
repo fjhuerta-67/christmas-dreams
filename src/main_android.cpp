@@ -51,6 +51,10 @@ void process_android_input(AndroidApp* app, AInputQueue* q, const PlatformWindow
     pin.raw_mouse_dy          = 0.0f;
     pin.req_weapon            = -1;
     pin.req_weapon_delta      = 0;
+    pin.req_belt_cycle        = 0;
+    pin.req_belt_use          = false;
+    pin.req_belt_milk         = false;
+    pin.req_belt_tap          = -1;
     pin.req_zoom_cycle        = false;
     pin.req_toggle_map        = false;
     pin.req_toggle_camera     = false;
@@ -105,6 +109,9 @@ void process_android_input(AndroidApp* app, AInputQueue* q, const PlatformWindow
                         app->touch_fire = true;
                     } else if (nx >= 0.82f && ny > 0.73f && ny <= 0.86f) {
                         app->touch_jump = true;
+                    } else if (nx >= 0.545f && nx <= 0.825f && ny >= 0.775f && ny <= 0.855f) {
+                        i32 slot = static_cast<i32>((nx - 0.545f) / ((0.825f - 0.545f) / 5.0f));
+                        pin.req_belt_tap = clamp_val(slot, 0, 4);
                     } else if (nx < 0.44f && app->move_pid < 0) {
                         app->move_pid   = pid;
                         app->move_org_x = px;
@@ -162,9 +169,9 @@ void process_android_input(AndroidApp* app, AInputQueue* q, const PlatformWindow
             else if (kc == AKEYCODE_BUTTON_L1)           { pin.pad_lb = down; if (down) pin.pad_lb_edge = true; handled = 1; }
             else if (kc == AKEYCODE_BUTTON_R1)           { pin.pad_rb = down; if (down) pin.pad_rb_edge = true; handled = 1; }
             else if (kc == AKEYCODE_DPAD_UP && down)     { pin.menu_ev.nav_up = true; handled = 1; }
-            else if (kc == AKEYCODE_DPAD_DOWN && down)   { pin.menu_ev.nav_down = true; handled = 1; }
-            else if (kc == AKEYCODE_DPAD_LEFT && down)   { pin.menu_ev.nav_left = true; handled = 1; }
-            else if (kc == AKEYCODE_DPAD_RIGHT && down)  { pin.menu_ev.nav_right = true; handled = 1; }
+            else if (kc == AKEYCODE_DPAD_DOWN && down)   { pin.menu_ev.nav_down = true; pin.req_belt_use = true; handled = 1; }
+            else if (kc == AKEYCODE_DPAD_LEFT && down)   { pin.menu_ev.nav_left = true; pin.req_belt_cycle -= 1; handled = 1; }
+            else if (kc == AKEYCODE_DPAD_RIGHT && down)  { pin.menu_ev.nav_right = true; pin.req_belt_cycle += 1; handled = 1; }
         }
         AInputQueue_finishEvent(q, ev, handled);
     }
@@ -332,12 +339,19 @@ void android_game_thread(AndroidApp* app) {
                 uin.zoom_hold     = (pin.pad_lt > 0.25f);
                 uin.respawn_press = pin.menu_ev.mouse_click || pin.pad_a_edge;
                 uin.tickle_press  = app->touch_fire || app->touch_jump || pin.pad_a;
-                uin.weapon_cycle  = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                uin.weapon_cycle    = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                uin.belt_cycle      = pin.req_belt_cycle;
+                uin.belt_use        = pin.req_belt_use;
+                uin.belt_quick_milk = pin.req_belt_milk;
+                uin.belt_use_slot   = pin.req_belt_tap;
 
                 bool applied = false;
                 while (accum >= static_cast<f64>(kSimDt)) {
                     UnifiedInput s = uin;
-                    if (applied) { s.look_dx = s.look_dy = 0.0f; s.weapon_cycle = 0; s.respawn_press = false; }
+                    if (applied) {
+                        s.look_dx = s.look_dy = 0.0f; s.weapon_cycle = 0; s.respawn_press = false;
+                        s.belt_cycle = 0; s.belt_use = false; s.belt_quick_milk = false; s.belt_use_slot = -1;
+                    }
                     world.step(s, cfg);
                     world.step_partymatch_net(now, s, cfg);
                     applied = true;
@@ -348,11 +362,17 @@ void android_game_thread(AndroidApp* app) {
                     world.ultra_secret_triggered = false;
                     ui_state.start_ultra_secret_splash(cfg.active_level);
                 } else if (world.pac_return_requested) {
+                    bool s_woke = world.pac_woke_up;
                     u32 s_score = world.score; i32 s_lives = world.lives; u8 s_wmask = world.weapons_owned_mask;
                     i32 s_ac = world.ammo_candy, s_acf = world.ammo_confetti, s_ag = world.ammo_grenade, s_acr = world.ammo_cream;
+                    BeltSlot s_bs = world.belt_selected; f32 s_bm = world.belt_milk_reserve;
+                    u8 s_bb = world.belt_boots, s_bj = world.belt_treat_jar, s_bc = world.belt_cocoa, s_bk = world.belt_clock;
                     u32 ret_lvl = world.pac_return_level;
                     load_lv(ret_lvl, false);
                     world.score = s_score; world.lives = s_lives; world.weapons_owned_mask = s_wmask;
+                    world.belt_selected = s_bs; world.belt_milk_reserve = s_bm;
+                    world.belt_boots = s_bb; world.belt_treat_jar = s_bj; world.belt_cocoa = s_bc; world.belt_clock = s_bk;
+                    (void)s_woke;
                     world.ammo_candy = s_ac; world.ammo_confetti = s_acf; world.ammo_grenade = s_ag; world.ammo_cream = s_acr;
                     world.ultra_secret_used = true; world.invincible_timer = 10.0f;
                     audio.play_2d(SfxKind::OvenDing);

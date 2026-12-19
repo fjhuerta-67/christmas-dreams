@@ -111,9 +111,9 @@ void poll_macos_gamepad(cd::PlatformInputState& input) {
         if (e_a)     input.menu_ev.nav_enter   = true;
         if (e_b)     input.menu_ev.nav_back    = true;
         if (e_du)    { input.menu_ev.nav_up    = true; input.req_fx_toggle = 8u; }
-        if (e_dd)    input.menu_ev.nav_down    = true;
-        if (e_dl)    { input.menu_ev.nav_left  = true; input.req_weapon_delta -= 1; }
-        if (e_dr)    { input.menu_ev.nav_right = true; input.req_weapon_delta += 1; }
+        if (e_dd)    { input.menu_ev.nav_down  = true; input.req_belt_use  = true; }
+        if (e_dl)    { input.menu_ev.nav_left  = true; input.req_belt_cycle -= 1; }
+        if (e_dr)    { input.menu_ev.nav_right = true; input.req_belt_cycle += 1; }
         if (e_y)     input.req_weapon_delta   += 1;
         if (e_x)     input.req_toggle_camera   = true;
         if (e_back) {
@@ -248,6 +248,9 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
         case 0x09: g_input->req_toggle_camera     = true; break;  // V -> Toggle 1st-Person <-> 3rd-Person!
         case 0x06: g_input->req_zoom_cycle        = true; break;  // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
+        case 0x05: g_input->req_belt_cycle       += 1;    break;  // G -> Cycle Duke-3D Utility Belt!
+        case 0x03: g_input->req_belt_use          = true; break;  // F -> Activate Selected Belt Item!
+        case 0x04: g_input->req_belt_milk         = true; break;  // H -> Quick-Sip Portable Milk Flask!
         case 0x2D: g_input->req_new_seed    = true; break;  // N
         case 0x35: g_input->menu_ev.toggle_menu = true; break;  // Escape -> Config Menu!
         case 0x6D: g_input->menu_ev.toggle_menu = true; break;  // F10 -> Config Menu!
@@ -544,6 +547,10 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.raw_mouse_dy     = 0.0f;
     input.req_weapon       = -1;
     input.req_weapon_delta = 0;
+    input.req_belt_cycle   = 0;
+    input.req_belt_use     = false;
+    input.req_belt_milk    = false;
+    input.req_belt_tap     = -1;
     input.req_zoom_cycle   = false;
     input.req_toggle_mode  = false;
     input.req_mode_fps     = false;

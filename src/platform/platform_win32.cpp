@@ -211,9 +211,9 @@ void poll_windows_gamepad(PlatformInputState& input) {
         if (e_a)     input.menu_ev.nav_enter   = true;
         if (e_b)     input.menu_ev.nav_back    = true;
         if (e_du)    { input.menu_ev.nav_up    = true; input.req_fx_toggle = 8u; }
-        if (e_dd)    input.menu_ev.nav_down    = true;
-        if (e_dl)    { input.menu_ev.nav_left  = true; input.req_weapon_delta -= 1; }
-        if (e_dr)    { input.menu_ev.nav_right = true; input.req_weapon_delta += 1; }
+        if (e_dd)    { input.menu_ev.nav_down  = true; input.req_belt_use  = true; }
+        if (e_dl)    { input.menu_ev.nav_left  = true; input.req_belt_cycle -= 1; }
+        if (e_dr)    { input.menu_ev.nav_right = true; input.req_belt_cycle += 1; }
         if (e_y)     input.req_weapon_delta   += 1;
         if (e_x)     input.req_toggle_camera   = true;
         if (e_back) {
@@ -427,6 +427,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (wp == 'M')       g_w32.input->req_toggle_map        = true; // M -> Toggle Doom Automap!
                     if (wp == 'V')       g_w32.input->req_toggle_camera     = true; // V -> Toggle 1st-Person <-> 3rd-Person!
                     if (wp == 'Z')       g_w32.input->req_zoom_cycle        = true; // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
+                    if (wp == 'G')       g_w32.input->req_belt_cycle       += 1;    // G -> Cycle Duke-3D Utility Belt!
+                    if (wp == 'F')       g_w32.input->req_belt_use          = true; // F -> Activate Selected Belt Item!
+                    if (wp == 'H')       g_w32.input->req_belt_milk         = true; // H -> Quick-Sip Portable Milk Flask!
                     if (wp == 'N')       g_w32.input->req_new_seed          = true;
                     if (wp == VK_ESCAPE || wp == VK_F10) g_w32.input->menu_ev.toggle_menu = true;
                     if (wp == VK_UP)     g_w32.input->menu_ev.nav_up      = true;
@@ -605,6 +608,10 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.raw_mouse_dy     = 0.0f;
     input.req_weapon       = -1;
     input.req_weapon_delta = 0;
+    input.req_belt_cycle   = 0;
+    input.req_belt_use     = false;
+    input.req_belt_milk    = false;
+    input.req_belt_tap     = -1;
     input.req_zoom_cycle   = false;
     input.req_toggle_mode = false;
     input.req_mode_fps    = false;

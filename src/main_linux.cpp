@@ -322,18 +322,26 @@ int main(int argc, char** argv) {
                     uin.zoom_cycle    = pin.req_zoom_cycle;
                     uin.respawn_press = pin.menu_ev.nav_enter || pin.menu_ev.mouse_click || (pin.menu_ev.any_key == CdKey::Space) || pin.pad_a_edge;
                     uin.tickle_press  = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || pin.is_bound_down(CdKey::Space) || pin.is_bound_down(CdKey::E) || (pin.pad_rt > 0.25f) || pin.pad_a || pin.pad_x;
-                    uin.select_weapon = pin.req_weapon;
-                    uin.weapon_cycle  = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                    uin.select_weapon   = pin.req_weapon;
+                    uin.weapon_cycle    = pin.req_weapon_delta + ((world.level.mode == LevelMode::OnFootFPS) ? ((pin.pad_rb_edge ? 1 : 0) - (pin.pad_lb_edge ? 1 : 0)) : 0);
+                    uin.belt_cycle      = pin.req_belt_cycle;
+                    uin.belt_use        = pin.req_belt_use;
+                    uin.belt_quick_milk = pin.req_belt_milk;
+                    uin.belt_use_slot   = pin.req_belt_tap;
 
                     bool applied_mouse = false;
                     while (accum >= static_cast<f64>(kSimDt)) {
                         UnifiedInput step_in = uin;
                         if (applied_mouse) {
                             step_in.look_dx = step_in.look_dy = 0.0f;
-                            step_in.select_weapon = -1;
-                            step_in.weapon_cycle  = 0;
-                            step_in.zoom_cycle    = false;
-                            step_in.respawn_press = false;
+                            step_in.select_weapon   = -1;
+                            step_in.weapon_cycle    = 0;
+                            step_in.belt_cycle      = 0;
+                            step_in.belt_use        = false;
+                            step_in.belt_quick_milk = false;
+                            step_in.belt_use_slot   = -1;
+                            step_in.zoom_cycle      = false;
+                            step_in.respawn_press   = false;
                         }
                         world.step(step_in, cfg);
                         world.step_partymatch_net(now, step_in, cfg);
@@ -348,13 +356,22 @@ int main(int argc, char** argv) {
                         platform_set_mouse_lock(win, pin, false);
                         accum = 0.0;
                     } else if (world.pac_return_requested) {
+                        bool s_woke = world.pac_woke_up;
                         u32 s_score = world.score; i32 s_lives = world.lives; u8 s_wmask = world.weapons_owned_mask;
                         i32 s_ac = world.ammo_candy, s_acf = world.ammo_confetti, s_ag = world.ammo_grenade, s_acr = world.ammo_cream;
+                        BeltSlot s_bs = world.belt_selected; f32 s_bm = world.belt_milk_reserve;
+                        u8 s_bb = world.belt_boots, s_bj = world.belt_treat_jar, s_bc = world.belt_cocoa, s_bk = world.belt_clock;
                         u32 ret_lvl = world.pac_return_level;
                         load_current_level(ret_lvl, false);
                         world.score = s_score; world.lives = s_lives; world.weapons_owned_mask = s_wmask;
                         world.ammo_candy = s_ac; world.ammo_confetti = s_acf; world.ammo_grenade = s_ag; world.ammo_cream = s_acr;
-                        world.ultra_secret_used = true; world.invincible_timer = 10.0f;
+                        world.belt_selected = s_bs; world.belt_milk_reserve = s_bm;
+                        world.belt_boots = s_bb; world.belt_treat_jar = s_bj; world.belt_cocoa = s_bc; world.belt_clock = s_bk;
+                        world.ultra_secret_used = true; world.invincible_timer = s_woke ? 4.0f : 10.0f;
+                        std::snprintf(world.pickup_banner, sizeof(world.pickup_banner), "%s",
+                                      s_woke ? "WOKE UP FROM PAC-LAND! BONUS SCORE SAVED!"
+                                             : "PAC-LAND CLEARED! +5000 PTS, +2 LIVES & FULL AMMO!");
+                        world.pickup_banner_timer = 4.2f;
                         audio.play_2d(SfxKind::OvenDing);
                         platform_set_mouse_lock(win, pin, true);
                         accum = 0.0;

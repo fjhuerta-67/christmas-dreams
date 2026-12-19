@@ -232,11 +232,17 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
 
-    // Strict Level-Gated Arsenal: replaying/jumping to an earlier level strips higher-tier weapons!
+    // Strict Level-Gated Arsenal: replaying/jumping to an earlier level strips higher-tier weapons & resets belt!
     u8 base_w = baseline_weapons_for_level(level.level_index);
     u8 cap_w  = max_weapons_for_level(level.level_index);
     if (level.level_index <= 1u || level.level_index < loaded_level_index || loaded_level_index == 0u) {
         weapons_owned_mask = base_w;
+        belt_selected      = BeltSlot::MilkFlask;
+        belt_milk_reserve  = 0.0f;
+        belt_boots         = 0u;
+        belt_treat_jar     = 0u;
+        belt_cocoa         = 0u;
+        belt_clock         = 0u;
     } else {
         weapons_owned_mask = static_cast<u8>((weapons_owned_mask | base_w) & cap_w);
     }
@@ -539,6 +545,22 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
                 break;
             }
+        }
+    }
+
+    // Duke Nukem 3D Portable Holiday Utility Belt Controls ('G' Cycle, 'F' Use, 'H' Quick Milk Sip, Touch Tap!)
+    if (!is_eaten() && !level.is_pacman_secret) {
+        if (in.belt_cycle != 0) {
+            cycle_belt(in.belt_cycle);
+        }
+        if (in.belt_use_slot >= 0 && in.belt_use_slot < static_cast<i32>(BeltSlot::Count)) {
+            belt_selected = static_cast<BeltSlot>(in.belt_use_slot);
+            use_belt_slot(belt_selected, cfg);
+        } else if (in.belt_use) {
+            use_belt_slot(belt_selected, cfg);
+        }
+        if (in.belt_quick_milk) {
+            use_belt_slot(BeltSlot::MilkFlask, cfg);
         }
     }
 
@@ -1236,6 +1258,31 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
 
     // Collect, magnetically attract (North Star Charm!) & respawn floating procedural Bonus Pickups!
+    // Smart "Don't Waste at 100%" protection + Duke Nukem 3D Portable Utility Belt stashing!
+    auto can_collect_pickup = [&](PickupKind k) -> bool {
+        switch (k) {
+            case PickupKind::PeppermintCandyJar:   return !has_weapon(WeaponSlot::CandyThrower)            || ammo_candy    < 120;
+            case PickupKind::PartyConfettiBox:     return !has_weapon(WeaponSlot::PartyPopper)             || ammo_confetti < 40;
+            case PickupKind::ConfettiGrenadeCrate: return !has_weapon(WeaponSlot::ConfettiGrenadeLauncher) || ammo_grenade  < 20;
+            case PickupKind::WhippedCreamTank:     return !has_weapon(WeaponSlot::WhippedCreamLauncher)    || ammo_cream    < 12;
+            case PickupKind::WarmMilkMug:          return (crumb_meter < 99.9f) || (belt_milk_reserve < 99.9f);
+            case PickupKind::GoldenStarCookie:     return lives < 9;
+            case PickupKind::SuperHotCocoa:        return belt_cocoa < 2u;
+            case PickupKind::UltimateTreatJar:     return belt_treat_jar < 2u;
+            case PickupKind::BubbleJetpack:        return !has_jetpack || (fps.jetpack_fuel < 0.99f);
+            case PickupKind::FrostShieldBell:      return shield_meter < 99.9f;
+            case PickupKind::RapidFireCandyClock:  return belt_clock < 2u;
+            case PickupKind::SpringBootsBox:       return belt_boots < 2u;
+            case PickupKind::MagnetStarCharm:      return true;
+        }
+        return true;
+    };
+    auto auto_focus_belt = [&](BeltSlot slot) {
+        if (belt_slot_amount(belt_selected) == 0u) {
+            belt_selected = slot;
+        }
+    };
+
     const f32 collect_r = (level.mode == LevelMode::OnFootFPS) ? 1.85f : 3.4f;
     for (auto& pk : pickups) {
         if (!pk.active) {
@@ -1248,7 +1295,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
             continue;
         }
-        if (magnet_star_timer > 0.0f) {
+        const bool want_pk = can_collect_pickup(pk.kind);
+        if (magnet_star_timer > 0.0f && want_pk) {
             Vec3 to_p = player_pos - pk.cur_pos;
             f32 d = length(to_p);
             if (d > 0.1f && d < 13.5f) {
@@ -1257,7 +1305,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         } else {
             pk.cur_pos = lerp(pk.cur_pos, pk.base_pos, clamp_val(kSimDt * 4.0f, 0.0f, 1.0f));
         }
-        if (length(player_pos - pk.cur_pos) <= collect_r) {
+        if (want_pk && length(player_pos - pk.cur_pos) <= collect_r) {
             pk.active  = false;
             pk.cur_pos = pk.base_pos;
             face_happy_timer    = 1.2f;
@@ -1308,28 +1356,47 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                                   unlock ? "WEAPON UNLOCKED: WHIPPED CREAM BFG [5]!" : "+2 WHIPPED CREAM BFG TANKS!");
                     break;
                 }
-                case PickupKind::WarmMilkMug:
-                    crumb_meter = min_val(100.0f, crumb_meter + 30.0f);
+                case PickupKind::WarmMilkMug: {
+                    f32 heal = 30.0f;
+                    if (crumb_meter < 75.0f) {
+                        f32 direct = min_val(heal, 100.0f - crumb_meter);
+                        crumb_meter += direct;
+                        f32 rem = heal - direct;
+                        if (rem > 0.01f) {
+                            belt_milk_reserve = min_val(100.0f, belt_milk_reserve + rem);
+                            auto_focus_belt(BeltSlot::MilkFlask);
+                        }
+                        std::snprintf(pickup_banner, sizeof(pickup_banner), "WARM MILK +%.0f CRUMBS! (FLASK %.0f%%)", direct, belt_milk_reserve);
+                    } else {
+                        f32 bank = min_val(heal, 100.0f - belt_milk_reserve);
+                        belt_milk_reserve += bank;
+                        f32 rem = heal - bank;
+                        if (rem > 0.01f) crumb_meter = min_val(100.0f, crumb_meter + rem);
+                        auto_focus_belt(BeltSlot::MilkFlask);
+                        std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED MILK FLASK (%.0f%%)! [F / H TO SIP]", belt_milk_reserve);
+                    }
                     pk.respawn_timer = 20.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "WARM MILK +30 CRUMB ENERGY!");
                     break;
+                }
                 case PickupKind::GoldenStarCookie:
                     lives = min_val(9, lives + 1);
                     pk.respawn_timer = 0.0f;  // 1-UP stays collected in campaign
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "GOLDEN STAR COOKIE! +1 EXTRA LIFE!");
                     break;
                 case PickupKind::SuperHotCocoa:
-                    super_cocoa_timer = 10.0f;
+                    ++belt_cocoa;
+                    auto_focus_belt(BeltSlot::SuperCocoa);
                     pk.respawn_timer = 45.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "SUPER HOT COCOA! 10S TURBO + 2X JOY!");
+                    add_score(150u, "STASHED COCOA!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SUPER COCOA (X%u)! PRESS [F] TO USE!", belt_cocoa);
                     break;
-                case PickupKind::UltimateTreatJar: {
-                    f32 dur = treat_jar_invincibility_sec(cfg.difficulty);
-                    invincible_timer = max_val(invincible_timer, dur);
+                case PickupKind::UltimateTreatJar:
+                    ++belt_treat_jar;
+                    auto_focus_belt(BeltSlot::TreatJar);
                     pk.respawn_timer = 60.0f;
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "TREAT JAR! INVINCIBLE FOR %.0FS!", dur);
+                    add_score(250u, "STASHED TREAT JAR!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TREAT JAR (X%u)! PRESS [F] FOR INVINCIBILITY!", belt_treat_jar);
                     break;
-                }
                 case PickupKind::BubbleJetpack: {
                     bool first = !has_jetpack;
                     has_jetpack      = true;
@@ -1347,16 +1414,18 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "FROST JINGLE SHIELD! +60 ARMOR!");
                     break;
                 case PickupKind::RapidFireCandyClock:
-                    rapid_fire_timer = max_val(rapid_fire_timer, 12.0f);
+                    ++belt_clock;
+                    auto_focus_belt(BeltSlot::TurboClock);
                     pk.respawn_timer = 40.0f;
-                    add_score(250u, "RAPID FIRE!");
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF TURBO CLOCK! 12S 2.1X RAPID FIRE!");
+                    add_score(250u, "STASHED CLOCK!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TURBO CLOCK (X%u)! PRESS [F] FOR 2.1X FIRE!", belt_clock);
                     break;
                 case PickupKind::SpringBootsBox:
-                    spring_boots_timer = max_val(spring_boots_timer, 15.0f);
+                    ++belt_boots;
+                    auto_focus_belt(BeltSlot::SpringBoots);
                     pk.respawn_timer = 35.0f;
-                    add_score(250u, "SPRING BOOTS!");
-                    std::snprintf(pickup_banner, sizeof(pickup_banner), "PEPPERMINT SPRING BOOTS! 15S SUPER-JUMP!");
+                    add_score(250u, "STASHED BOOTS!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SPRING BOOTS (X%u)! PRESS [F] TO SUPER-JUMP!", belt_boots);
                     break;
                 case PickupKind::MagnetStarCharm:
                     magnet_star_timer = max_val(magnet_star_timer, 15.0f);
@@ -2512,6 +2581,129 @@ void GameWorld::toggle_special_fx(u32 slot_1_to_8) {
             std::snprintf(pickup_banner, sizeof(pickup_banner), "FLAT 2D COMIC / PAPER MODE! (12S)");
         }
     }
+}
+
+u32 GameWorld::belt_slot_amount(BeltSlot slot) const {
+    switch (slot) {
+        case BeltSlot::MilkFlask:   return static_cast<u32>(belt_milk_reserve + 0.5f);
+        case BeltSlot::SpringBoots: return belt_boots;
+        case BeltSlot::TreatJar:    return belt_treat_jar;
+        case BeltSlot::SuperCocoa:  return belt_cocoa;
+        case BeltSlot::TurboClock:  return belt_clock;
+        case BeltSlot::Count:       break;
+    }
+    return 0u;
+}
+
+bool GameWorld::cycle_belt(i32 delta) {
+    constexpr int kN = static_cast<int>(BeltSlot::Count);
+    const int dir = (delta >= 0) ? 1 : -1;
+    const int cur = static_cast<int>(belt_selected);
+    // Smart Duke-3D skip: jump directly to the next populated slot if any item is stashed!
+    for (int step = 1; step <= kN; ++step) {
+        BeltSlot cand = static_cast<BeltSlot>((cur + dir * step + kN * 2) % kN);
+        if (belt_slot_amount(cand) > 0u) {
+            if (cand != belt_selected) {
+                belt_selected = cand;
+                emit_sfx(SfxKind::PickupChime, curr_cam_pos, {}, 0.36f, 1.15f + static_cast<f32>(static_cast<u8>(cand)) * 0.10f, true);
+                return true;
+            }
+            return false;
+        }
+    }
+    // All empty -> still step highlight cleanly so player can browse the 5 belt slots!
+    belt_selected = static_cast<BeltSlot>((cur + dir + kN) % kN);
+    emit_sfx(SfxKind::PickupChime, curr_cam_pos, {}, 0.25f, 0.95f, true);
+    return true;
+}
+
+bool GameWorld::use_belt_slot(BeltSlot slot, const Config& cfg) {
+    auto auto_advance = [&]() {
+        if (belt_slot_amount(belt_selected) == 0u) {
+            constexpr int kN = static_cast<int>(BeltSlot::Count);
+            for (int step = 1; step < kN; ++step) {
+                BeltSlot cand = static_cast<BeltSlot>((static_cast<int>(belt_selected) + step) % kN);
+                if (belt_slot_amount(cand) > 0u) { belt_selected = cand; break; }
+            }
+        }
+    };
+    pickup_banner_timer = 2.6f;
+    switch (slot) {
+        case BeltSlot::MilkFlask: {
+            if (belt_milk_reserve < 0.5f) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "MILK FLASK EMPTY! COLLECT WARM MILK MUGS!");
+                return false;
+            }
+            if (crumb_meter >= 99.5f) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "CRUMB ENERGY ALREADY 100%%!");
+                return false;
+            }
+            f32 sip = min_val(belt_milk_reserve, 100.0f - crumb_meter);
+            crumb_meter       = min_val(100.0f, crumb_meter + sip);
+            belt_milk_reserve = max_val(0.0f, belt_milk_reserve - sip);
+            face_happy_timer  = 1.2f;
+            emit_sfx(SfxKind::PickupChime, curr_cam_pos, {}, 0.92f, 1.12f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "SIPPED WARM MILK +%.0f%%! (FLASK %.0f%% LEFT)", sip, belt_milk_reserve);
+            auto_advance();
+            return true;
+        }
+        case BeltSlot::SpringBoots: {
+            if (belt_boots == 0u) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NO SPRING BOOTS STASHED IN BELT!");
+                return false;
+            }
+            --belt_boots;
+            spring_boots_timer = max_val(spring_boots_timer, 15.0f);
+            face_happy_timer   = 1.2f;
+            emit_sfx(SfxKind::JumpPadBoing, curr_cam_pos, {}, 0.95f, 1.15f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "PEPPERMINT SPRING BOOTS ON! 15S SUPER-JUMP!");
+            auto_advance();
+            return true;
+        }
+        case BeltSlot::TreatJar: {
+            if (belt_treat_jar == 0u) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NO TREAT JAR STASHED IN BELT!");
+                return false;
+            }
+            --belt_treat_jar;
+            f32 dur          = treat_jar_invincibility_sec(cfg.difficulty);
+            invincible_timer = max_val(invincible_timer, dur);
+            face_happy_timer = 1.5f;
+            emit_sfx(SfxKind::TreatJarShimmer, curr_cam_pos, {}, 1.15f, 1.05f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "TREAT JAR POPPED! INVINCIBLE FOR %.0FS!", dur);
+            auto_advance();
+            return true;
+        }
+        case BeltSlot::SuperCocoa: {
+            if (belt_cocoa == 0u) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NO SUPER HOT COCOA STASHED IN BELT!");
+                return false;
+            }
+            --belt_cocoa;
+            super_cocoa_timer = max_val(super_cocoa_timer, 10.0f);
+            face_happy_timer  = 1.2f;
+            emit_sfx(SfxKind::TreatJarShimmer, curr_cam_pos, {}, 0.95f, 1.20f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "SUPER HOT COCOA! 10S TURBO + 2X JOY!");
+            auto_advance();
+            return true;
+        }
+        case BeltSlot::TurboClock: {
+            if (belt_clock == 0u) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "NO ELF TURBO CLOCK STASHED IN BELT!");
+                return false;
+            }
+            --belt_clock;
+            rapid_fire_timer = max_val(rapid_fire_timer, 12.0f);
+            face_happy_timer = 1.2f;
+            emit_sfx(SfxKind::PickupChime, curr_cam_pos, {}, 0.95f, 1.32f, true);
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "ELF TURBO CLOCK! 12S 2.1X RAPID FIRE!");
+            auto_advance();
+            return true;
+        }
+        case BeltSlot::Count:
+            break;
+    }
+    return false;
 }
 
 u32 GameWorld::allies_count() const {
