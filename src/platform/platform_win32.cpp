@@ -43,7 +43,7 @@ inline void apply_radial_deadzone(f32 ix, f32 iy, f32 dz, bool cubic_curve, f32&
     f32 mag = std::sqrt(ix * ix + iy * iy);
     if (mag <= dz) { ox = 0.0f; oy = 0.0f; return; }
     f32 norm = clamp_val((mag - dz) / (1.0f - dz), 0.0f, 1.0f);
-    f32 gain = cubic_curve ? (0.35f * norm + 0.65f * norm * norm * norm) : norm;
+    f32 gain = cubic_curve ? ((0.55f * norm + 0.45f * norm * norm) * (norm > 0.88f ? (1.0f + (norm - 0.88f) * 1.85f) : 1.0f)) : norm;
     ox = (ix / mag) * gain;
     oy = (iy / mag) * gain;
 }

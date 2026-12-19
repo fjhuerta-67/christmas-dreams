@@ -332,7 +332,7 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 
 i32 page_item_count(MenuPage p) {
     if (p == MenuPage::Main) return 11;
-    if (p == MenuPage::Controls) return 17;
+    if (p == MenuPage::Controls) return 18;
     if (p == MenuPage::PartyMatch) return 14;
     return 20;  // Advanced: 4 Sound + 5 Video + 9 Quality/Filter/AA/SSAA/C64/Flare/FOV/Cap/Cam + Apply + Back
 }
@@ -2122,8 +2122,19 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
     if (ev.nav_up)   cursor = (cursor + count - 1) % count;
     if (ev.nav_down) cursor = (cursor + 1) % count;
 
-    // Optional Mouse Hover & Click over vertical menu rows (aligned with list_top = 0.215f)!
-    if (ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f && ev.mouse_y_01 >= 0.215f && ev.mouse_y_01 <= 0.83f) {
+    // Mouse Hover & Touch Click over vertical menu rows (aligned with list_top = 0.215f).
+    // ONLY move cursor on hover when pointer ACTUALLY moved (or clicked) so a parked mouse at (0.5, 0.5)
+    // NEVER hijacks Steam Deck / Gamepad / Keyboard navigation!
+    bool mouse_moved = (last_hover_mx >= 0.0f) &&
+                       (std::fabs(ev.mouse_x_01 - last_hover_mx) > 0.004f ||
+                        std::fabs(ev.mouse_y_01 - last_hover_my) > 0.004f);
+    if (ev.mouse_x_01 >= 0.0f && ev.mouse_y_01 >= 0.0f) {
+        last_hover_mx = ev.mouse_x_01;
+        last_hover_my = ev.mouse_y_01;
+    }
+    if ((mouse_moved || ev.mouse_click) &&
+        ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f &&
+        ev.mouse_y_01 >= 0.215f && ev.mouse_y_01 <= 0.83f) {
         f32 row_h = 0.60f / static_cast<f32>(count);
         i32 hit = static_cast<i32>((ev.mouse_y_01 - 0.215f) / row_h);
         if (hit >= 0 && hit < count) {
@@ -2131,8 +2142,10 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         }
     }
 
-    const i32 dir = (ev.nav_right ? 1 : 0) - (ev.nav_left ? 1 : 0);
+    i32 dir = (ev.nav_right ? 1 : 0) - (ev.nav_left ? 1 : 0);
     const bool activate = ev.nav_enter || (ev.mouse_click && ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f);
+    // Allow tapping left/right halves of slider rows on touchscreen or mouse!
+    const i32 slider_dir = (dir != 0) ? dir : (ev.mouse_click ? ((ev.mouse_x_01 < 0.55f) ? -1 : 1) : (ev.nav_enter ? 1 : 0));
 
     if (ev.nav_back) {
         if (page != MenuPage::Main) {
@@ -2286,35 +2299,40 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
             cfg.touch_hud_overlay = (cfg.control_device == ControlDevice::TouchScreen);
         } else if (cursor == 1 && (dir != 0 || activate)) {
             cfg.touch_hud_overlay = !cfg.touch_hud_overlay;
-        } else if (cursor == 2 && dir != 0) {
-            cfg.mouse_sens_fps  = clamp_val(cfg.mouse_sens_fps  + static_cast<f32>(dir) * 0.0003f, 0.0004f, 0.010f);
-            cfg.mouse_sens_6dof = clamp_val(cfg.mouse_sens_6dof + static_cast<f32>(dir) * 0.0003f, 0.0004f, 0.012f);
+        } else if (cursor == 2 && (dir != 0 || activate)) {
+            cfg.mouse_sens_fps  = clamp_val(cfg.mouse_sens_fps  + static_cast<f32>(slider_dir) * 0.0003f, 0.0004f, 0.010f);
+            cfg.mouse_sens_6dof = clamp_val(cfg.mouse_sens_6dof + static_cast<f32>(slider_dir) * 0.0003f, 0.0004f, 0.012f);
         } else if (cursor == 3 && (dir != 0 || activate)) {
+            cfg.gamepad_sens = clamp_val(cfg.gamepad_sens + static_cast<f32>(slider_dir) * 0.15f, 0.40f, 3.00f);
+        } else if (cursor == 4 && (dir != 0 || activate)) {
             cfg.invert_pitch_fps  = !cfg.invert_pitch_fps;
             cfg.invert_pitch_6dof = cfg.invert_pitch_fps;
-        } else if (cursor == 4 && (dir != 0 || activate)) {
+        } else if (cursor == 5 && (dir != 0 || activate)) {
             int h = (static_cast<int>(cfg.dof6_horizon_assist) + (dir != 0 ? dir : 1) + 3) % 3;
             cfg.dof6_horizon_assist = static_cast<HorizonAssist>(h);
-        } else if (cursor >= 5 && cursor <= 14 && activate) {
-            rebinding_slot = cursor - 5;
-        } else if (cursor == 15 && activate) {
-            cfg.binds = KeyBindings{};
-            std::snprintf(status_msg, sizeof(status_msg), "CONTROLS RESET TO DEFAULTS!");
-            saved_flash = 1.8f;
+        } else if (cursor >= 6 && cursor <= 15 && activate) {
+            rebinding_slot = cursor - 6;
         } else if (cursor == 16 && activate) {
+            cfg.binds           = KeyBindings{};
+            cfg.mouse_sens_fps  = 0.0022f;
+            cfg.mouse_sens_6dof = 0.0026f;
+            cfg.gamepad_sens    = 1.00f;
+            std::snprintf(status_msg, sizeof(status_msg), "CONTROLS & SENSITIVITY RESET!");
+            saved_flash = 1.8f;
+        } else if (cursor == 17 && activate) {
             act.save_config_now = true;
             page   = MenuPage::Main;
-            cursor = 2;
+            cursor = 3;
         }
     } else if (page == MenuPage::Advanced) {
         // 0..3: Sound, 4..8: Video (Display Mode + Res + HDR), 9..13: Quality/C64 FX/FOV/Cap, 14: Apply & Save, 15: Back
         if (cursor == 0 && (dir != 0 || activate)) {
             int m = (static_cast<int>(cfg.spatial_mode) + (dir != 0 ? dir : 1) + 4) % 4;
             cfg.spatial_mode = static_cast<SpatialAudioMode>(m);
-        } else if (cursor == 1 && dir != 0) {
-            cfg.vol_master = clamp_val(cfg.vol_master + static_cast<f32>(dir) * 0.05f, 0.0f, 1.0f);
-        } else if (cursor == 2 && dir != 0) {
-            cfg.vol_music = clamp_val(cfg.vol_music + static_cast<f32>(dir) * 0.05f, 0.0f, 1.0f);
+        } else if (cursor == 1 && (dir != 0 || activate)) {
+            cfg.vol_master = clamp_val(cfg.vol_master + static_cast<f32>(slider_dir) * 0.05f, 0.0f, 1.0f);
+        } else if (cursor == 2 && (dir != 0 || activate)) {
+            cfg.vol_music = clamp_val(cfg.vol_music + static_cast<f32>(slider_dir) * 0.05f, 0.0f, 1.0f);
         } else if (cursor == 3 && (dir != 0 || activate)) {
             cfg.bleep_style = (cfg.bleep_style == BleepStyle::Classic1kHz) ? BleepStyle::SleighBell : BleepStyle::Classic1kHz;
         } else if (cursor == 4 && (dir != 0 || activate)) {
@@ -3245,9 +3263,10 @@ void build_hud_and_menu_ui(
     } else if (ui_state.page == MenuPage::Controls) {
         std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", control_device_label(cfg.control_device));
         std::snprintf(rows[1],  sizeof(rows[1]),  "TOUCH HUD OVERLAY   : < %s >", cfg.touch_hud_overlay ? "ON" : "OFF");
-        std::snprintf(rows[2],  sizeof(rows[2]),  "LOOK SENSITIVITY    : < %.2fX >", cfg.mouse_sens_fps / 0.0022f);
-        std::snprintf(rows[3],  sizeof(rows[3]),  "INVERT PITCH        : < %s >", cfg.invert_pitch_fps ? "ON" : "OFF");
-        std::snprintf(rows[4],  sizeof(rows[4]),  "6DOF HORIZON ASSIST : < %s >",
+        std::snprintf(rows[2],  sizeof(rows[2]),  "MOUSE SENSITIVITY   : < %.2fX >", cfg.mouse_sens_fps / 0.0022f);
+        std::snprintf(rows[3],  sizeof(rows[3]),  "GAMEPAD SENSITIVITY : < %.2fX >", cfg.gamepad_sens);
+        std::snprintf(rows[4],  sizeof(rows[4]),  "INVERT PITCH        : < %s >", cfg.invert_pitch_fps ? "ON" : "OFF");
+        std::snprintf(rows[5],  sizeof(rows[5]),  "6DOF HORIZON ASSIST : < %s >",
                       cfg.dof6_horizon_assist == HorizonAssist::Off ? "OFF (PURE DESCENT!)"
                       : (cfg.dof6_horizon_assist == HorizonAssist::Strong ? "STRONG" : "GENTLE"));
         const char* bnames[10] = {
@@ -3259,10 +3278,10 @@ void build_hud_and_menu_ui(
         for (int b = 0; b < 10; ++b) {
             const KeyCode* kc = bind_slot_ptr(tmp, b);
             const char* label = (ui_state.rebinding_slot == b) ? "PRESS ANY KEY..." : key_code_label(kc ? *kc : KeyCode::None);
-            std::snprintf(rows[5 + b], sizeof(rows[5 + b]), "%s  : [ %s ]", bnames[b], label);
+            std::snprintf(rows[6 + b], sizeof(rows[6 + b]), "%s  : [ %s ]", bnames[b], label);
         }
-        std::snprintf(rows[15], sizeof(rows[15]), "RESET CONTROLS TO DEFAULTS");
-        std::snprintf(rows[16], sizeof(rows[16]), "<- BACK TO MAIN MENU");
+        std::snprintf(rows[16], sizeof(rows[16]), "RESET CONTROLS & SENSITIVITY");
+        std::snprintf(rows[17], sizeof(rows[17]), "<- BACK TO MAIN MENU");
     } else {
         std::snprintf(rows[0],  sizeof(rows[0]),  "A. SOUND OUTPUT     : < %s >", audio_mode_label(cfg.spatial_mode));
         std::snprintf(rows[1],  sizeof(rows[1]),  "   MASTER VOLUME    : < %.0f%% >", cfg.vol_master * 100.0f);

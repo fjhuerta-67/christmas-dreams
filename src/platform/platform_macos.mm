@@ -33,7 +33,7 @@ inline void mac_radial_deadzone(cd::f32 ix, cd::f32 iy, cd::f32 dz, bool cubic_c
     cd::f32 mag = std::sqrt(ix * ix + iy * iy);
     if (mag <= dz) { ox = 0.0f; oy = 0.0f; return; }
     cd::f32 norm = cd::clamp_val((mag - dz) / (1.0f - dz), 0.0f, 1.0f);
-    cd::f32 gain = cubic_curve ? (0.35f * norm + 0.65f * norm * norm * norm) : norm;
+    cd::f32 gain = cubic_curve ? ((0.55f * norm + 0.45f * norm * norm) * (norm > 0.88f ? (1.0f + (norm - 0.88f) * 1.85f) : 1.0f)) : norm;
     ox = (ix / mag) * gain;
     oy = (iy / mag) * gain;
 }

@@ -323,7 +323,8 @@ int main(int argc, char** argv) {
                     if (ui_state.cutscene == CutsceneMode::None) {
                         accum += dt;
                         f32 sens = ((world.level.mode == LevelMode::OnFootFPS) ? cfg.mouse_sens_fps : cfg.mouse_sens_6dof) / max_val(world.zoom_mag, 1.0f);
-                        f32 pad_rate = ((world.level.mode == LevelMode::OnFootFPS) ? (cfg.mouse_sens_fps / 0.0022f) : (cfg.mouse_sens_6dof / 0.0026f)) * 2.55f / max_val(world.zoom_mag, 1.0f);
+                        f32 pad_yaw   = 3.90f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
+                        f32 pad_pitch = 2.85f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
                         f32 kb_r    = (pin.is_bound_down(cfg.binds.strafe_right) ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.strafe_left) ? 1.0f : 0.0f);
                         f32 kb_f    = (pin.is_bound_down(cfg.binds.move_fwd)     ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.move_back)   ? 1.0f : 0.0f);
                         f32 kb_u    = (pin.is_bound_down(cfg.binds.jump_up)      ? 1.0f : 0.0f) - (pin.is_bound_down(cfg.binds.crouch_down) ? 1.0f : 0.0f);
@@ -333,8 +334,8 @@ int main(int argc, char** argv) {
                         uin.move_fwd      = clamp_val(kb_f + pin.pad_ly, -1.0f, 1.0f);
                         uin.move_up       = clamp_val(kb_u + (pin.pad_a ? 1.0f : 0.0f) - (pin.pad_b ? 1.0f : 0.0f), -1.0f, 1.0f);
                         uin.roll_input    = clamp_val(kb_roll + (pin.pad_rb ? 1.0f : 0.0f) - (pin.pad_lb ? 1.0f : 0.0f), -1.0f, 1.0f);
-                        uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * pad_rate * static_cast<f32>(dt);
-                        uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * pad_rate * static_cast<f32>(dt);
+                        uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
+                        uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
                         uin.jump          = pin.is_bound_down(cfg.binds.jump_up) || pin.pad_a;
                         uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C) || pin.pad_b;
                         uin.jetpack       = pin.is_bound_down(KeyCode::J);

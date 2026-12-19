@@ -44,7 +44,7 @@ struct LinuxState {
     bool      prev_a = false, prev_b = false, prev_x = false, prev_y = false;
     bool      prev_lb = false, prev_rb = false, prev_r3 = false;
     bool      prev_start = false, prev_back = false;
-    bool      prev_ddown = false, prev_dleft = false, prev_dright = false;
+    bool      prev_dup = false, prev_ddown = false, prev_dleft = false, prev_dright = false;
     f64       stick_nav_next_t = 0.0;
 };
 
@@ -89,11 +89,12 @@ void sync_legacy_keys(PlatformInputState& in) {
     in.mouse_left = in.is_bound_down(KeyCode::MouseLeft);
 }
 
-void apply_deadzone(f32 ix, f32 iy, f32 dz, bool cubic, f32& ox, f32& oy) {
+void apply_deadzone(f32 ix, f32 iy, f32 dz, bool look_curve, f32& ox, f32& oy) {
     f32 m = std::sqrt(ix * ix + iy * iy);
     if (m <= dz) { ox = 0.0f; oy = 0.0f; return; }
     f32 n = clamp_val((m - dz) / (1.0f - dz), 0.0f, 1.0f);
-    f32 g = cubic ? (0.35f * n + 0.65f * n * n * n) : n;
+    // Console-FPS dual-zone look curve: silky precision at small tilts + crisp 1.22x outer-rim turnaround boost!
+    f32 g = look_curve ? ((0.55f * n + 0.45f * n * n) * (n > 0.88f ? (1.0f + (n - 0.88f) * 1.85f) : 1.0f)) : n;
     ox = (ix / m) * g;
     oy = (iy / m) * g;
 }
@@ -110,20 +111,42 @@ void poll_linux_gamepad(PlatformInputState& in) {
 
     if (g_lin.js_fd < 0) {
         if (--g_lin.js_probe_cd <= 0) {
-            g_lin.js_probe_cd = 90;
-            for (int i = 0; i < 4; ++i) {
+            g_lin.js_probe_cd = 60;
+            int best_fd = -1;
+            int best_score = -1;
+            char best_name[64] = "STEAM DECK / PAD";
+            for (int i = 0; i < 8; ++i) {
                 char dev[32];
                 std::snprintf(dev, sizeof(dev), "/dev/input/js%d", i);
                 int fd = open(dev, O_RDONLY | O_NONBLOCK);
-                if (fd >= 0) {
-                    g_lin.js_fd = fd;
-                    std::memset(g_lin.axes, 0, sizeof(g_lin.axes));
-                    std::memset(g_lin.btns, 0, sizeof(g_lin.btns));
-                    char name[64] = "STEAM DECK / PAD";
-                    ioctl(fd, JSIOCGNAME(sizeof(name)), name);
-                    std::snprintf(g_lin.js_name, sizeof(g_lin.js_name), "%.23s", name);
-                    break;
+                if (fd < 0) continue;
+                u8 n_axes = 0, n_btns = 0;
+                ioctl(fd, JSIOCGAXES, &n_axes);
+                ioctl(fd, JSIOCGBUTTONS, &n_btns);
+                // Skip Steam Deck IMU/gyroscope/touchpad pseudo-joysticks (typically <= 3 axes or < 8 buttons)!
+                if (n_axes < 4u || n_btns < 8u) { close(fd); continue; }
+                char name[64] = "STEAM DECK / PAD";
+                ioctl(fd, JSIOCGNAME(sizeof(name)), name);
+                int score = static_cast<int>(n_btns);
+                if (std::strstr(name, "X-Box") || std::strstr(name, "Xbox") || std::strstr(name, "Steam") ||
+                    std::strstr(name, "Deck") || std::strstr(name, "Gamepad") || std::strstr(name, "Controller") ||
+                    std::strstr(name, "DualSense") || std::strstr(name, "Wireless")) {
+                    score += 100;
                 }
+                if (score > best_score) {
+                    if (best_fd >= 0) close(best_fd);
+                    best_fd    = fd;
+                    best_score = score;
+                    std::snprintf(best_name, sizeof(best_name), "%s", name);
+                } else {
+                    close(fd);
+                }
+            }
+            if (best_fd >= 0) {
+                g_lin.js_fd = best_fd;
+                std::memset(g_lin.axes, 0, sizeof(g_lin.axes));
+                std::memset(g_lin.btns, 0, sizeof(g_lin.btns));
+                std::snprintf(g_lin.js_name, sizeof(g_lin.js_name), "%.23s", best_name);
             }
         }
     }
@@ -148,7 +171,7 @@ void poll_linux_gamepad(PlatformInputState& in) {
     in.pad_connected = true;
     std::snprintf(in.pad_label, sizeof(in.pad_label), "%s", g_lin.js_name);
     apply_deadzone(g_lin.axes[0], -g_lin.axes[1], 0.16f, false, in.pad_lx, in.pad_ly);
-    apply_deadzone(g_lin.axes[3], -g_lin.axes[4], 0.16f, true,  in.pad_rx, in.pad_ry);
+    apply_deadzone(g_lin.axes[3], -g_lin.axes[4], 0.14f, true,  in.pad_rx, in.pad_ry);
     in.pad_lt = clamp_val((g_lin.axes[2] + 1.0f) * 0.5f, 0.0f, 1.0f);
     in.pad_rt = clamp_val((g_lin.axes[5] + 1.0f) * 0.5f, 0.0f, 1.0f);
 
@@ -176,24 +199,33 @@ void poll_linux_gamepad(PlatformInputState& in) {
         if (in.pad_lb && in.pad_rb) in.req_secret_credits = true;
         else                        in.req_toggle_map     = true;
     }
+    const bool dup    = (g_lin.axes[7] < -0.5f);
     const bool ddown  = (g_lin.axes[7] >  0.5f);
     const bool dleft  = (g_lin.axes[6] < -0.5f);
     const bool dright = (g_lin.axes[6] >  0.5f);
-    if (ddown  && !g_lin.prev_ddown)  in.req_belt_use    = true;
-    if (dleft  && !g_lin.prev_dleft)  in.req_belt_cycle -= 1;
-    if (dright && !g_lin.prev_dright) in.req_belt_cycle += 1;
+    // Instant edge-triggered D-Pad response for razor-sharp Steam Deck menu & Utility Belt navigation!
+    if (dup    && !g_lin.prev_dup)    in.menu_ev.nav_up    = true;
+    if (ddown  && !g_lin.prev_ddown)  { in.menu_ev.nav_down  = true; in.req_belt_use    = true; }
+    if (dleft  && !g_lin.prev_dleft)  { in.menu_ev.nav_left  = true; in.req_belt_cycle -= 1; }
+    if (dright && !g_lin.prev_dright) { in.menu_ev.nav_right = true; in.req_belt_cycle += 1; }
 
     f64 now = platform_time_sec();
-    if (now >= g_lin.stick_nav_next_t) {
-        if (in.pad_ly >  0.55f || g_lin.axes[7] < -0.5f) { in.menu_ev.nav_up    = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_ly < -0.55f || ddown)                 { in.menu_ev.nav_down  = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_lx < -0.55f || dleft)                 { in.menu_ev.nav_left  = true; g_lin.stick_nav_next_t = now + 0.18; }
-        if (in.pad_lx >  0.55f || dright)                { in.menu_ev.nav_right = true; g_lin.stick_nav_next_t = now + 0.18; }
+    const bool stick_dir = (std::fabs(in.pad_ly) > 0.50f || std::fabs(in.pad_lx) > 0.50f);
+    if (stick_dir) {
+        if (now >= g_lin.stick_nav_next_t) {
+            if (in.pad_ly >  0.50f) in.menu_ev.nav_up    = true;
+            if (in.pad_ly < -0.50f) in.menu_ev.nav_down  = true;
+            if (in.pad_lx < -0.50f) in.menu_ev.nav_left  = true;
+            if (in.pad_lx >  0.50f) in.menu_ev.nav_right = true;
+            g_lin.stick_nav_next_t = now + 0.19;
+        }
+    } else {
+        g_lin.stick_nav_next_t = 0.0;  // Returning stick to center resets timer immediately for rapid flicks!
     }
     g_lin.prev_a = in.pad_a; g_lin.prev_b = in.pad_b; g_lin.prev_x = in.pad_x; g_lin.prev_y = in.pad_y;
     g_lin.prev_lb = in.pad_lb; g_lin.prev_rb = in.pad_rb; g_lin.prev_r3 = in.pad_r3;
     g_lin.prev_start = in.pad_start; g_lin.prev_back = in.pad_back;
-    g_lin.prev_ddown = ddown; g_lin.prev_dleft = dleft; g_lin.prev_dright = dright;
+    g_lin.prev_dup = dup; g_lin.prev_ddown = ddown; g_lin.prev_dleft = dleft; g_lin.prev_dright = dright;
 }
 
 }  // namespace

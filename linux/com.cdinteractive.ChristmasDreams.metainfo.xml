@@ -27,9 +27,9 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="1.0.2" date="2026-12-19">
+    <release version="1.0.3" date="2026-12-19">
       <description>
-        <p>Whole-world in-place Mexican Posada Pinata Party with exact "Dale, Dale, Dale!" sheet-music score, once-per-level Pinata, and complete Steam Deck metadata &amp; artwork.</p>
+        <p>Fixed Steam Deck / Gamepad config menu navigation (no longer hijacked by stationary pointer), added IMU-safe Steam Deck controller detection, boosted dual-zone stick turn speed, and added dedicated Gamepad Sensitivity slider.</p>
       </description>
     </release>
   </releases>

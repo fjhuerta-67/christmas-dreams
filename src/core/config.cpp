@@ -313,6 +313,8 @@ void apply_kv(const char* key, const char* val, Config& c) {
         c.mouse_sens_fps = clamp_val(static_cast<f32>(std::atof(val)), 0.0001f, 0.02f);
     } else if (eq(key, "mouse_sens_6dof")) {
         c.mouse_sens_6dof = clamp_val(static_cast<f32>(std::atof(val)), 0.0001f, 0.02f);
+    } else if (eq(key, "gamepad_sens")) {
+        c.gamepad_sens = clamp_val(static_cast<f32>(std::atof(val)), 0.35f, 3.00f);
     } else if (eq(key, "invert_pitch_fps")) {
         c.invert_pitch_fps = parse_bool(val, c.invert_pitch_fps);
     } else if (eq(key, "invert_pitch_6dof")) {
@@ -534,6 +536,7 @@ bool save_config(const char* path, const Config& c) {
         "bind_mode = %s\n"
         "mouse_sens_fps = %.6f\n"
         "mouse_sens_6dof = %.6f\n"
+        "gamepad_sens = %.2f\n"
         "invert_pitch_fps = %s\n"
         "invert_pitch_6dof = %s\n"
         "dof6_horizon_assist = %s\n\n"
@@ -596,6 +599,7 @@ bool save_config(const char* path, const Config& c) {
         key_code_label(c.binds.toggle_mode),
         c.mouse_sens_fps,
         c.mouse_sens_6dof,
+        c.gamepad_sens,
         c.invert_pitch_fps ? "on" : "off",
         c.invert_pitch_6dof ? "on" : "off",
         horizon_str(c.dof6_horizon_assist),

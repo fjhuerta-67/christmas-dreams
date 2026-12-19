@@ -330,8 +330,10 @@ void android_game_thread(AndroidApp* app) {
                 uin.move_fwd      = clamp_val(app->touch_ly + pin.pad_ly, -1.0f, 1.0f);
                 uin.move_up       = (app->touch_jump || pin.pad_a) ? 1.0f : (pin.pad_b ? -1.0f : 0.0f);
                 uin.roll_input    = (pin.pad_rb ? 1.0f : 0.0f) - (pin.pad_lb ? 1.0f : 0.0f);
-                uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * 2.5f * static_cast<f32>(dt);
-                uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * 2.5f * static_cast<f32>(dt);
+                f32 pad_yaw   = 3.90f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
+                f32 pad_pitch = 2.85f * cfg.gamepad_sens / max_val(world.zoom_mag, 1.0f);
+                uin.look_dx       = pin.raw_mouse_dx * sens + pin.pad_rx * pad_yaw   * static_cast<f32>(dt);
+                uin.look_dy       = pin.raw_mouse_dy * sens - pin.pad_ry * pad_pitch * static_cast<f32>(dt);
                 uin.jump          = app->touch_jump || pin.pad_a;
                 uin.crouch        = pin.pad_b;
                 uin.sprint_boost  = (std::fabs(uin.move_fwd) > 0.85f) || pin.pad_l3;

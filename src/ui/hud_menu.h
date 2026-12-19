@@ -86,6 +86,8 @@ struct UiState {
     f32          saved_flash     = 0.0f;
     char           status_msg[64]  = {};
     u8             secret_code_idx = 0;  // Tracks hidden "C-D-I" studio sequence -> Secret CDInteractive Credits!
+    f32            last_hover_mx   = -1.0f;  // Prevents motionless mouse pointer from hijacking gamepad/keyboard menu cursor!
+    f32            last_hover_my   = -1.0f;
     LevelTallyData tally{};
 
     void start_opening_backstory();

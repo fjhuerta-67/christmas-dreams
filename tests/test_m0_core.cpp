@@ -2483,6 +2483,38 @@ void test_m10_pinata_party_elevators_and_ammo() {
     // Strictly ONLY 1 Pinata Party per level — trying to re-trigger does nothing!
     pw.start_pinata_party(sw_pos, 14.5f);
     CHECK(pw.pinata_phase == PinataPhase::Idle);
+
+    // 5. Steam Deck / Gamepad Menu Navigation Regression Test (parked mouse at 0.5, 0.5 MUST NOT hijack gamepad cursor!) + Gamepad Sensitivity slider & roundtrip!
+    UiState gui{};
+    gui.menu_open = true;
+    gui.page      = MenuPage::Main;
+    gui.cursor    = 0;
+    MenuEvents parked{};
+    parked.mouse_x_01 = 0.50f;
+    parked.mouse_y_01 = 0.50f;
+    gui.handle_menu(parked, cfg, 0.016f);  // First frame records initial parked mouse coords
+    CHECK(gui.cursor == 0);
+    MenuEvents ddown = parked; ddown.nav_down = true;
+    gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 1);
+    gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 2);
+    gui.handle_menu(ddown, cfg, 0.016f); CHECK(gui.cursor == 3);
+    // Enter Controls page (row 3), step to GAMEPAD SENSITIVITY (row 3) & bump right twice -> 1.30x!
+    MenuEvents enter = parked; enter.nav_enter = true;
+    gui.handle_menu(enter, cfg, 0.016f);
+    CHECK(gui.page == MenuPage::Controls && gui.cursor == 0);
+    gui.handle_menu(ddown, cfg, 0.016f);
+    gui.handle_menu(ddown, cfg, 0.016f);
+    gui.handle_menu(ddown, cfg, 0.016f);
+    CHECK(gui.cursor == 3);
+    MenuEvents dright = parked; dright.nav_right = true;
+    gui.handle_menu(dright, cfg, 0.016f);
+    gui.handle_menu(dright, cfg, 0.016f);
+    CHECK(cfg.gamepad_sens > 1.28f && cfg.gamepad_sens < 1.32f);
+    Config rt_cfg{};
+    CHECK(save_config("build/test_m10_pad.ini", cfg));
+    CHECK(load_config("build/test_m10_pad.ini", rt_cfg));
+    CHECK(std::fabs(rt_cfg.gamepad_sens - cfg.gamepad_sens) < 0.02f);
+    std::remove("build/test_m10_pad.ini");
 }
 
 }  // namespace
