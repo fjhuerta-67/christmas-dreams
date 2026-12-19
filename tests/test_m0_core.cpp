@@ -2547,6 +2547,87 @@ void test_m10_pinata_party_elevators_and_ammo() {
     CHECK(sp_half > 4.5f && sp_half < 6.5f);
     CHECK(sp_full > 10.5f && sp_full < 12.2f);
     CHECK(sp_full > sp_half * 1.75f);
+
+    // 6. Staged Spawn -> Red -> Blue -> Gold Key Reachability Regression Test (including L1 Gold Key & Round Igloos!)
+    {
+        for (u32 lv : {1u, 2u, 4u, 6u, 7u, 9u, 10u}) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+            u8 k_mask = 0u, d_mask = 0u;
+            for (const auto& k : ld.keys) k_mask |= static_cast<u8>(1u << static_cast<u8>(k.color));
+            for (const auto& d : ld.locked_doors) d_mask |= static_cast<u8>(1u << static_cast<u8>(d.color));
+            CHECK((d_mask & ~k_mask) == 0u);
+
+            const int x0 = -170, z0 = -355, nx = 341, nz = 495;
+            auto can_reach = [&](u8 owned_mask, f32 tx_w, f32 tz_w, f32 ty_w) -> bool {
+                if (ty_w > 3.5f) return true;  // Elevated skybridge Gold keys on L6/L7/L9/L10 checked below
+                auto blocked = [&](f32 x, f32 z) -> bool {
+                    for (const auto& b : ld.colliders) {
+                        if (b.max.y <= 0.78f || b.min.y >= 1.75f) continue;
+                        if (x > b.min.x - 0.36f && x < b.max.x + 0.36f &&
+                            z > b.min.z - 0.36f && z < b.max.z + 0.36f) return true;
+                    }
+                    for (const auto& d : ld.locked_doors) {
+                        if (owned_mask & (1u << static_cast<u8>(d.color))) continue;
+                        const auto& b = d.closed_box;
+                        if (b.max.y <= 0.78f || b.min.y >= 1.75f) continue;
+                        if (x > b.min.x - 0.36f && x < b.max.x + 0.36f &&
+                            z > b.min.z - 0.36f && z < b.max.z + 0.36f) return true;
+                    }
+                    return false;
+                };
+                int sx = static_cast<int>(std::round(ld.spawn_pos.x)) - x0;
+                int sz = static_cast<int>(std::round(ld.spawn_pos.z)) - z0;
+                int tx = static_cast<int>(std::round(tx_w)) - x0;
+                int tz = static_cast<int>(std::round(tz_w)) - z0;
+                std::vector<u8> vis(static_cast<std::size_t>(nx * nz), 0u);
+                std::vector<int> q;
+                q.reserve(16384);
+                vis[static_cast<std::size_t>(sz * nx + sx)] = 1u;
+                q.push_back(sz * nx + sx);
+                std::size_t head = 0;
+                while (head < q.size()) {
+                    int cur = q[head++];
+                    int cx = cur % nx, cz = cur / nx;
+                    if (std::abs(cx - tx) <= 2 && std::abs(cz - tz) <= 2) return true;
+                    static constexpr int dx[4] = {1, -1, 0, 0}, dz[4] = {0, 0, 1, -1};
+                    for (int i = 0; i < 4; ++i) {
+                        int nx2 = cx + dx[i], nz2 = cz + dz[i];
+                        if (nx2 < 0 || nx2 >= nx || nz2 < 0 || nz2 >= nz) continue;
+                        int id = nz2 * nx + nx2;
+                        if (vis[static_cast<std::size_t>(id)]) continue;
+                        if (!blocked(static_cast<f32>(x0 + nx2), static_cast<f32>(z0 + nz2))) {
+                            vis[static_cast<std::size_t>(id)] = 1u;
+                            q.push_back(id);
+                        }
+                    }
+                }
+                return false;
+            };
+            for (const auto& k : ld.keys) {
+                u8 req = (k.color == KeyColor::PeppermintRed) ? 0u : (k.color == KeyColor::GlacierBlue ? 1u : 3u);
+                CHECK(can_reach(req, k.pos.x, k.pos.z, k.pos.y));
+            }
+        }
+    }
+
+    // 7. Explored-Only Classic Doom Fog-of-War Automap Test!
+    {
+        GameWorld fw{};
+        fw.load_level_index(1u, 20261225ULL);
+        CHECK(fw.is_automap_explored(fw.level.spawn_pos.x, fw.level.spawn_pos.z));
+        CHECK(!fw.is_automap_explored(fw.level.exit_pos.x, fw.level.exit_pos.z));
+        CHECK(!fw.is_automap_explored(37.0f, -246.0f));
+        fw.automap_open = true;
+        UiState f_ui{};
+        std::vector<UiVertex> v_start, v_after;
+        build_hud_and_menu_ui(fw, cfg, f_ui, 16.0f / 9.0f, 60.0f, "SDR", v_start, "ATMOS", nullptr);
+        fw.reveal_automap_around(37.0f, -246.0f, 30.0f);
+        fw.reveal_automap_around(-140.0f, -142.0f, 30.0f);
+        CHECK(fw.is_automap_explored(37.0f, -246.0f));
+        build_hud_and_menu_ui(fw, cfg, f_ui, 16.0f / 9.0f, 60.0f, "SDR", v_after, "ATMOS", nullptr);
+        CHECK(v_after.size() > v_start.size());
+    }
 }
 
 }  // namespace

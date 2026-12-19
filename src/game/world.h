@@ -333,6 +333,12 @@ struct GameWorld {
     f32               locked_hint_cooldown = 0.0f;
     bool              automap_open         = false;
 
+    // Classic Doom Explored-Only Fog-of-War Automap Grid (64x64 cells -> reveals walls/doors/stations only as you explore!)
+    static constexpr int kMapFogDim = 64;
+    f32 map_min_x = -160.0f, map_max_x = 160.0f;
+    f32 map_min_z = -200.0f, map_max_z = 130.0f;
+    u8  map_explored[kMapFogDim * kMapFogDim] = {};
+
     // M5 Game Feel: Gamepad Rumble/Haptics, Crisp Crosshair Hit-Markers & Joy Combo Streaks!
     f32  rumble_low       = 0.0f;
     f32  rumble_high      = 0.0f;
@@ -393,6 +399,10 @@ struct GameWorld {
     AudioAtmosphere compute_audio_atmosphere(bool active_gameplay = true, bool menu_open = false) const;
     AcousticBiome   compute_acoustic_biome(f32* out_indoor = nullptr) const;
     void rebuild_active_colliders();
+    void reset_automap_fog();
+    void reveal_automap_around(f32 wx, f32 wz, f32 radius);
+    bool is_automap_explored(f32 wx, f32 wz) const;
+    bool is_automap_box_explored(f32 x0, f32 z0, f32 x1, f32 z1) const;
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }
     u32  belt_slot_amount(BeltSlot slot) const;

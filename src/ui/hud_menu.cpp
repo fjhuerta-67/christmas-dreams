@@ -2988,70 +2988,84 @@ void build_hud_and_menu_ui(
         ui.text_centered(0.905f, 0.762f, 0.018f, "JUMP", 1.0f, 0.96f, 0.82f, 0.90f);
     }
 
-    // ==================== 4B. CLASSIC DOOM AUTOMAP OVERLAY ('M' TOGGLE) ====================
+    // ==================== 4B. CLASSIC DOOM EXPLORED-ONLY AUTOMAP OVERLAY ('M' TOGGLE) ====================
     if (world.automap_open && !ui_state.menu_open) {
         const f32 mx0 = 0.695f, my0 = 0.074f, mw = 0.288f, mh = 0.420f;
-        ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.03f, 0.07f, 0.14f, 0.84f);
+        ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.02f, 0.04f, 0.09f, 0.90f);
         ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f,
                          world.level.is_pacman_secret ? "PAC-LAND MAP [M]" : "DOOM AUTOMAP [M]",
                          1.0f, 0.88f, 0.36f);
 
-        // Compute tight bounding box dynamically from level colliders so EVERY Mega-Map fills the automap cleanly!
-        f32 min_x = 1e6f, max_x = -1e6f, min_z = 1e6f, max_z = -1e6f;
-        for (const auto& b : world.level.colliders) {
-            min_x = min_val(min_x, b.min.x);
-            max_x = max_val(max_x, b.max.x);
-            min_z = min_val(min_z, b.min.z);
-            max_z = max_val(max_z, b.max.z);
-        }
-        if (min_x >= max_x || min_z >= max_z) { min_x = -160.0f; max_x = 160.0f; min_z = -200.0f; max_z = 130.0f; }
-        min_x -= 6.0f; max_x += 6.0f; min_z -= 6.0f; max_z += 6.0f;
-
+        const f32 min_x = world.map_min_x, max_x = world.map_max_x;
+        const f32 min_z = world.map_min_z, max_z = world.map_max_z;
         const f32 ix0 = mx0 + 0.012f, iy0 = my0 + 0.038f, iw = mw - 0.024f, ih = mh - 0.068f;
         auto to_map = [&](f32 wx, f32 wz, f32& sx, f32& sy) {
-            sx = ix0 + clamp_val((wx - min_x) / (max_x - min_x), 0.0f, 1.0f) * iw;
-            sy = iy0 + clamp_val((wz - min_z) / (max_z - min_z), 0.0f, 1.0f) * ih;
+            sx = ix0 + clamp_val((wx - min_x) / max_val(max_x - min_x, 1.0f), 0.0f, 1.0f) * iw;
+            sy = iy0 + clamp_val((wz - min_z) / max_val(max_z - min_z, 1.0f), 0.0f, 1.0f) * ih;
         };
 
-        // Draw walls, maze partitions & solid buildings (skip floor slabs & invisible sky-cap colliders!)
+        // Subtle charted-territory highlight (coalesced horizontal runs -> crisp fog-of-war silhouette!)
+        if (!world.level.is_pacman_secret) {
+            const int dim = GameWorld::kMapFogDim;
+            const f32 cw = iw / static_cast<f32>(dim);
+            const f32 ch = ih / static_cast<f32>(dim);
+            for (int gz = 0; gz < dim; ++gz) {
+                int gx = 0;
+                while (gx < dim) {
+                    if (!world.map_explored[gz * dim + gx]) { ++gx; continue; }
+                    int gx0 = gx;
+                    while (gx + 1 < dim && world.map_explored[gz * dim + gx + 1]) ++gx;
+                    ui.quad(ix0 + static_cast<f32>(gx0) * cw, iy0 + static_cast<f32>(gz) * ch,
+                            static_cast<f32>(gx - gx0 + 1) * cw, ch, 0.09f, 0.18f, 0.30f, 0.72f);
+                    ++gx;
+                }
+            }
+        }
+
+        // Draw walls, maze partitions & buildings ONLY inside explored areas (long walls split into 10m chunks so fog clips cleanly!)
         for (const auto& b : world.level.colliders) {
             f32 bh = b.max.y - b.min.y;
             if (bh < 2.2f || (!is_6dof && b.min.y > 7.5f) ||
                 (b.max.x - b.min.x > 220.0f && b.max.z - b.min.z > 220.0f)) continue;
-            f32 x0, y0, x1, y1;
-            to_map(b.min.x, b.min.z, x0, y0);
-            to_map(b.max.x, b.max.z, x1, y1);
-            f32 rw2 = max_val(x1 - x0, 0.0022f);
-            f32 rh2 = max_val(y1 - y0, 0.0022f);
-            ui.quad(x0, y0, rw2, rh2, 0.34f, 0.68f, 0.92f, 0.68f);
+            f32 dx = b.max.x - b.min.x, dz = b.max.z - b.min.z;
+            int sx_n = (!world.level.is_pacman_secret && dx > 12.0f) ? clamp_val(static_cast<int>(dx / 10.0f), 2, 16) : 1;
+            int sz_n = (!world.level.is_pacman_secret && dz > 12.0f) ? clamp_val(static_cast<int>(dz / 10.0f), 2, 16) : 1;
+            for (int iz = 0; iz < sz_n; ++iz) {
+                f32 wz0 = b.min.z + dz * (static_cast<f32>(iz)     / static_cast<f32>(sz_n));
+                f32 wz1 = b.min.z + dz * (static_cast<f32>(iz + 1) / static_cast<f32>(sz_n));
+                for (int ix = 0; ix < sx_n; ++ix) {
+                    f32 wx0 = b.min.x + dx * (static_cast<f32>(ix)     / static_cast<f32>(sx_n));
+                    f32 wx1 = b.min.x + dx * (static_cast<f32>(ix + 1) / static_cast<f32>(sx_n));
+                    if (!world.is_automap_box_explored(wx0, wz0, wx1, wz1)) continue;
+                    f32 x0, y0, x1, y1;
+                    to_map(wx0, wz0, x0, y0);
+                    to_map(wx1, wz1, x1, y1);
+                    ui.quad(x0, y0, max_val(x1 - x0, 0.0022f), max_val(y1 - y0, 0.0022f), 0.36f, 0.72f, 0.96f, 0.76f);
+                }
+            }
         }
-        // Locked Holiday Doors (bright glowing color bars until unlocked!)
+        // Locked Holiday Doors (color bars appear ONLY once discovered in explored territory!)
         for (std::size_t d = 0; d < world.level.locked_doors.size() && d < world.door_open_t.size(); ++d) {
             if (world.door_open_t[d] >= 0.72f) continue;
             const auto& ld = world.level.locked_doors[d];
+            if (!world.is_automap_box_explored(ld.closed_box.min.x, ld.closed_box.min.z, ld.closed_box.max.x, ld.closed_box.max.z)) continue;
             Vec3 col = key_color_rgb(ld.color);
             f32 x0, y0, x1, y1;
             to_map(ld.closed_box.min.x, ld.closed_box.min.z, x0, y0);
             to_map(ld.closed_box.max.x, ld.closed_box.max.z, x1, y1);
             ui.quad(x0 - 0.002f, y0 - 0.002f, max_val(x1 - x0, 0.006f) + 0.004f, max_val(y1 - y0, 0.006f) + 0.004f, col.x, col.y, col.z, 1.0f);
         }
-        // Remaining Holiday Keys (pulsing dots!) & Optional Findable Bubble-Blower Jetpacks (cyan-pink dots!)
+        // Discovered Bubble-Blower Jetpacks & Interactive Party Stations (ONLY inside explored territory; uncollected Keys stay hidden — no spoilers!)
         for (const auto& pk : world.pickups) {
             if (!pk.active || pk.kind != PickupKind::BubbleJetpack) continue;
+            if (!world.is_automap_explored(pk.base_pos.x, pk.base_pos.z)) continue;
             f32 jx, jy;
             to_map(pk.base_pos.x, pk.base_pos.z, jx, jy);
             ui.dot(jx, jy, 0.0075f, 0.96f, 0.32f, 0.94f, 1.0f);
             ui.dot(jx, jy, 0.0040f, 0.22f, 0.96f, 1.00f, 1.0f);
         }
-        for (std::size_t k = 0; k < world.level.keys.size() && k < world.key_collected.size(); ++k) {
-            if (world.key_collected[k]) continue;
-            Vec3 col = key_color_rgb(world.level.keys[k].color);
-            f32 kx, ky;
-            to_map(world.level.keys[k].pos.x, world.level.keys[k].pos.z, kx, ky);
-            ui.dot(kx, ky, 0.008f, col.x, col.y, col.z, 1.0f);
-        }
-        // Interactive Party Stations across the Mega-Map (Elf DJ Disco Booths, Hallucination Plants & 8-Bit Gifts!)
         for (const auto& sp : world.level.special_props) {
+            if (!world.is_automap_explored(sp.pos.x, sp.pos.z)) continue;
             f32 sx, sy;
             to_map(sp.pos.x, sp.pos.z, sx, sy);
             if (sp.kind == SpecialPropKind::ElfDjBooth) {
@@ -3068,7 +3082,7 @@ void build_hud_and_menu_ui(
                 ui.dot(sx, sy, 0.0052f, 0.24f, 0.90f, 1.00f, 0.92f);
             }
         }
-        // Pac-Man Ultra-Secret Candy Dots & Live Chaser Radar OR Campaign Goal Star!
+        // Pac-Man Ultra-Secret Candy Dots & Live Chaser Radar OR Discovered Campaign Goal Star!
         if (world.level.is_pacman_secret) {
             for (const auto& c : world.pac_candies) {
                 if (!c.active) continue;
@@ -3097,9 +3111,11 @@ void build_hud_and_menu_ui(
             }
         } else {
             Vec3 goal = world.level.has_exit ? world.level.exit_pos : world.level.map_piece_pos;
-            f32 gx, gy;
-            to_map(goal.x, goal.z, gx, gy);
-            ui.dot(gx, gy, 0.009f, 0.25f, 1.0f, 0.55f, 1.0f);
+            if (world.is_automap_explored(goal.x, goal.z)) {
+                f32 gx, gy;
+                to_map(goal.x, goal.z, gx, gy);
+                ui.dot(gx, gy, 0.009f, 0.25f, 1.0f, 0.55f, 1.0f);
+            }
         }
         // Player Position + Facing Direction Dot!
         Vec3 ppos = is_6dof ? world.dof6.pos : world.fps.pos;
@@ -3110,7 +3126,7 @@ void build_hud_and_menu_ui(
         ui.dot(fx, fy, 0.0045f, 1.0f, 0.96f, 0.30f, 1.0f);
         ui.dot(px, py, 0.0080f, 1.0f, 1.0f, 1.0f, 1.0f);
         ui.text_centered_fit(mx0 + mw * 0.5f, my0 + mh - 0.022f, mw - 0.016f, 0.012f,
-                             world.level.is_pacman_secret ? "WHT:YOU | YEL:CANDY | RED:CHASERS | PNK:POW" : "WHT:YOU | GRN:EXIT/TRIP | PNK:DJ | KEYS",
+                             world.level.is_pacman_secret ? "WHT:YOU | YEL:CANDY | RED:CHASERS | PNK:POW" : "WHT:YOU | FOG:UNEXPLORED | BARS:DOORS",
                              0.78f, 0.90f, 1.0f);
     }
 

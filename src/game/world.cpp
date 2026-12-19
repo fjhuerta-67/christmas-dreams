@@ -231,6 +231,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     crack_broken_cnt = 0u;
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
+    reset_automap_fog();
 
     // Strict Level-Gated Arsenal: replaying/jumping to an earlier level strips higher-tier weapons & resets belt!
     u8 base_w = baseline_weapons_for_level(level.level_index);
@@ -389,6 +390,7 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     streak_count    = 0u;
     streak_timer    = 0.0f;
     rebuild_active_colliders();
+    reset_automap_fog();
 
     crumb_meter            = 100.0f;
     invincible_timer       = 2.2f;  // 2.2s head-start out of spawn!
@@ -424,6 +426,72 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     prev_body_pos = curr_body_pos;
     curr_tp_t     = third_person ? 1.0f : 0.0f;
     prev_tp_t     = curr_tp_t;
+}
+
+void GameWorld::reset_automap_fog() {
+    f32 mnx = 1e6f, mxx = -1e6f, mnz = 1e6f, mxz = -1e6f;
+    for (const auto& b : level.colliders) {
+        mnx = min_val(mnx, b.min.x);
+        mxx = max_val(mxx, b.max.x);
+        mnz = min_val(mnz, b.min.z);
+        mxz = max_val(mxz, b.max.z);
+    }
+    if (mnx >= mxx || mnz >= mxz) { mnx = -160.0f; mxx = 160.0f; mnz = -200.0f; mxz = 130.0f; }
+    map_min_x = mnx - 6.0f;
+    map_max_x = mxx + 6.0f;
+    map_min_z = mnz - 6.0f;
+    map_max_z = mxz + 6.0f;
+    std::memset(map_explored, level.is_pacman_secret ? 1 : 0, sizeof(map_explored));
+    if (!level.is_pacman_secret) {
+        reveal_automap_around(level.spawn_pos.x, level.spawn_pos.z, (level.mode == LevelMode::Flight6DoF) ? 44.0f : 26.0f);
+    }
+}
+
+void GameWorld::reveal_automap_around(f32 wx, f32 wz, f32 radius) {
+    f32 span_x = max_val(map_max_x - map_min_x, 1.0f);
+    f32 span_z = max_val(map_max_z - map_min_z, 1.0f);
+    int cx0 = clamp_val(static_cast<int>(((wx - radius - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int cx1 = clamp_val(static_cast<int>(((wx + radius - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int cz0 = clamp_val(static_cast<int>(((wz - radius - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    int cz1 = clamp_val(static_cast<int>(((wz + radius - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    f32 r2 = radius * radius;
+    for (int gz = cz0; gz <= cz1; ++gz) {
+        f32 cell_z = map_min_z + ((static_cast<f32>(gz) + 0.5f) / static_cast<f32>(kMapFogDim)) * span_z;
+        f32 dz = cell_z - wz;
+        for (int gx = cx0; gx <= cx1; ++gx) {
+            f32 cell_x = map_min_x + ((static_cast<f32>(gx) + 0.5f) / static_cast<f32>(kMapFogDim)) * span_x;
+            f32 dx = cell_x - wx;
+            if (dx * dx + dz * dz <= r2) map_explored[gz * kMapFogDim + gx] = 1u;
+        }
+    }
+    int px = clamp_val(static_cast<int>(((wx - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int pz = clamp_val(static_cast<int>(((wz - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    map_explored[pz * kMapFogDim + px] = 1u;
+}
+
+bool GameWorld::is_automap_explored(f32 wx, f32 wz) const {
+    if (level.is_pacman_secret) return true;
+    f32 span_x = max_val(map_max_x - map_min_x, 1.0f);
+    f32 span_z = max_val(map_max_z - map_min_z, 1.0f);
+    int gx = clamp_val(static_cast<int>(((wx - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int gz = clamp_val(static_cast<int>(((wz - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    return map_explored[gz * kMapFogDim + gx] != 0u;
+}
+
+bool GameWorld::is_automap_box_explored(f32 x0, f32 z0, f32 x1, f32 z1) const {
+    if (level.is_pacman_secret) return true;
+    f32 span_x = max_val(map_max_x - map_min_x, 1.0f);
+    f32 span_z = max_val(map_max_z - map_min_z, 1.0f);
+    int gx0 = clamp_val(static_cast<int>(((x0 - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int gx1 = clamp_val(static_cast<int>(((x1 - map_min_x) / span_x) * kMapFogDim), 0, kMapFogDim - 1);
+    int gz0 = clamp_val(static_cast<int>(((z0 - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    int gz1 = clamp_val(static_cast<int>(((z1 - map_min_z) / span_z) * kMapFogDim), 0, kMapFogDim - 1);
+    for (int gz = gz0; gz <= gz1; ++gz) {
+        for (int gx = gx0; gx <= gx1; ++gx) {
+            if (map_explored[gz * kMapFogDim + gx] != 0u) return true;
+        }
+    }
+    return false;
 }
 
 void GameWorld::add_score(u32 pts, const char* reason) {
@@ -1084,6 +1152,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
 
     Vec3 player_pos     = (level.mode == LevelMode::OnFootFPS) ? fps.pos : dof6.pos;
+    if (!level.is_pacman_secret) {
+        reveal_automap_around(player_pos.x, player_pos.z, (level.mode == LevelMode::Flight6DoF) ? 44.0f : 26.0f);
+    }
     // Cover-aware upper-body sightline point: standing (~1.37m) peeks over 1.2m cover, crouched (~0.67m) hides behind it!
     Vec3 player_aim_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.eye_position() - Vec3{0.0f, 0.16f, 0.0f}) : dof6.pos;
 

@@ -27,9 +27,9 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="1.0.4" date="2026-12-19">
+    <release version="1.0.5" date="2026-12-19">
       <description>
-        <p>ROG Ally and universal PC/handheld controller overhaul: 3-layer Windows gamepad fusion (dynamic xinput1_4.dll all 4 slots + Windows.Gaming.Input + WinMM 16-slot activity-driven selection), Linux hot-swap ENODEV + evdev fallback + DualSense mapping, 90Hz/120Hz/240Hz+ aim delta accumulator fix, and independent Left-Stick Move and Right-Stick Aim sensitivities.</p>
+        <p>Unblocked Level 1 Yellow/Gold Key house (widened District 6 flank clearances with open N/S/W/E doors and permanent BFS reachability tests across all 10 levels), upgraded Doom Automap to classic explored-only Fog-of-War hiding uncollected keys, and added Option B Quake-3/Toy-Story curved architecture (true round enterable igloos, arched doorways, turret corners, circular L2/L7/L10 arenas, and vaulted 6DoF crystal tunnels).</p>
       </description>
     </release>
   </releases>

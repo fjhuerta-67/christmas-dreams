@@ -162,6 +162,131 @@ void add_secret(LevelData& out, const Vec3& center, f32 radius, PickupKind rewar
     mesh_add_sphere(out.vertices, out.indices, center + Vec3{0.0f, 2.85f, 0.0f}, {0.22f, 0.22f, 0.22f}, 6, 4, {0.26f, 1.0f, 0.72f}, MAT_ORNAMENT_BRASS, 5.2f);
 }
 
+// =================================================================================================
+// OPTION B: QUAKE-3 / TOY-STORY PROCEDURAL CURVED ARCHITECTURE (Smooth Radial Gouraud/PBR Normals!)
+// Ultra-compact ribbon builders: round walls, sweeping doorway arches & barrel-vault tunnel ribs!
+// =================================================================================================
+void push_pbr_quad(
+    std::vector<PbrVertex>& v, std::vector<u32>& idx,
+    const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+    const Vec3& na, const Vec3& nb, const Vec3& nc, const Vec3& nd,
+    MaterialId mat, const Vec3& col, f32 em = 0.0f) {
+    f32 fm = static_cast<f32>(mat);
+    u32 bi = static_cast<u32>(v.size());
+    v.push_back({a.x, a.y, a.z, fm, na.x, na.y, na.z, em, col.x, col.y, col.z, 0.0f});
+    v.push_back({b.x, b.y, b.z, fm, nb.x, nb.y, nb.z, em, col.x, col.y, col.z, 0.0f});
+    v.push_back({c.x, c.y, c.z, fm, nc.x, nc.y, nc.z, em, col.x, col.y, col.z, 0.0f});
+    v.push_back({d.x, d.y, d.z, fm, nd.x, nd.y, nd.z, em, col.x, col.y, col.z, 0.0f});
+    idx.push_back(bi); idx.push_back(bi + 1u); idx.push_back(bi + 2u);
+    idx.push_back(bi); idx.push_back(bi + 2u); idx.push_back(bi + 3u);
+}
+
+// Smooth radial-normal solid curved cylindrical wall arc (0=East/+X, pi/2=South/+Z, pi=West/-X, 3pi/2=North/-Z).
+void add_curved_wall_arc(
+    LevelData& out,
+    f32 cx, f32 cz, f32 r_in, f32 r_out, f32 y0, f32 y1,
+    f32 a0, f32 a1, int segs,
+    const Vec3& col, MaterialId mat,
+    const Vec3& trim_col, MaterialId trim_mat,
+    bool add_col = true, bool add_trim_cap = true, f32 emissive = 0.0f) {
+    if (segs < 2 || a1 <= a0 + 0.01f || r_out <= r_in + 0.02f) return;
+    const f32 r_mid = (r_in + r_out) * 0.5f;
+    const f32 h_th  = (r_out - r_in) * 0.5f;
+    for (int s = 0; s < segs; ++s) {
+        f32 t0 = a0 + (a1 - a0) * (static_cast<f32>(s)     / static_cast<f32>(segs));
+        f32 t1 = a0 + (a1 - a0) * (static_cast<f32>(s + 1) / static_cast<f32>(segs));
+        Vec3 d0{std::cos(t0), 0.0f, std::sin(t0)};
+        Vec3 d1{std::cos(t1), 0.0f, std::sin(t1)};
+        Vec3 o0b{cx + d0.x * r_out, y0, cz + d0.z * r_out}, o0t{o0b.x, y1, o0b.z};
+        Vec3 o1b{cx + d1.x * r_out, y0, cz + d1.z * r_out}, o1t{o1b.x, y1, o1b.z};
+        Vec3 i0b{cx + d0.x * r_in,  y0, cz + d0.z * r_in},  i0t{i0b.x, y1, i0b.z};
+        Vec3 i1b{cx + d1.x * r_in,  y0, cz + d1.z * r_in},  i1t{i1b.x, y1, i1b.z};
+        Vec3 u{0.0f, 1.0f, 0.0f};
+        push_pbr_quad(out.vertices, out.indices, o0b, o0t, o1t, o1b,  d0,  d0,  d1,  d1, mat, col, emissive);
+        push_pbr_quad(out.vertices, out.indices, i0b, i1b, i1t, i0t, -d0, -d1, -d1, -d0, mat, col, emissive);
+        push_pbr_quad(out.vertices, out.indices, o0t, i0t, i1t, o1t, u, u, u, u, mat, col, emissive);
+        if (add_trim_cap) {
+            f32 rto = r_out + 0.14f, rti = max_val(0.2f, r_in - 0.14f), yt = y1 + 0.34f;
+            Vec3 c0b{cx + d0.x * rto, y1, cz + d0.z * rto}, c0t{c0b.x, yt, c0b.z};
+            Vec3 c1b{cx + d1.x * rto, y1, cz + d1.z * rto}, c1t{c1b.x, yt, c1b.z};
+            Vec3 j0b{cx + d0.x * rti, y1, cz + d0.z * rti}, j0t{j0b.x, yt, j0b.z};
+            Vec3 j1b{cx + d1.x * rti, y1, cz + d1.z * rti}, j1t{j1b.x, yt, j1b.z};
+            push_pbr_quad(out.vertices, out.indices, c0b, c0t, c1t, c1b,  d0,  d0,  d1,  d1, trim_mat, trim_col);
+            push_pbr_quad(out.vertices, out.indices, j0b, j1b, j1t, j0t, -d0, -d1, -d1, -d0, trim_mat, trim_col);
+            push_pbr_quad(out.vertices, out.indices, c0t, j0t, j1t, c1t, u, u, u, u, trim_mat, trim_col);
+        }
+        if (s == 0) {
+            Vec3 n0{d0.z, 0.0f, -d0.x};
+            push_pbr_quad(out.vertices, out.indices, o0b, i0b, i0t, o0t, n0, n0, n0, n0, mat, col, emissive);
+        }
+        if (s == segs - 1) {
+            Vec3 n1{-d1.z, 0.0f, d1.x};
+            push_pbr_quad(out.vertices, out.indices, i1b, o1b, o1t, i1t, n1, n1, n1, n1, mat, col, emissive);
+        }
+        if (add_col) {
+            f32 tm = 0.5f * (t0 + t1);
+            f32 mx = cx + std::cos(tm) * r_mid, mz = cz + std::sin(tm) * r_mid;
+            f32 pad = max_val(h_th, r_mid * std::fabs(t1 - t0) * 0.40f);
+            out.colliders.push_back({{mx - pad, y0, mz - pad}, {mx + pad, y1, mz + pad}});
+        }
+    }
+}
+
+// Sculpted semi-elliptical barrel-vault doorway arch & fluted cylindrical jamb columns!
+void add_curved_door_arch(
+    LevelData& out,
+    f32 cx, f32 cz, f32 y0, f32 door_h, f32 door_hw, f32 thick,
+    bool along_x, const Vec3& trim_col, MaterialId trim_mat) {
+    if (door_hw < 0.95f || door_hw > 4.2f || door_h < 2.6f) return;
+    Vec3 axis_u = along_x ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
+    Vec3 axis_n = along_x ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+    f32  pr     = clamp_val(thick * 0.36f, 0.16f, 0.30f);
+    f32  rise   = min_val(door_hw * 0.32f, 0.56f);
+    f32  spring = y0 + door_h - rise;
+    Vec3 base_c{cx, y0, cz};
+    for (f32 side : {-1.0f, 1.0f}) {
+        Vec3 jp = base_c + axis_u * (side * door_hw);
+        mesh_add_cylinder(out.vertices, out.indices, jp, jp + Vec3{0.0f, spring - y0 + 0.05f, 0.0f}, pr, pr * 0.92f, 7, trim_col, trim_mat);
+    }
+    const int segs = 6;
+    f32 hd = thick * 0.54f;
+    for (int i = 0; i < segs; ++i) {
+        f32 a0 = (static_cast<f32>(i)     / static_cast<f32>(segs)) * kPi;
+        f32 a1 = (static_cast<f32>(i + 1) / static_cast<f32>(segs)) * kPi;
+        f32 am = 0.5f * (a0 + a1);
+        f32 u0 = -std::cos(a0) * door_hw, v0 = std::sin(a0) * rise;
+        f32 u1 = -std::cos(a1) * door_hw, v1 = std::sin(a1) * rise;
+        f32 um = -std::cos(am) * (door_hw * 0.99f), vm = std::sin(am) * rise;
+        Vec3 p0{cx + axis_u.x * u0, spring + v0, cz + axis_u.z * u0};
+        Vec3 p1{cx + axis_u.x * u1, spring + v1, cz + axis_u.z * u1};
+        Vec3 t_dir = normalize_or(p1 - p0, axis_u);
+        Vec3 up_n  = normalize_or(cross(axis_n, t_dir), {0, 1, 0});
+        f32  seg_l = length(p1 - p0) * 0.58f;
+        Vec3 mid{cx + axis_u.x * um, spring + vm, cz + axis_u.z * um};
+        mesh_add_oriented_box(out.vertices, out.indices, mid, t_dir, up_n, axis_n, {seg_l, 0.13f, hd}, trim_col, trim_mat);
+    }
+    mesh_add_sphere(out.vertices, out.indices, {cx, y0 + door_h + 0.05f, cz}, {0.15f, 0.15f, 0.15f}, 6, 4,
+                    {1.0f, 0.84f, 0.24f}, MAT_ORNAMENT_BRASS, 3.6f);
+}
+
+// Sweeping curved semicircular overhead vault rib (tunnels, L7 glacier cathedral, and 6DoF crystal caves!).
+void add_vault_arch_rib(
+    LevelData& out,
+    const Vec3& base_center, const Vec3& span_dir, const Vec3& depth_dir,
+    f32 radius_x, f32 radius_y, f32 half_depth, f32 half_thick, int segs,
+    const Vec3& col, MaterialId mat, f32 emissive = 0.0f) {
+    for (int i = 0; i < segs; ++i) {
+        f32 a0 = (static_cast<f32>(i)     / static_cast<f32>(segs)) * kPi;
+        f32 a1 = (static_cast<f32>(i + 1) / static_cast<f32>(segs)) * kPi;
+        Vec3 p0 = base_center + span_dir * (-std::cos(a0) * radius_x) + Vec3{0.0f, std::sin(a0) * radius_y, 0.0f};
+        Vec3 p1 = base_center + span_dir * (-std::cos(a1) * radius_x) + Vec3{0.0f, std::sin(a1) * radius_y, 0.0f};
+        Vec3 td = normalize_or(p1 - p0, span_dir);
+        Vec3 rn = normalize_or(cross(depth_dir, td), {0, 1, 0});
+        mesh_add_oriented_box(out.vertices, out.indices, (p0 + p1) * 0.5f, td, rn, depth_dir,
+                              {length(p1 - p0) * 0.56f, half_thick, half_depth}, col, mat, emissive);
+    }
+}
+
 void add_wall_with_door(
     LevelData& out,
     f32 x0, f32 z0, f32 x1, f32 z1,
@@ -208,6 +333,7 @@ void add_wall_with_door(
             add_solid_box(out, mn, mx, trim_col, trim_mat, 0.0f, false);
             add_cap(mn, mx);
         }
+        if (!sky_cap) add_curved_door_arch(out, mid, z0, y0, door_h, door_half_w, thick, true, trim_col, trim_mat);
         mesh_add_box(out.vertices, out.indices, {x0 - ht - 0.1f, y1, z0 - thick * 0.7f}, {x1 + ht + 0.1f, y1 + 0.55f, z0 + thick * 0.7f}, trim_col, trim_mat);
     } else {
         f32 mid = (z0 + z1) * 0.5f;
@@ -226,6 +352,7 @@ void add_wall_with_door(
             add_solid_box(out, mn, mx, trim_col, trim_mat, 0.0f, false);
             add_cap(mn, mx);
         }
+        if (!sky_cap) add_curved_door_arch(out, x0, mid, y0, door_h, door_half_w, thick, false, trim_col, trim_mat);
         mesh_add_box(out.vertices, out.indices, {x0 - thick * 0.7f, y1, z0 - ht - 0.1f}, {x0 + thick * 0.7f, y1 + 0.55f, z1 + ht + 0.1f}, trim_col, trim_mat);
     }
 }
@@ -401,14 +528,15 @@ void add_enterable_sniper_house(
     add_wall_with_door(out, cx - hw, cz - hd, cx - hw, cz + hd, base_y, base_y + wall_h, th, false, (door_mask & kDoorWest)  != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
     add_wall_with_door(out, cx + hw, cz - hd, cx + hw, cz + hd, base_y, base_y + wall_h, th, false, (door_mask & kDoorEast)  != 0, dh_w, door_h, wall_c, wall_m, trim_c, trim_m);
 
-    // Piped Royal-Icing Corner Columns + Twinkling Eave Fairy Bulbs!
+    // Chunky Rounded Royal-Icing Corner Turret Pilasters + Molded Collars + Twinkling Eave Fairy Bulbs!
     const Vec3 bulbs[4] = {{1.0f, 0.80f, 0.22f}, {1.0f, 0.14f, 0.22f}, {0.16f, 0.94f, 0.38f}, {0.20f, 0.90f, 1.0f}};
     int bi = 0;
     for (f32 sx : {-1.0f, 1.0f}) {
         for (f32 sz : {-1.0f, 1.0f}) {
             Vec3 cp{cx + sx * hw, base_y, cz + sz * hd};
-            mesh_add_cylinder(out.vertices, out.indices, cp, cp + Vec3{0.0f, wall_h + 0.55f, 0.0f}, 0.28f, 0.28f, 7, trim_c, trim_m);
-            mesh_add_sphere(out.vertices, out.indices, cp + Vec3{0.0f, wall_h + 0.45f, 0.0f}, {0.24f, 0.24f, 0.24f}, 6, 4, bulbs[(bi++) % 4], MAT_ORNAMENT_BRASS, 7.2f);
+            mesh_add_cylinder(out.vertices, out.indices, cp, cp + Vec3{0.0f, wall_h + 0.55f, 0.0f}, 0.52f, 0.46f, 10, trim_c, trim_m);
+            mesh_add_cylinder(out.vertices, out.indices, cp, cp + Vec3{0.0f, 0.42f, 0.0f}, 0.66f, 0.58f, 10, trim_c, trim_m);
+            mesh_add_sphere(out.vertices, out.indices, cp + Vec3{0.0f, wall_h + 0.50f, 0.0f}, {0.26f, 0.26f, 0.26f}, 6, 4, bulbs[(bi++) % 4], MAT_ORNAMENT_BRASS, 7.2f);
         }
     }
     // Glowing warm festive window panels on solid non-door walls + crimson holly wreaths over doorways!
@@ -471,35 +599,61 @@ void add_enterable_igloo_den(
     const Vec3 ice_c{0.58f, 0.88f, 1.00f};
     const Vec3 snow_c{0.94f, 0.98f, 1.00f};
     const f32 wall_h = 4.35f;
-    const f32 th     = 0.72f;
-    const f32 dh_w   = min_val(1.65f, half_sz * 0.44f);
+    const f32 r_in   = max_val(2.2f, half_sz - 0.34f);
+    const f32 r_out  = half_sz + 0.36f;
     const f32 door_h = 3.10f;
+    const f32 d_ang  = 0.49f;  // Generous ~3.2m arched doorway gap on open cardinal sides!
 
-    // Hollow Carved Glacial-Ice Igloo Chamber with Walkable Arched Entrances!
-    add_wall_with_door(out, cx - half_sz, cz + half_sz, cx + half_sz, cz + half_sz, base_y, base_y + wall_h, th, true,  (door_mask & kDoorSouth) != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
-    add_wall_with_door(out, cx - half_sz, cz - half_sz, cx + half_sz, cz - half_sz, base_y, base_y + wall_h, th, true,  (door_mask & kDoorNorth) != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
-    add_wall_with_door(out, cx - half_sz, cz - half_sz, cx - half_sz, cz + half_sz, base_y, base_y + wall_h, th, false, (door_mask & kDoorWest)  != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
-    add_wall_with_door(out, cx + half_sz, cz - half_sz, cx + half_sz, cz + half_sz, base_y, base_y + wall_h, th, false, (door_mask & kDoorEast)  != 0, dh_w, door_h, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW);
+    // TRUE ROUND ENTERABLE GLACIAL-ICE IGLOO SHELL (4 smooth curved arcs + arched ice hoods over doorways!)
+    const bool open_card[4] = {
+        (door_mask & kDoorEast)  != 0,
+        (door_mask & kDoorSouth) != 0,
+        (door_mask & kDoorWest)  != 0,
+        (door_mask & kDoorNorth) != 0,
+    };
+    for (int q = 0; q < 4; ++q) {
+        f32 ca = static_cast<f32>(q) * (kPi * 0.5f);
+        f32 a0 = ca + (open_card[q] ? d_ang : 0.0f);
+        f32 a1 = ca + (kPi * 0.5f) - (open_card[(q + 1) & 3] ? d_ang : 0.0f);
+        add_curved_wall_arc(out, cx, cz, r_in, r_out, base_y, base_y + wall_h, a0, a1, 5, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW, true, false);
+        if (open_card[q]) {
+            // Overhead curved lintel & sculpted icy arch hood framing each open igloo portal!
+            add_curved_wall_arc(out, cx, cz, r_in, r_out, base_y + door_h, base_y + wall_h, ca - d_ang, ca + d_ang, 3, snow_c, MAT_POWDER_SNOW, snow_c, MAT_POWDER_SNOW, false, false);
+            bool along_x = (q == 1 || q == 3);
+            f32 dx = (q == 0) ? half_sz : (q == 2 ? -half_sz : 0.0f);
+            f32 dz = (q == 1) ? half_sz : (q == 3 ? -half_sz : 0.0f);
+            add_curved_door_arch(out, cx + dx, cz + dz, base_y, door_h, min_val(1.65f, half_sz * 0.44f), 0.72f, along_x, snow_c, MAT_POWDER_SNOW);
+        }
+    }
 
-    // Sculpted Igloo Snow-Cap Roof Deck (+4.35m) + Festive Red Garland Ring + Glowing Cyan Interior Lantern!
+    // Sculpted Round Igloo Snow-Cap Roof Deck (+4.35m) + Festive Red Garland Ring + Glowing Cyan Interior Lantern!
     f32 ry0 = base_y + wall_h;
     f32 ry1 = ry0 + 0.45f;
-    add_solid_box(out, {cx - half_sz - 0.3f, ry0, cz - half_sz - 0.3f}, {cx + half_sz + 0.3f, ry1, cz + half_sz + 0.3f}, snow_c, MAT_POWDER_SNOW, 0.0f, true);
-    mesh_add_torus_ring(out.vertices, out.indices, {cx, ry0 + 0.25f, cz}, {1, 0, 0}, {0, 0, 1}, half_sz * 1.15f, 0.16f, 16, 5, {0.92f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.2f);
+    // Cylindrical snow deck visual + flush walkable rooftop collider (matches stairs & double-decker bridges!)
+    out.colliders.push_back({{cx - half_sz - 0.3f, ry0, cz - half_sz - 0.3f}, {cx + half_sz + 0.3f, ry1, cz + half_sz + 0.3f}});
+    mesh_add_cylinder(out.vertices, out.indices, {cx, ry0, cz}, {cx, ry1, cz}, r_out + 0.25f, r_out + 0.15f, 16, snow_c, MAT_POWDER_SNOW);
+    mesh_add_torus_ring(out.vertices, out.indices, {cx, ry0 + 0.22f, cz}, {1, 0, 0}, {0, 0, 1}, r_out + 0.20f, 0.18f, 18, 5, {0.92f, 0.08f, 0.16f}, MAT_VELVET_WOOL, 0.2f);
     mesh_add_sphere(out.vertices, out.indices, {cx, base_y + wall_h - 0.35f, cz}, {0.34f, 0.34f, 0.34f}, 7, 5, {0.28f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.2f);
     add_light(out, {cx, base_y + wall_h - 0.6f, cz}, 24.0f, {0.32f, 0.92f, 1.0f}, 24.0f);
 
-    // Waist-high Snow-Block Cover Bench inside + Igloo Watchtower Sniper Parapets on top!
-    add_solid_box(out, {cx - half_sz * 0.55f, base_y, cz - half_sz * 0.55f}, {cx - half_sz * 0.15f, base_y + 1.12f, cz - half_sz * 0.20f}, snow_c, MAT_POWDER_SNOW, 0.0f, false);
+    // Waist-high Snow-Block Cover Bench inside + Smooth Dome Cap OR Curved Rooftop Watchtower Sniper Rim!
+    add_solid_box(out, {cx - half_sz * 0.48f, base_y, cz - half_sz * 0.48f}, {cx - half_sz * 0.12f, base_y + 1.12f, cz - half_sz * 0.16f}, snow_c, MAT_POWDER_SNOW, 0.0f, false);
     if (stair_side == 0 && bridge_mask == 0) {
-        // Decorative icy dome cap on non-rooftop igloos so village skyline has iconic curved domes too!
-        mesh_add_sphere(out.vertices, out.indices, {cx, ry1 + 0.1f, cz}, {half_sz * 0.92f, half_sz * 0.52f, half_sz * 0.92f}, 12, 6, snow_c, MAT_POWDER_SNOW);
+        mesh_add_sphere(out.vertices, out.indices, {cx, ry1 + 0.05f, cz}, {r_out * 0.94f, half_sz * 0.62f, r_out * 0.94f}, 16, 8, snow_c, MAT_POWDER_SNOW);
     } else {
-        // Fortified Igloo Watchtower Sniper Rim (leaves rooftop bridge sides cleanly open!)
-        if (stair_side != 3 && !(bridge_mask & kDoorSouth)) add_solid_box(out, {cx - half_sz * 0.72f, ry1, cz + half_sz - 0.45f}, {cx + half_sz * 0.72f, ry1 + 1.15f, cz + half_sz + 0.1f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
-        if (stair_side != 4 && !(bridge_mask & kDoorNorth)) add_solid_box(out, {cx - half_sz * 0.72f, ry1, cz - half_sz - 0.1f},  {cx + half_sz * 0.72f, ry1 + 1.15f, cz - half_sz + 0.45f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
-        if (stair_side != 2 && !(bridge_mask & kDoorWest))  add_solid_box(out, {cx - half_sz - 0.1f, ry1, cz - half_sz * 0.72f},  {cx - half_sz + 0.45f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
-        if (stair_side != 1 && !(bridge_mask & kDoorEast))  add_solid_box(out, {cx + half_sz - 0.45f, ry1, cz - half_sz * 0.72f}, {cx + half_sz + 0.1f, ry1 + 1.15f, cz + half_sz * 0.72f}, ice_c, MAT_GLACIAL_ICE, 0.0f, false);
+        // Curved Glacial Sniper Parapet Arcs around the round watchtower deck (keeps stair & bridge landings open!)
+        const bool keep_open[4] = {
+            (stair_side == 1 || (bridge_mask & kDoorEast)  != 0),
+            (stair_side == 3 || (bridge_mask & kDoorSouth) != 0),
+            (stair_side == 2 || (bridge_mask & kDoorWest)  != 0),
+            (stair_side == 4 || (bridge_mask & kDoorNorth) != 0),
+        };
+        for (int q = 0; q < 4; ++q) {
+            f32 ca = static_cast<f32>(q) * (kPi * 0.5f);
+            f32 a0 = ca + (keep_open[q] ? 0.52f : 0.05f);
+            f32 a1 = ca + (kPi * 0.5f) - (keep_open[(q + 1) & 3] ? 0.52f : 0.05f);
+            add_curved_wall_arc(out, cx, cz, r_in + 0.05f, r_out + 0.08f, ry1, ry1 + 1.15f, a0, a1, 4, ice_c, MAT_GLACIAL_ICE, snow_c, MAT_POWDER_SNOW, true, false);
+        }
         if (stair_side >= 1 && stair_side <= 4) {
             add_guarded_exterior_stairs(out, cx, cz, half_sz, half_sz, base_y, ry0, ry1, stair_side, snow_c, MAT_POWDER_SNOW);
         }
@@ -528,6 +682,10 @@ void add_double_decker_tunnel(
         // Solid Candy-Cane safety guardrails along top sniper bridge (prevents slipping off!) + glowing cyan fairy bulb!
         add_solid_box(out, {xa, ry1, cz - half_w - th}, {xb, ry1 + 0.95f, cz - half_w}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
         add_solid_box(out, {xa, ry1, cz + half_w},      {xb, ry1 + 0.95f, cz + half_w + th}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
+        // Vaulted cozy barrel-arch ribs inside ground tunnel!
+        for (f32 t : {0.32f, 0.68f}) {
+            add_vault_arch_rib(out, {lerp_val(xa, xb, t), ry0 - 0.85f, cz}, {0, 0, 1}, {1, 0, 0}, half_w - 0.04f, 0.82f, 0.18f, 0.13f, 6, trim_c, trim_m);
+        }
         mesh_add_sphere(out.vertices, out.indices, {(xa + xb) * 0.5f, ry0 - 0.35f, cz}, {0.28f, 0.28f, 0.28f}, 6, 4, {0.24f, 0.94f, 1.0f}, MAT_ORNAMENT_BRASS, 7.0f);
     } else {
         f32 za = min_val(z0, z1), zb = max_val(z0, z1), cx = (x0 + x1) * 0.5f;
@@ -537,6 +695,9 @@ void add_double_decker_tunnel(
         add_solid_box(out, {cx - half_w - th, ry0, za},    {cx + half_w + th, ry1, zb}, trim_c, trim_m, 0.0f, true);
         add_solid_box(out, {cx - half_w - th, ry1, za}, {cx - half_w, ry1 + 0.95f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
         add_solid_box(out, {cx + half_w, ry1, za},      {cx + half_w + th, ry1 + 0.95f, zb}, {1.0f, 0.96f, 0.96f}, MAT_CANDY_CANE, 0.0f, false);
+        for (f32 t : {0.32f, 0.68f}) {
+            add_vault_arch_rib(out, {cx, ry0 - 0.85f, lerp_val(za, zb, t)}, {1, 0, 0}, {0, 0, 1}, half_w - 0.04f, 0.82f, 0.18f, 0.13f, 6, trim_c, trim_m);
+        }
         mesh_add_sphere(out.vertices, out.indices, {cx, ry0 - 0.35f, (za + zb) * 0.5f}, {0.28f, 0.28f, 0.28f}, 6, 4, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 7.0f);
     }
 }
@@ -845,6 +1006,7 @@ void add_wall_with_offset_door(
         if (y1 > y0 + door_h + 0.35f) {
             add_solid_box(out, {mid - door_half_w, y0 + door_h, z0 - ht}, {mid + door_half_w, y1, z0 + ht}, trim_col, trim_mat, 0.0f, false);
         }
+        add_curved_door_arch(out, mid, z0, y0, door_h, door_half_w, thick, true, trim_col, trim_mat);
     } else {
         f32 mid = clamp_val((z0 + z1) * 0.5f + door_shift, z0 + door_half_w + 0.8f, z1 - door_half_w - 0.8f);
         if (mid - door_half_w > z0 + 0.4f) {
@@ -856,6 +1018,7 @@ void add_wall_with_offset_door(
         if (y1 > y0 + door_h + 0.35f) {
             add_solid_box(out, {x0 - ht, y0 + door_h, mid - door_half_w}, {x0 + ht, y1, mid + door_half_w}, trim_col, trim_mat, 0.0f, false);
         }
+        add_curved_door_arch(out, x0, mid, y0, door_h, door_half_w, thick, false, trim_col, trim_mat);
     }
 }
 
@@ -916,14 +1079,19 @@ void add_wolfenstein_room_grid(
     const f32 dh  = min_val(3.35f, story_h - 0.75f);
 
     if (enclose_outer) {
-        // Perimeter shell with roomy centered entry arches on all 4 cardinal faces!
+        // Perimeter shell with roomy arched entry portals + 4 sculpted rounded corner turret towers!
         add_wall_with_offset_door(out, x0, z0, x1, z0, y0, y0 + story_h, th, true,  true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
         add_wall_with_offset_door(out, x0, z1, x1, z1, y0, y0 + story_h, th, true,  true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
         add_wall_with_offset_door(out, x0, z0, x0, z1, y0, y0 + story_h, th, false, true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
         add_wall_with_offset_door(out, x1, z0, x1, z1, y0, y0 + story_h, th, false, true, 0.0f, dhw + 0.4f, dh, wall_c, wall_m, trim_c, trim_m);
+        for (f32 tx : {x0, x1}) {
+            for (f32 tz : {z0, z1}) {
+                mesh_add_cylinder(out.vertices, out.indices, {tx, y0, tz}, {tx, y0 + story_h + 0.75f, tz}, 0.92f, 0.84f, 10, trim_c, trim_m);
+            }
+        }
     }
 
-    // Internal Wolfenstein room walls with alternating OFFSET blind-bend doorways!
+    // Internal Wolfenstein room walls with alternating OFFSET blind-bend arched doorways & beveled corner columns!
     for (int cz = 0; cz < rows_n; ++cz) {
         for (int cx = 0; cx < cols_n; ++cx) {
             int id = cz * cols_n + cx;
@@ -938,6 +1106,9 @@ void add_wolfenstein_room_grid(
             }
             if (cz + 1 < rows_n) {
                 add_wall_with_offset_door(out, rx0, rz1, rx1, rz1, y0, y0 + story_h, th, true,  !wall_d[id], -shift, dhw, dh, wall_c, wall_m, trim_c, trim_m);
+            }
+            if (cx + 1 < cols_n && cz + 1 < rows_n) {
+                mesh_add_cylinder(out.vertices, out.indices, {rx1, y0, rz1}, {rx1, y0 + story_h, rz1}, 0.56f, 0.56f, 8, trim_c, trim_m);
             }
 
             // Glowing cozy overhead room lantern + tucked corner waist-high crouch cover crate!
@@ -1092,9 +1263,17 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     };
     add_walls_batch(out, kL1IceWalls, 3, col_ice, MAT_GLACIAL_ICE, col_snow, MAT_POWDER_SNOW);
 
-    // Central Gingerbread Pavilion + Sheltered Entry Vestibule (ZERO spawn LOS!) + Tight Village Alleys!
+    // Central Gingerbread Pavilion with Rounded Corner Bastion Turrets + Sweeping Curved Courtyard Screen Arcs!
     add_solid_box(out, {-7.0f, 0.0f, -7.0f}, {7.0f, 2.0f, 7.0f}, col_gingerbread, MAT_GINGERBREAD, 0.0f, true);
     mesh_add_box(out.vertices, out.indices, {-7.3f, 1.98f, -7.3f}, {7.3f, 2.25f, 7.3f}, col_icing, MAT_ICING_CREAM);
+    for (f32 sx : {-7.0f, 7.0f}) {
+        for (f32 sz : {-7.0f, 7.0f}) {
+            mesh_add_cylinder(out.vertices, out.indices, {sx, 0.0f, sz}, {sx, 3.35f, sz}, 0.85f, 0.72f, 10, col_icing, MAT_ICING_CREAM);
+            mesh_add_sphere(out.vertices, out.indices, {sx, 3.65f, sz}, {0.42f, 0.42f, 0.42f}, 8, 5, col_fairy_gold, MAT_ORNAMENT_BRASS, 6.2f);
+        }
+    }
+    add_curved_wall_arc(out, 0.0f, 0.0f, 10.2f, 11.0f, 0.0f, 3.1f, kPi * 1.12f, kPi * 1.38f, 6, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, true, true);
+    add_curved_wall_arc(out, 0.0f, 0.0f, 10.2f, 11.0f, 0.0f, 3.1f, kPi * 1.62f, kPi * 1.88f, 6, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM, true, true);
     add_stairs(out, 0.0f, 11.5f, 7.0f, 2.6f, 0.0f, 2.0f, 5, col_icing, MAT_ICING_CREAM);
     add_stairs(out, 0.0f, -11.5f, -7.0f, 2.6f, 0.0f, 2.0f, 5, col_icing, MAT_ICING_CREAM);
     add_collider_and_rt(out, {-1.6f, 2.2f, -1.6f}, {1.6f, 9.5f, 1.6f}, MAT_VELVET_WOOL, true);
@@ -1123,10 +1302,10 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         { 21.5f,  -18.0f, 4.0f, 4.0f, kDoorSouth | kDoorWest,  4, kDoorSouth},
         {-29.0f, -152.0f, 4.1f, 4.1f, kDoorEast | kDoorNorth | kDoorSouth, 2, 0},
         { 29.0f, -152.0f, 4.1f, 4.1f, kDoorWest | kDoorNorth | kDoorSouth, 1, 0},
-        {-34.0f, -218.0f, 4.1f, 4.1f, kDoorEast | kDoorNorth, 2, kDoorNorth},
-        {-34.0f, -246.0f, 4.1f, 4.1f, kDoorEast | kDoorSouth, 2, kDoorSouth},
-        { 34.0f, -218.0f, 4.1f, 4.1f, kDoorWest | kDoorNorth, 1, kDoorNorth},
-        { 34.0f, -246.0f, 4.1f, 4.1f, kDoorWest | kDoorSouth, 1, kDoorSouth},
+        {-37.0f, -218.0f, 4.1f, 4.1f, kDoorEast | kDoorNorth | kDoorSouth, 2, kDoorNorth},
+        {-37.0f, -246.0f, 4.1f, 4.1f, kDoorEast | kDoorNorth | kDoorSouth, 2, kDoorSouth},
+        { 37.0f, -218.0f, 4.1f, 4.1f, kDoorWest | kDoorNorth | kDoorSouth, 1, kDoorNorth},
+        { 37.0f, -246.0f, 4.1f, 4.1f, kDoorWest | kDoorNorth | kDoorSouth, 1, kDoorSouth},
         {-34.0f, -304.0f, 4.2f, 4.2f, kDoorEast | kDoorSouth, 2, 0},
         { 34.0f, -304.0f, 4.2f, 4.2f, kDoorWest | kDoorSouth, 1, 0},
     };
@@ -1137,7 +1316,7 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_enterable_igloo_den (out,  21.5f,   -1.5f, 0.0f, 3.8f, kDoorNorth | kDoorSouth | kDoorWest, 1, kDoorNorth | kDoorSouth);
     static constexpr f32 kL1Tunnels[][3] = {
         {-21.5f,    2.3f,   11.0f}, {-21.5f,  -14.0f,   -5.3f}, { 21.5f,    2.3f,   11.0f},
-        { 21.5f,  -14.0f,   -5.3f}, {-34.0f, -241.9f, -222.1f}, { 34.0f, -241.9f, -222.1f},
+        { 21.5f,  -14.0f,   -5.3f}, {-37.0f, -241.9f, -222.1f}, { 37.0f, -241.9f, -222.1f},
     };
     for (const auto& tn : kL1Tunnels) add_double_decker_tunnel(out, tn[0], tn[1], tn[0], tn[2], 0.0f, 4.35f, 1.55f, col_gingerbread, MAT_GINGERBREAD, col_icing, MAT_ICING_CREAM);
 
@@ -1185,7 +1364,7 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_locked_door(out, KeyColor::PeppermintRed, {43.1f, 0.0f, -164.0f}, {44.9f, 7.8f, -140.0f}, 8.0f);
     add_key_spawn(out, KeyColor::GlacierBlue,   { 137.5f, 1.35f, -182.0f});
     add_locked_door(out, KeyColor::GlacierBlue,   {-12.0f, 0.0f, -192.9f}, {12.0f, 7.8f, -191.1f}, 8.0f);
-    add_key_spawn(out, KeyColor::GoldenStar,    {  34.0f, 1.35f, -246.0f});
+    add_key_spawn(out, KeyColor::GoldenStar,    {  37.0f, 1.35f, -246.0f});
     add_locked_door(out, KeyColor::GoldenStar,    {-12.0f, 0.0f, -272.9f}, {12.0f, 7.8f, -271.1f}, 8.0f);
 
     // Sealed Roofed Belltower Exit Sanctum (Gold-Locked + Guarded by Captain Elf Warden & CandyCane Escorts!)
@@ -1525,8 +1704,8 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         {  21,   92, 3.9f, 3.9f, kDoorWest | kDoorNorth, 3, kDoorNorth},
         {-104,   26, 4.1f, 4.1f, kDoorEast | kDoorSouth, 3, 0},
         {-104,  -26, 4.1f, 4.1f, kDoorEast | kDoorNorth, 4, 0},
-        { -34,  -84, 4.1f, 4.1f, kDoorEast | kDoorSouth | kDoorNorth, 2, 0},
-        {  34,  -84, 4.1f, 4.1f, kDoorWest | kDoorSouth | kDoorNorth, 1, 0},
+        { -35.5f,  -84, 4.1f, 4.1f, kDoorEast | kDoorSouth | kDoorNorth, 2, 0},
+        {  35.5f,  -84, 4.1f, 4.1f, kDoorWest | kDoorSouth | kDoorNorth, 1, 0},
         { -34, -156, 4.2f, 4.2f, kDoorEast | kDoorSouth, 2, 0},
         {  34, -156, 4.2f, 4.2f, kDoorWest | kDoorSouth, 1, 0},
     };
@@ -1600,12 +1779,19 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     const Vec3 rib_pal[3]  = {{0.94f, 0.08f, 0.14f}, {1.00f, 0.82f, 0.20f}, {0.98f, 0.98f, 1.0f}};
 
     if (lvl == 2u) {
-        // L2: 3-STORY SAPPHIRE ICE GARRISON & CONCENTRIC CRYSTAL ROOST (y=-3.6m Dungeon, y=0m Cloister, y=+4.8m Gallery, y=+9.6m Overlook!)
+        // L2: 3-STORY CIRCULAR SAPPHIRE COLISEUM & CRYSTAL ROOST (sweeping curved ice curtain arcs + fluted columns!)
         for (int k = 0; k < 12; ++k) {
             f32 a = static_cast<f32>(k) * (kTwoPi / 12.0f);
             f32 px = std::cos(a) * 24.0f, pz = std::sin(a) * 24.0f;
-            add_solid_box(out, {px - 1.9f, 0.0f, pz - 1.9f}, {px + 1.9f, 15.0f, pz + 1.9f}, {0.42f, 0.84f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, k < 8);
+            out.colliders.push_back({{px - 1.7f, 0.0f, pz - 1.7f}, {px + 1.7f, 15.0f, pz + 1.7f}});
+            mesh_add_cylinder(out.vertices, out.indices, {px, 0.0f, pz}, {px, 15.0f, pz}, 1.75f, 1.55f, 10, {0.42f, 0.84f, 1.0f}, MAT_GLACIAL_ICE);
             mesh_add_sphere(out.vertices, out.indices, {px, 15.6f, pz}, {1.1f, 1.1f, 1.1f}, 8, 6, accent_c, MAT_ORNAMENT_BRASS, 6.0f);
+        }
+        // 4 Sweeping Circular Ice Coliseum Curtain Wall Arcs between cardinal N/S/E/W entry arches (tucked cleanly beneath +4.0m skybridge!)
+        for (int q = 0; q < 4; ++q) {
+            f32 a0 = static_cast<f32>(q) * (kPi * 0.5f) + 0.28f;
+            f32 a1 = static_cast<f32>(q + 1) * (kPi * 0.5f) - 0.28f;
+            add_curved_wall_arc(out, 0.0f, 0.0f, 23.2f, 24.6f, 0.0f, 3.85f, a0, a1, 7, wall_c, wall_m, trim_c, trim_m, true, false);
         }
         // Cloister Ring Partition Walls breaking up ground sightlines into ambush arcs!
         add_wall_with_offset_door(out, -24.0f,  20.0f, 24.0f,  20.0f, 0.0f, 4.6f, 0.75f, true,  true,  4.0f, 2.8f, 3.4f, wall_c, wall_m, trim_c, trim_m);
@@ -1636,12 +1822,17 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         // Overhead Surreal Rainbow Carousel Canopy Ring hovering above the 2nd-story labyrinth!
         mesh_add_torus_ring(out.vertices, out.indices, {0.0f, 12.5f, 10.0f}, {1, 0, 0}, {0, 0, 1}, 14.0f, 0.65f, 24, 7, {1.0f, 0.82f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f);
     } else if (lvl == 7u) {
-        // L7: POLAR BEAR GLACIER PALACE — HYBRID OUTDOOR FROZEN COURTYARD + UNDERGROUND CATACOMBS! (Deliberate outdoor contrast!)
+        // L7: POLAR BEAR GLACIER CATHEDRAL PALACE — Fluted Round Ice Columns + Soaring Semicircular Aurora Vault Ribs!
         mesh_add_box(out.vertices, out.indices, {-4.5f, 0.02f, -192.0f}, {4.5f, 0.14f, 124.0f}, {0.90f, 0.06f, 0.14f}, MAT_VELVET_WOOL, 0.15f);
         for (int k = -3; k <= 3; ++k) {
             f32 z = static_cast<f32>(k) * 12.0f;
-            add_solid_box(out, {-16.0f, 0.0f, z - 1.6f}, {-12.8f, 16.5f, z + 1.6f}, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
-            add_solid_box(out, { 12.8f, 0.0f, z - 1.6f}, { 16.0f, 16.5f, z + 1.6f}, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE, 0.0f, true);
+            out.colliders.push_back({{-15.8f, 0.0f, z - 1.5f}, {-13.0f, 16.5f, z + 1.5f}});
+            out.colliders.push_back({{ 13.0f, 0.0f, z - 1.5f}, { 15.8f, 16.5f, z + 1.5f}});
+            mesh_add_cylinder(out.vertices, out.indices, {-14.4f, 0.0f, z}, {-14.4f, 16.5f, z}, 1.55f, 1.38f, 10, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE);
+            mesh_add_cylinder(out.vertices, out.indices, { 14.4f, 0.0f, z}, { 14.4f, 16.5f, z}, 1.55f, 1.38f, 10, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE);
+            if ((k & 1) == 0 || k == -3 || k == 3) {
+                add_vault_arch_rib(out, {0.0f, 11.5f, z}, {1, 0, 0}, {0, 0, 1}, 14.4f, 7.6f, 0.65f, 0.45f, 10, {0.58f, 0.92f, 1.0f}, MAT_GLACIAL_ICE, 1.2f);
+            }
         }
         // Underground Cellar Interior Labyrinth Walls inside the -3.6m West Ice Catacomb!
         add_wall_with_offset_door(out, -75.0f, -18.0f, -75.0f, 18.0f, -3.6f, 0.0f, 0.72f, false, true, 3.0f, 2.2f, 3.1f, wall_c, wall_m, trim_c, trim_m);
@@ -1673,6 +1864,12 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
             { 22, -32, 4.4f, 4.2f, kDoorWest  | kDoorSouth, 0, 0},
         };
         add_houses_batch(out, kL10Rooms, 6, wall_c, wall_m, trim_c, trim_m);
+        // Monumental Curved Peppermint & Gold Rotunda Amphitheater framing Santa's Grand Boss Hall!
+        for (int q = 0; q < 4; ++q) {
+            f32 a0 = static_cast<f32>(q) * (kPi * 0.5f) + 0.36f;
+            f32 a1 = static_cast<f32>(q + 1) * (kPi * 0.5f) - 0.36f;
+            add_curved_wall_arc(out, 0.0f, 0.0f, 15.8f, 17.0f, 0.0f, 3.75f, a0, a1, 8, {0.82f, 0.10f, 0.16f}, MAT_TOY_ENAMEL, {1.0f, 0.84f, 0.24f}, MAT_ORNAMENT_BRASS, true, true);
+        }
         // Colossal 10m Steaming Milk Mug Landmark + High Golden Sleigh Rafter Ring overhead for Santa Phase 3!
         mesh_add_cylinder(out.vertices, out.indices, {0.0f, 0.0f, -76.0f}, {0.0f, 9.5f, -76.0f}, 5.2f, 5.5f, 16, {0.92f, 0.10f, 0.16f}, MAT_TOY_ENAMEL, 0.25f);
         mesh_add_cylinder(out.vertices, out.indices, {0.0f, 9.0f, -76.0f}, {0.0f, 9.8f, -76.0f}, 5.0f, 5.0f, 16, {1.0f, 0.99f, 0.96f}, MAT_ICING_CREAM, 2.2f);
@@ -2210,10 +2407,9 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
                     mesh_add_box(out.vertices, out.indices, {c.x - 10.2f, c.y - kHalf + 0.55f, c.z - 1.1f},
                                  {c.x + 10.2f, c.y - kHalf + 1.05f, c.z + 1.1f}, tc, MAT_ORNAMENT_BRASS, 2.8f);
                 }
-                // Solid ceiling above -> glowing golden-star ceiling rib arches (unmistakably CEILING!)
+                // Solid ceiling above -> sweeping curved barrel-vault crystal ceiling arch ribs (unmistakably CEILING!)
                 if (y == kNY - 1 || !open[x][y + 1][z]) {
-                    mesh_add_box(out.vertices, out.indices, {c.x - 10.8f, c.y + kHalf - 1.2f, c.z - 1.2f},
-                                 {c.x + 10.8f, c.y + kHalf - 0.1f, c.z + 1.2f}, rib_col, wall_mat);
+                    add_vault_arch_rib(out, {c.x, c.y + kHalf - 5.2f, c.z}, {1, 0, 0}, {0, 0, 1}, kHalf - 0.45f, 5.0f, 0.95f, 0.52f, 8, rib_col, wall_mat, 0.35f);
                     mesh_add_box(out.vertices, out.indices, {c.x - 2.6f, c.y + kHalf - 1.45f, c.z - 2.6f},
                                  {c.x + 2.6f, c.y + kHalf - 0.9f, c.z + 2.6f}, col_gold, MAT_ORNAMENT_BRASS, 4.4f);
                 }
