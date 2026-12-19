@@ -77,6 +77,9 @@ enum class SfxKind : u8 {
     WallCrumble,     // 44 Hz LFE rubble boom + cascading cookie-brick clatter
     HitMarkerTick,   // Crisp tactical crosshair hit *TCIK!* + escalating pentatonic streak chime
     SleighFlyover,   // Sparkling metallic sleigh-bells sweeping across Atmos ceiling height speakers!
+    // M9 Tactile Combat & Celebration Cues!
+    WeaponEmptyClick,// Crisp mechanical toy-trigger *TCIK-CLACK!* when pulling trigger on empty ammo
+    HarpGlissando,   // Sparkling 8-note ascending magical Christmas harp glissando (doors & secret vaults!)
 };
 
 struct SoundEvent {
@@ -111,8 +114,9 @@ struct AudioAtmosphere {
     f32  fx_2d        = 0.0f;  // [0..1] Flat 2D Comic Mode -> subtle crisp halftone paper rustle!
     Vec3 threat_pos    = {};    // World-space nearest hidden/ambushing threat or boss -> spherical directional foreboding drone!
     bool has_threat    = false;
-    bool menu_muffle   = false; // Smooth warm low-pass sweep over music when Config Menu / pause is open!
-    f32  indoor_factor = 0.0f;  // [0..1] Real-time ray-probed indoor enclosure -> muffles outside wind & warms room acoustics!
+    bool menu_muffle    = false; // Smooth warm low-pass sweep over music when Config Menu / pause is open!
+    bool ambient_active = false; // Enables subtle Indoor Fireplace / Outdoor Arctic Breeze / 6DoF Crystal Cave beds!
+    f32  indoor_factor  = 0.0f;  // [0..1] Real-time ray-probed indoor enclosure -> muffles outside wind & warms room acoustics!
 };
 
 // M3 48 kHz / 32-bit Float Spherical 3D Audio Engine:
@@ -226,8 +230,8 @@ private:
     void drain_events();
     void spawn_voice(const SoundEvent& ev);
     void step_music_sample(f32& out_l, f32& out_r, f32& out_sub, f32& out_rear_l, f32& out_rear_r, f32& out_top, f32 music_vol);
-    void step_atmosphere_714(const AudioAtmosphere& atmo, const f32 threat_vbap[12], bool has_threat_pan, f32 threat_atten, f32 master_v, f32 ch[12]);
-    f32  step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send);
+    void step_atmosphere_714(const AudioAtmosphere& atmo, AcousticBiome biome, const f32 threat_vbap[12], bool has_threat_pan, f32 threat_atten, f32 master_v, f32 ch[12]);
+    f32  step_voice_mono(Voice& v, f32 doppler_ratio, f32 dist_m, f32& out_sub_send);
     void step_fdn_reverb(f32 in_l, f32 in_r, AcousticBiome biome, f32 out_4[4]);
     void apply_master_eq_limiter(f32 ch_12[12], u32 active_mask_count);
 
@@ -260,6 +264,7 @@ private:
     u8    cur_chord_[3]  = {60, 64, 67};
     f32   lead_ph_       = 0.0f;
     f32   lead2_ph_      = 0.0f;
+    f32   lead_hz_cur_   = 0.0f;  // M9 Amiga-style smooth portamento frequency glide!
     f32   arp_ph_        = 0.0f;
     f32   arp_mod_ph_    = 0.0f;
     f32   bass_ph_       = 0.0f;
@@ -308,6 +313,12 @@ private:
     f32   music_lp_r_     = 0.0f;
     f32   beat_env_       = 0.0f;
     f32   treble_env_     = 0.0f;
+    f32   ambient_env_    = 0.0f;  // M9 Smooth crossfade for Cozy Fireplace / Arctic Breeze / 6DoF Crystal Cavern!
+    f32   hearth_lp_      = 0.0f;
+    f32   breeze_lp_      = 0.0f;
+    f32   cavern_ph_      = 0.0f;
+    f32   sub_harm_ph_    = 0.0f;  // M9 Home Theater 52 Hz LFE sub-harmonic octave punch!
+    f32   sub_harm_env_   = 0.0f;
     u32   meter_ctr_      = 0u;
     u32   atmo_rng_       = 0x40602026u;
 

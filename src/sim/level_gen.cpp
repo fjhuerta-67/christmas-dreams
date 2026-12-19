@@ -448,9 +448,12 @@ void add_enterable_sniper_house(
     if (stair_side != 4 && !(bridge_mask & kDoorNorth)) add_solid_box(out, {cx - hw * 0.78f, roof_y1, cz - hd - 0.15f}, {cx + hw * 0.78f, roof_y1 + ph, cz - hd + pt}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
     if (stair_side != 2 && !(bridge_mask & kDoorWest))  add_solid_box(out, {cx - hw - 0.15f, roof_y1, cz - hd * 0.72f}, {cx - hw + pt, roof_y1 + ph, cz + hd * 0.72f}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
     if (stair_side != 1 && !(bridge_mask & kDoorEast))  add_solid_box(out, {cx + hw - pt, roof_y1, cz - hd * 0.72f}, {cx + hw + 0.15f, roof_y1 + ph, cz + hd * 0.72f}, {0.93f, 0.97f, 1.0f}, MAT_POWDER_SNOW, 0.0f, false);
-    // Solid Gingerbread Sniper Chimney on roof corner (great full-body sniper cover!)
+    // Solid Gingerbread Sniper Chimney on roof corner (great full-body sniper cover + M9 rising woodsmoke emitter!)
     add_solid_box(out, {cx - hw + 0.55f, roof_y1, cz - hd + 0.55f}, {cx - hw + 1.85f, roof_y1 + 2.25f, cz - hd + 1.85f}, wall_c, wall_m, 0.0f, false);
     mesh_add_box(out.vertices, out.indices, {cx - hw + 0.45f, roof_y1 + 2.25f, cz - hd + 0.45f}, {cx - hw + 1.95f, roof_y1 + 2.52f, cz - hd + 1.95f}, trim_c, trim_m);
+    if (out.chimney_tops.size() < 24u) {
+        out.chimney_tops.push_back({cx - hw + 1.20f, roof_y1 + 2.58f, cz - hd + 1.20f});
+    }
 
     // Climbable Silky 16-Step Exterior Frosted Staircase + Candy-Cane Handrails & Top Backstop Guardrail!
     if (stair_side >= 1 && stair_side <= 4) {
@@ -678,6 +681,8 @@ void add_exit_candy_gate(LevelData& out, const Vec3& base, const Vec3& glow_col)
     add_cane_solid(out.vertices, out.indices, out.colliders, base + Vec3{-3.8f, 0.0f, 0.0f}, 8.5f, 0.45f,  1.57f);
     add_cane_solid(out.vertices, out.indices, out.colliders, base + Vec3{ 3.8f, 0.0f, 0.0f}, 8.5f, 0.45f, -1.57f);
     mesh_add_torus_ring(out.vertices, out.indices, base + Vec3{0.0f, 4.2f, 0.0f}, {1, 0, 0}, {0, 1, 0}, 3.4f, 0.28f, 22, 8, glow_col, MAT_ORNAMENT_BRASS, 6.2f);
+    // M9 Swirling Demoscene Iridescent Plasma Portal Membrane right inside the Exit Candy Arch!
+    sculpt_plasma_portal(out.vertices, out.indices, base + Vec3{0.0f, 4.2f, 0.0f}, {1, 0, 0}, {0, 1, 0}, 3.16f, glow_col);
     mesh_add_sphere(out.vertices, out.indices, base + Vec3{0.0f, 8.6f, 0.0f}, {0.75f, 0.75f, 0.75f}, 10, 6, {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 8.5f);
     add_light(out, base + Vec3{0.0f, 4.5f, 0.0f}, 36.0f, glow_col, 34.0f);
 }

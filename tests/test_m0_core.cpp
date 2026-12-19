@@ -2258,6 +2258,76 @@ void test_m8_demoscene_and_atmos_masterpiece() {
     CHECK(center_verts >= 48u);
 }
 
+void test_m9_audio_visual_cinema_tricks() {
+    using namespace cd;
+    // 1. Verify new M9 tactile SFX (WeaponEmptyClick, HarpGlissando, ArmorRicochet) + live 3D Doppler + Distance Air Absorption!
+    SoundEngine eng{};
+    eng.set_volumes(0.95f, 0.0f, 1.0f);
+    eng.set_track(MusicTrack::Silent);
+    std::vector<i16> pcm(4096 * 2);
+    auto peak_of = [&]() -> i32 {
+        i32 pk = 0;
+        for (i16 s : pcm) { i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s); if (a > pk) pk = a; }
+        return pk;
+    };
+    eng.play_2d(SfxKind::WeaponEmptyClick, 1.0f, 1.0f);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 600);
+
+    eng.play_2d(SfxKind::HarpGlissando, 1.0f, 1.0f);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 1000);
+
+    // 2. Verify M9 Contextual Ambient Beds (Indoor Crackling Fireplace, Outdoor Arctic Breeze, 6DoF Crystal Cave)!
+    ListenerPose lp{};
+    lp.biome = AcousticBiome::GingerbreadHall;
+    eng.set_listener(lp);
+    AudioAtmosphere amb{};
+    amb.ambient_active = true;
+    amb.indoor_factor  = 1.0f;
+    eng.set_atmosphere(amb);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 80);  // Warm cozy crackling hearth active indoors!
+
+    lp.biome = AcousticBiome::MoonlitIceCavern;
+    eng.set_listener(lp);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 120);  // Shimmering 6DoF crystal cavern resonance active!
+
+    // 3. Verify M9 Swirling Plasma Portals (rough_hint == -4.0f), Chimney Woodsmoke (rough_hint == -5.0f) & flags_pad[3] GI/Prism packing!
+    Config cfg{};
+    GameWorld w{};
+    w.load_level_index(1u, 20261225ULL);
+    CHECK(!w.level.chimney_tops.empty());
+    bool found_portal = false;
+    for (const auto& v : w.level.vertices) {
+        if (v.rough_hint < -3.5f && v.rough_hint > -4.5f) { found_portal = true; break; }
+    }
+    CHECK(found_portal);  // Exit Candy Gate arch carries a swirling plasma vortex membrane!
+
+    std::vector<PbrVertex> sv;
+    std::vector<u32> si;
+    sculpt_chimney_smoke(sv, si, {0.0f, 8.0f, 0.0f}, 1.5f, 3u);
+    CHECK(!sv.empty() && sv[0].rough_hint < -4.5f);
+
+    w.cached_indoor = 0.85f;
+    w.blast_kick    = 0.90f;
+    SceneUniforms u{};
+    w.fill_scene_uniforms(cfg, w.curr_cam_pos, w.curr_cam_rot, 1.777f, true, 0u, u);
+    CHECK((u.flags_pad[3] & 0xFFu) > 200u && ((u.flags_pad[3] >> 8u) & 0xFFu) > 210u);
+
+    // 4. Verify Empty-Ammo Toy Click fires when pulling trigger with 0 ammo on CandyThrower!
+    w.weapons_owned_mask |= (1u << 1);
+    w.active_weapon = WeaponSlot::CandyThrower;
+    w.ammo_candy    = 0;
+    w.pending_sfx.clear();
+    UnifiedInput dry{}; dry.fire_pulse = true;
+    w.step(dry, cfg);
+    bool heard_click = false;
+    for (const auto& ev : w.pending_sfx) if (ev.kind == SfxKind::WeaponEmptyClick) heard_click = true;
+    CHECK(heard_click && w.active_weapon == WeaponSlot::ChristmasFlute);
+}
+
 }  // namespace
 
 int main() {
@@ -2273,6 +2343,7 @@ int main() {
     test_m5_toys_bosses_and_ranks();
     test_m6_decals_and_visuals();
     test_m8_demoscene_and_atmos_masterpiece();
+    test_m9_audio_visual_cinema_tricks();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

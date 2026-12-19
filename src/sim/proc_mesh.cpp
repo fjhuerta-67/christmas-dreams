@@ -2404,4 +2404,60 @@ void sculpt_splat_decal(
     }
 }
 
+void sculpt_plasma_portal(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& axis_u,
+    const Vec3& axis_v,
+    f32 radius,
+    const Vec3& tint_col) {
+    // Double-sided 12-gon swirling demoscene plasma membrane (rough_hint = -4.0f triggers spiral plasma vortex in shader!)
+    Vec3 u = normalize_or(axis_u, {1.0f, 0.0f, 0.0f});
+    Vec3 v = normalize_or(axis_v, {0.0f, 1.0f, 0.0f});
+    Vec3 n = normalize_or(cross(u, v), {0.0f, 0.0f, 1.0f});
+    constexpr int kSegs = 12;
+    const f32 mf = static_cast<f32>(MAT_ORNAMENT_BRASS);
+    for (int side = 0; side < 2; ++side) {
+        Vec3 sn = (side == 0) ? n : -n;
+        Vec3 c_off = center + sn * 0.02f;
+        u32 base = static_cast<u32>(verts.size());
+        // Center vertex has emissive = 1.0 (inner core); rim vertices have emissive = 0.0 -> shader uses it as radial r!
+        verts.push_back({c_off.x, c_off.y, c_off.z, mf, sn.x, sn.y, sn.z, 1.0f, tint_col.x, tint_col.y, tint_col.z, -4.0f});
+        for (int k = 0; k < kSegs; ++k) {
+            f32 ang = static_cast<f32>(k) * (kTwoPi / static_cast<f32>(kSegs));
+            Vec3 pt = c_off + (u * std::cos(ang) + v * std::sin(ang)) * radius;
+            verts.push_back({pt.x, pt.y, pt.z, mf, sn.x, sn.y, sn.z, 0.0f, tint_col.x, tint_col.y, tint_col.z, -4.0f});
+        }
+        for (int k = 0; k < kSegs; ++k) {
+            u32 a = base + 1u + static_cast<u32>(k);
+            u32 b = base + 1u + static_cast<u32>((k + 1) % kSegs);
+            indices.push_back(base);
+            if (side == 0) { indices.push_back(a); indices.push_back(b); }
+            else           { indices.push_back(b); indices.push_back(a); }
+        }
+    }
+}
+
+void sculpt_chimney_smoke(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& chimney_top,
+    f32 sim_time,
+    u32 seed) {
+    // 4 gentle curling woodsmoke puffs drifting upward from a gingerbread cottage chimney (rough_hint = -5.0f!)
+    const f32 ph_base = static_cast<f32>(seed % 19u) * 0.37f;
+    for (int k = 0; k < 4; ++k) {
+        f32 u = std::fmod(sim_time * 0.24f + ph_base + static_cast<f32>(k) * 0.25f, 1.0f);
+        f32 rise = u * 4.8f;
+        f32 drift_x = std::sin(u * 4.2f + sim_time * 0.8f + ph_base) * (0.28f + u * 0.95f) + u * 0.85f;
+        f32 drift_z = std::cos(u * 3.6f + sim_time * 0.6f + ph_base) * (0.24f + u * 0.72f);
+        f32 rad = 0.22f + u * 0.56f;
+        f32 fade = std::sin(u * kPi);
+        Vec3 pos = chimney_top + Vec3{drift_x, rise, drift_z};
+        Vec3 col{0.82f + 0.14f * fade, 0.86f + 0.10f * fade, 0.94f};
+        mesh_add_sphere(verts, indices, pos, {rad, rad * 0.78f, rad}, 6, 4, col, MAT_POWDER_SNOW, fade * 0.55f, -5.0f);
+    }
+}
+
 }  // namespace cd

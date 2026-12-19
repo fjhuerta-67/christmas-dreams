@@ -308,14 +308,16 @@ struct GameWorld {
     f32  streak_timer     = 0.0f;
     u32  crack_broken_cnt = 0u;
 
-    // M8 Audio-Reactive Shaders, Speed Warp, Foley Footsteps & Indoor Room Acoustics!
-    f32  audio_beat       = 0.0f;
-    f32  audio_treble     = 0.0f;
-    f32  speed_warp       = 0.0f;
-    f32  prev_bob_step    = 0.0f;
-    f32  skate_sfx_cd     = 0.0f;
+    // M8/M9 Audio-Reactive Shaders, Speed Warp, Indoor Oven GI, Prism Blast Kick & Foley!
+    f32  audio_beat        = 0.0f;
+    f32  audio_treble      = 0.0f;
+    f32  speed_warp        = 0.0f;
+    f32  blast_kick        = 0.0f;  // M9 Edge-only anamorphic chromatic dispersion pulse on BFG / Blast / Jump-Pad!
+    f32  cached_indoor     = 0.0f;  // M9 Smooth [0..1] indoor factor for cozy golden hearth GI vs polar snow bounce!
+    f32  prev_bob_step     = 0.0f;
+    f32  skate_sfx_cd      = 0.0f;
     f32  sleigh_flyover_cd = 6.0f;
-    u32  footprint_side   = 0u;
+    u32  footprint_side    = 0u;
 
     // Fixed-tick interpolation state for silky 120-240+ FPS rendering + 1st/3rd Person Camera ('V')!
     bool third_person   = false;

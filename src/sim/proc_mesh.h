@@ -293,6 +293,23 @@ void sculpt_soap_bubble(
     bool popping,
     f32 pop_t);
 
+// M9 Swirling Demoscene Plasma Portal Disc (rough_hint = -4.0f) & Cozy Rising Chimney Woodsmoke Plume (rough_hint = -5.0f)!
+void sculpt_plasma_portal(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& center,
+    const Vec3& axis_u,
+    const Vec3& axis_v,
+    f32 radius,
+    const Vec3& tint_col);
+
+void sculpt_chimney_smoke(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& chimney_top,
+    f32 sim_time,
+    u32 seed);
+
 void sculpt_pterodactyl_rider(
     std::vector<PbrVertex>& verts,
     std::vector<u32>& indices,

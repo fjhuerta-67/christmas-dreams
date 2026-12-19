@@ -559,6 +559,7 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float sim_time = u.cam_pos_time.w;
     float a_beat   = float(u.flags_pad.z & 0xFFu) / 255.0;
     float a_treb   = float((u.flags_pad.z >> 8u) & 0xFFu) / 255.0;
+    float indoor_f = float(u.flags_pad.w & 0xFFu) / 255.0;
 
     float3 P = i.world_pos;
     float3 N_geom = normalize(i.normal);
@@ -578,10 +579,35 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float3 interior_em = float3(0.0, 0.0, 0.0);
     bool   is_interior_win = false;
 
-    // Toy-Story Smooth Gouraud Character Mode (rough_h < -0.5) & M8 Physical Thin-Film Soap-Bubble Iridescence (rough_h < -2.5)!
+    // Toy-Story Gouraud (rough_h < -0.5), M8 Thin-Film Bubble (-3.0), M9 Plasma Portal (-4.0) & Chimney Smoke (-5.0)!
     if (i.rough_h < -0.5) {
         N = N_geom;
-        if (i.rough_h < -2.5) {
+        if (i.rough_h < -4.5) {
+            // M9 Cozy Translucent Curling Chimney Woodsmoke Wisps!
+            float ndv_s = saturate(dot(N_geom, V));
+            float curl  = 0.65 + 0.35 * sin(P.y * 2.6 - sim_time * 2.2 + P.x * 2.1 + P.z * 1.7);
+            float wisp  = smoothstep(0.08, 0.88, ndv_s) * curl;
+            albedo      = lerp(float3(0.45, 0.56, 0.74), float3(0.96, 0.90, 0.84), wisp);
+            roughness   = 0.92;
+            sheen       = 0.55;
+            is_interior_win = true;
+            interior_em = albedo * (i.emissive * 0.85 * wisp);
+        } else if (i.rough_h < -3.5) {
+            // M9 Swirling Amiga / Demoscene Iridescent Plasma Vortex Portal (Exit Gate & Pac-Land Secret!)
+            float rad_in = saturate(i.emissive);         // 1.0 at vortex center, 0.0 at candy-cane rim
+            float r_out  = 1.0 - rad_in;
+            float sw_ang = atan2(P.y - 2.0, P.x + P.z * 0.7) + r_out * 5.8 - sim_time * (2.6 + a_beat * 1.4);
+            float p1     = sin(sw_ang * 3.0 + sin(r_out * 9.0 - sim_time * 3.8) * 1.6);
+            float p2     = cos(r_out * 15.0 - sim_time * 4.6 + sin(sw_ang * 2.0) * 1.2);
+            float pl     = saturate(0.5 + 0.5 * (p1 * 0.6 + p2 * 0.4));
+            float3 vcol  = lerp(i.color, c64_palette(pl * 0.75 + sim_time * 0.22 + r_out * 0.35), 0.58);
+            float ring   = smoothstep(0.72, 0.98, r_out) * 2.4 + pow(rad_in, 2.2) * 2.6;
+            is_interior_win = true;
+            interior_em = vcol * (1.85 + pl * 2.4 + ring) * (1.0 + a_beat * 0.35);
+            albedo      = vcol * 0.35;
+            roughness   = 0.06;
+            clearcoat   = 1.0;
+        } else if (i.rough_h < -2.5) {
             // M8 True Optical Thin-Film Soap-Bubble Rainbow Interference (Bubble-Blower Jetpack!)
             float ndv_b = saturate(dot(N_geom, V));
             float film_t = 2.6 * ndv_b + sim_time * 0.45 + dot(P, float3(0.65, 0.85, 0.55));
@@ -755,6 +781,20 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     float wrap_ndl = saturate((dot(N, sun_dir) + 0.55) / 1.55);
     Lo += albedo * sss_col * sun_col * wrap_ndl * (0.45 + 0.55 * shadow);
 
+    // M9 Backlit Translucent Subsurface Rim Glow (Candy Canes, Icing, Snowbanks & Glacial Ice glowing against the Moon!)
+    if (i.rough_h >= -0.5 && (mat == 1u || mat == 2u || mat == 3u || mat == 4u)) {
+        float back_l = pow(saturate(dot(V, -sun_dir + N * 0.42)), 3.2);
+        Lo += albedo * sss_col * sun_col * back_l * (0.42 + 0.38 * shadow);
+    }
+
+    // M9 Dynamic Cozy Indoor Gingerbread-Hearth Bounce GI vs Crisp Outdoor Polar Snow-Bounce GI!
+    {
+        float hemi = N.y * 0.5 + 0.5;
+        float3 out_gi = lerp(float3(0.11, 0.21, 0.38), float3(0.14, 0.25, 0.44), hemi);
+        float3 in_gi  = lerp(float3(0.40, 0.20, 0.08), float3(0.30, 0.18, 0.09), hemi);
+        Lo += albedo * (1.0 - metallic * 0.7) * lerp(out_gi, in_gi, indoor_f) * 0.22 * contact_ao;
+    }
+
     if (clearcoat > 0.05) {
         Lo += float3(1.0, 1.0, 1.0) * (D_GGX(ndh, 0.045) * 0.28 * clearcoat) * sun_col * ndl * shadow;
     }
@@ -810,7 +850,13 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
     // 7. Smooth Flicker-Free Physical Fresnel + Analytic RT Mirror Reflections (Ice, Brass & Candy Canes!)
     float3 R_smooth = reflect(-V, N_geom);
     float3 R = reflect(-V, N);
-    float3 sky_refl = eval_sky_fast(R, is_6dof, sim_time);
+    // M9 Frozen Ice Rink Sky & Aurora Mirror Reflections (flat glacial rinks mirror live Aurora curtains & fairy glints!)
+    bool is_ice_rink = (mat == 4u && N_geom.y > 0.72 && quality >= 1u);
+    float3 sky_refl = is_ice_rink ? eval_sky(R, is_6dof, sim_time, true) : eval_sky_fast(R, is_6dof, sim_time);
+    if (is_ice_rink) {
+        float skate_sh = pow(saturate(sin(P.x * 3.2 + sin(P.z * 1.8) * 1.4) * cos(P.z * 2.9 - sim_time * 0.35)), 4.0);
+        sky_refl += float3(0.42, 0.92, 1.15) * skate_sh * (0.28 + a_treb * 0.24);
+    }
     float3 env_refl = sky_refl;
     bool is_mirror_mat = (mat == 4u || mat == 5u || mat == 2u);
     if (rt_on && quality >= 2u && is_mirror_mat && dist < 44.0) {
@@ -821,7 +867,8 @@ float4 pbr_fs(PbrVsOut i) : SV_Target0 {
 
     // True Physical Schlick Fresnel (smooth & subtle head-on, gleaming at grazing angles — NEVER flashes!)
     float3 F_env = F_Schlick(ndv, F0);
-    float fresnel_coat = (0.04 + 0.96 * pow(saturate(1.0 - ndv), 5.0)) * clearcoat * 0.42;
+    float coat_boost = is_ice_rink ? 0.68 : 0.42;
+    float fresnel_coat = (0.04 + 0.96 * pow(saturate(1.0 - ndv), 5.0)) * clearcoat * coat_boost;
     float3 refl_weight = (metallic > 0.5) ? (F_env * (1.0 - roughness * 0.65))
                                           : (float3(fresnel_coat, fresnel_coat, fresnel_coat) * (1.0 - roughness * 0.55));
     float3 refl_col = env_refl * refl_weight * lerp(0.55, 1.0, contact_ao);
@@ -1153,7 +1200,10 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         hdr = clamp(sharp, lo_b * 0.85, hi_b * 1.15);
     }
 
-    // Hallucination Prism Chromatic Aberration OR Gentle Vintage VHS Chroma Split!
+    // Hallucination Prism Chromatic Aberration, Vintage VHS Chroma Split, OR M9 Edge-Only Anamorphic Blast Prism Kick!
+    float speed_warp = float((u.flags_pad.z >> 16u) & 0xFFu) / 255.0;
+    float hurt_pulse = float((u.flags_pad.z >> 24u) & 0xFFu) / 255.0;
+    float blast_kick = float((u.flags_pad.w >> 8u)  & 0xFFu) / 255.0;
     if (fx_trip > 0.01) {
         float ca = sim_time * 2.1;
         float2 coff = float2(cos(ca), sin(ca)) * (0.0085 * fx_trip);
@@ -1163,6 +1213,14 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
         float2 vhs_off = float2(0.0018 * fx_crt, 0.0);
         hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + vhs_off)).r;
         hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - vhs_off)).b;
+    } else if (fx_8bit < 0.5 && (blast_kick > 0.02 || speed_warp > 0.12)) {
+        // Crisp Zeiss-style edge-only prism separation (0.0 at center crosshair -> aiming stays 100% razor-sharp!)
+        float2 cvec = sample_uv - float2(0.5, 0.5);
+        float clen  = length(cvec);
+        float erim  = smoothstep(0.22, 0.72, clen);
+        float2 poff = (cvec / max(clen, 1e-4)) * (0.0052 * (blast_kick + speed_warp * 0.36) * erim);
+        hdr.r = hdr_scene.Sample(linear_samp, saturate(sample_uv + poff)).r;
+        hdr.b = hdr_scene.Sample(linear_samp, saturate(sample_uv - poff)).b;
     }
 
     // 1. Demoscene Turbo #5: Hardware Bilinear Half-Texel Kawase Bloom (each fetch averages 4 texels -> ~50% less 4K bandwidth!)
@@ -1200,6 +1258,15 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
             float3 sr = extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + float2( dx, -dy))).rgb, flare_thresh);
             flare += (sl + sr) * w * streak_tint;
         }
+        // M9 Cinema 4-Point Diffraction Starbursts strictly on ultra-bright HDR stars, tree toppers & lampposts!
+        float star_d = (floor(0.013 / max(texel.y, 1e-5)) + 0.5);
+        float2 sd1 = float2(star_d * texel.x,  star_d * texel.y);
+        float2 sd2 = float2(star_d * texel.x, -star_d * texel.y);
+        float3 st_acc = extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + sd1)).rgb, 2.75)
+                      + extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv - sd1)).rgb, 2.75)
+                      + extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv + sd2)).rgb, 2.75)
+                      + extract_bright(hdr_scene.Sample(linear_samp, saturate(sample_uv - sd2)).rgb, 2.75);
+        flare += st_acc * (0.036 * flare_mul) * float3(1.08, 1.00, 0.90);
     }
 
     // 2B. M6 Subtle Volumetric Aurora / Polar Moon God-Rays (6-tap radial sky-shaft march, 0 extra passes!)
@@ -1239,8 +1306,6 @@ float4 post_fs(PostVsOut i) : SV_Target0 {
     final_hdr *= (1.0 - dot(centered, centered) * 0.24);
 
     // M8 Kinetic Radial Warp Speed-Lines (6DoF Boost, Gumdrop Jump-Pad Launch & Whipped-Cream BFG Recoil!)
-    float speed_warp = float((u.flags_pad.z >> 16u) & 0xFFu) / 255.0;
-    float hurt_pulse = float((u.flags_pad.z >> 24u) & 0xFFu) / 255.0;
     if (speed_warp > 0.04 && fx_8bit < 0.5) {
         float r_c = length(centered);
         float ang = atan2(centered.y, centered.x);

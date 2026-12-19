@@ -120,6 +120,7 @@ struct LevelData {
     std::vector<ElevatorSpawn>    elevators;
     std::vector<IcePatchSpawn>    ice_patches;
     std::vector<CrackWallSpawn>   crack_walls;
+    std::vector<Vec3>             chimney_tops;  // M9 Cozy curling chimney woodsmoke emitters!
     Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                          has_map_piece  = false;
     Vec3                          exit_pos       = {0.0f, 0.0f, 0.0f};

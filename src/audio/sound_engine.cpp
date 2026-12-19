@@ -495,14 +495,26 @@ void SoundEngine::spawn_voice(const SoundEvent& ev) {
             v.f0  = 3150.0f + rnd0 * 480.0f;
             v.f1  = 4720.0f + rnd1 * 620.0f;
             break;
+        case SfxKind::WeaponEmptyClick:
+            v.dur = 0.075f;
+            v.f0  = (1150.0f + rnd0 * 180.0f) * v.pitch;
+            v.f1  = (2400.0f + rnd1 * 260.0f) * v.pitch;
+            break;
+        case SfxKind::HarpGlissando:
+            v.dur = 0.72f;
+            v.f0  = midi_to_hz(static_cast<f32>(cur_chord_[0]) + 12.0f);
+            v.f1  = midi_to_hz(static_cast<f32>(cur_chord_[1]) + 12.0f);
+            v.f2  = midi_to_hz(static_cast<f32>(cur_chord_[2]) + 12.0f);
+            break;
     }
 
-    // Pro Studio Sidechain Ducking (~3.2 dB music dip on big BFG / Explosion / Wall Crumble / Santa Roar hits!)
+    // Pro Studio Sidechain Ducking + Home Theater LFE Sub-Harmonic Octave Punch on big explosions / BFG / Wall Crumble!
     if (ev.kind == SfxKind::WeaponWhippedCreamBfg ||
         ev.kind == SfxKind::WeaponConfettiGrenadeBoom ||
         ev.kind == SfxKind::WallCrumble ||
         ev.kind == SfxKind::VoiceSantaHoHoHo) {
-        duck_env_ = min_val(duck_env_, 0.64f);
+        duck_env_     = min_val(duck_env_, 0.64f);
+        sub_harm_env_ = max_val(sub_harm_env_, 0.85f);
     }
 }
 
@@ -550,11 +562,19 @@ void SoundEngine::step_music_sample(
     }
     const f32 note_age = (static_cast<f32>(hold_steps) + step_frac) * (static_cast<f32>(sc.step_samples) * kInvSr);
 
-    // 1. LEAD INSTRUMENT (distinct Hi-Fi orchestral timbre per level style!)
+    // 1. LEAD INSTRUMENT (Amiga-style smooth portamento glides + delayed 5.5 Hz vibrato + orchestral timbres!)
     f32 ch_lead = 0.0f;
     if (lead_note >= 24u) {
-        f32 vib = 1.0f + 0.0038f * std::sin(note_age * 34.0f);
-        f32 hz  = midi_to_hz(static_cast<f32>(lead_note + transpose)) * vib;
+        f32 target_hz = midi_to_hz(static_cast<f32>(lead_note + transpose));
+        if (lead_hz_cur_ < 20.0f || std::fabs(target_hz - lead_hz_cur_) > target_hz * 0.75f) {
+            lead_hz_cur_ = target_hz;
+        } else {
+            // Silky ~16 ms Amiga Paula tracker portamento slide between adjacent melody notes!
+            lead_hz_cur_ += 0.0042f * (target_hz - lead_hz_cur_);
+        }
+        f32 vib_depth = min_val(note_age * 3.2f, 1.0f) * 0.0052f;
+        f32 vib = 1.0f + vib_depth * std::sin(note_age * 34.55f);  // Warm 5.5 Hz musical vibrato
+        f32 hz  = lead_hz_cur_ * vib;
         f32 dt  = hz * kInvSr;
         lead_ph_  += dt; if (lead_ph_  >= 1.0f) lead_ph_  -= 1.0f;
         lead2_ph_ += dt * 1.0035f; if (lead2_ph_ >= 1.0f) lead2_ph_ -= 1.0f;  // Lush warm chorus detune!
@@ -668,6 +688,12 @@ void SoundEngine::step_music_sample(
         f32 penv = std::exp(-step_frac * (sc.style == TrackStyle::ClockworkToy ? 34.0f : 16.0f));
         ch_perc = hp * penv * 0.095f;
     }
+    // M9 Crisp Toy Woodblock / Rimshot Backbeat on steps 4 & 12 (adds unmistakable Amiga/arcade groove!)
+    if (((step & 7u) == 4u) && step_frac < 0.22f) {
+        f32 rt   = step_frac * (static_cast<f32>(sc.step_samples) * kInvSr);
+        f32 rim  = (std::sin(kTwoPi * 760.0f * rt) * 0.65f + std::sin(kTwoPi * 1620.0f * rt) * 0.35f) * std::exp(-rt * 62.0f);
+        ch_perc += rim * 0.068f;
+    }
     // Deep punchy 50 Hz LFE Kick / Orchestral Timpani on downbeats (+ dynamic danger/boss timpani surge!)
     bool danger_timpani = (tension_env_ > 0.35f || boss_env_ > 0.25f) && ((step % 4u) == 0u);
     bool hit_kick = (sc.style == TrackStyle::Disco8BitHiFi && (step % 4u) == 0u) ||
@@ -737,6 +763,7 @@ void SoundEngine::step_music_sample(
 
 void SoundEngine::step_atmosphere_714(
     const AudioAtmosphere& atmo,
+    AcousticBiome biome,
     const f32 threat_vbap[12],
     bool has_threat_pan,
     f32 threat_atten,
@@ -759,6 +786,7 @@ void SoundEngine::step_atmosphere_714(
     slew(snow_env_,    clamp_val(atmo.fx_snow,      0.0f, 1.0f), 0.00016f, 0.000070f);
     slew(comic_env_,   clamp_val(atmo.fx_2d,        0.0f, 1.0f), 0.00025f, 0.000100f);
     slew(indoor_env_,  clamp_val(atmo.indoor_factor, 0.0f, 1.0f), 0.00022f, 0.000160f);
+    slew(ambient_env_, (atmo.ambient_active && !atmo.menu_muffle) ? 1.0f : 0.0f, 0.00015f, 0.000180f);
     f32 muf_tgt = atmo.menu_muffle ? 0.92f : (atmo.low_vitality > 0.65f ? (atmo.low_vitality - 0.65f) * 1.4f : 0.0f);
     slew(muffle_env_,  clamp_val(muf_tgt, 0.0f, 0.95f), 0.00030f, 0.000240f);
 
@@ -925,9 +953,43 @@ void SoundEngine::step_atmosphere_714(
         ch[0] += paper;
         ch[1] += paper * 0.95f;
     }
+
+    // 4. M9 DYNAMIC CONTEXTUAL AMBIENT BEDS (Cozy Indoor Crackling Fireplace <-> Outdoor Arctic Breeze <-> 6DoF Crystal Cave!)
+    if (ambient_env_ > 0.01f) {
+        const f32 amb_g = ambient_env_ * master_v;
+        if (biome == AcousticBiome::MoonlitIceCavern) {
+            // Ethereal 6DoF Polar Glacial Crystal Resonance Hum (delicate shimmering fifths in overhead Atmos speakers!)
+            cavern_ph_ += 110.0f * kInvSr;
+            if (cavern_ph_ >= 1.0f) cavern_ph_ -= 1.0f;
+            f32 slow = 0.55f + 0.45f * std::sin(cavern_ph_ * kTwoPi * 0.0045f);
+            f32 crys = (std::sin(kTwoPi * cavern_ph_) * 0.45f + std::sin(kTwoPi * cavern_ph_ * 1.498f) * 0.35f +
+                        std::sin(kTwoPi * cavern_ph_ * 3.005f) * 0.20f) * slow * 0.022f * amb_g;
+            ch[4] += crys; ch[5] += crys * 0.92f;
+            ch[8] += crys * 1.15f; ch[9] += crys * 1.15f;
+        } else {
+            // Cozy Gingerbread-House Crackling Hearth Fireplace (fades up warmly when sheltered indoors!)
+            if (indoor_env_ > 0.05f) {
+                hearth_lp_ += 0.014f * (pink - hearth_lp_);  // Warm 105 Hz hearth ember glow
+                f32 pop_t = (std::fabs(wn) > 0.9965f) ? ((wn > 0.0f ? 1.0f : -1.0f) * (0.28f + 0.22f * std::fabs(pink))) : 0.0f;
+                f32 fire  = (hearth_lp_ * 0.055f + pop_t * 0.14f) * indoor_env_ * amb_g;
+                ch[0] += fire * 0.85f; ch[1] += fire * 0.95f; ch[2] += fire * 0.65f;
+                ch[6] += fire * 0.35f; ch[7] += fire * 0.35f;
+            }
+            // Crisp Outdoor Arctic Breeze Whisper (fades down naturally as you step indoors!)
+            f32 out_w = clamp_val(1.0f - indoor_env_, 0.0f, 1.0f);
+            if (out_w > 0.05f && snow_env_ < 0.8f) {
+                breeze_lp_ += 0.055f * (pink - breeze_lp_);
+                f32 gust = 0.62f + 0.38f * std::sin(snow_az_ * 1.3f + 0.7f);
+                snow_az_ += 0.35f * kInvSr; if (snow_az_ >= kTwoPi) snow_az_ -= kTwoPi;
+                f32 br = breeze_lp_ * gust * out_w * 0.036f * amb_g;
+                ch[4] += br * 0.80f; ch[5] += br * 0.80f;
+                ch[8] += br * 0.90f; ch[9] += br * 0.90f;
+            }
+        }
+    }
 }
 
-f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send) {
+f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32 dist_m, f32& out_sub_send) {
     constexpr f32 kInvSr = 1.0f / static_cast<f32>(kSampleRate);
     out_sub_send = 0.0f;
     if (v.age >= v.dur) {
@@ -1289,11 +1351,36 @@ f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32& out_sub_send)
             s = (bells * 0.28f + air * 0.32f) * env * 0.56f;
             break;
         }
+        case SfxKind::WeaponEmptyClick: {
+            // Crisp mechanical toy-trigger double-click (*TCIK-CLACK!*) when out of ammo!
+            v.phase0 += v.f0 * kInvSr;
+            v.phase1 += v.f1 * kInvSr;
+            f32 c1 = (std::sin(kTwoPi * v.phase0) * 0.65f + fast_white_noise(v.rng) * 0.35f) * std::exp(-t * 145.0f);
+            f32 t2 = max_val(0.0f, t - 0.028f);
+            f32 c2 = (t > 0.028f) ? (std::sin(kTwoPi * v.phase1) * std::exp(-t2 * 165.0f) * 0.55f) : 0.0f;
+            s = (c1 + c2) * 0.58f;
+            break;
+        }
+        case SfxKind::HarpGlissando: {
+            // Sparkling 8-note ascending magical Christmas harp glissando (Locked Doors & Secret Vaults!)
+            static constexpr f32 kScale[8] = {1.0f, 1.1225f, 1.2599f, 1.4983f, 1.6818f, 2.0f, 2.2449f, 2.5198f};
+            int note_i = clamp_val(static_cast<int>(u * 8.0f), 0, 7);
+            f32 nt     = t - static_cast<f32>(note_i) * (v.dur / 8.0f);
+            f32 hz     = v.f0 * kScale[note_i];
+            v.phase0 += hz * kInvSr; if (v.phase0 >= 1.0f) v.phase0 -= 1.0f;
+            v.phase1 += (hz * 2.0f) * kInvSr; if (v.phase1 >= 1.0f) v.phase1 -= 1.0f;
+            f32 pluck = std::exp(-max_val(nt, 0.0f) * 14.0f) * (1.0f - std::exp(-max_val(nt, 0.0f) * 320.0f));
+            f32 tail  = std::exp(-u * 1.4f);
+            s = (std::sin(kTwoPi * v.phase0) * 0.72f + std::sin(kTwoPi * v.phase1) * 0.28f) * pluck * tail * 0.58f;
+            break;
+        }
     }
 
-    // Smooth Acoustic Wall Occlusion + Distance Air Low-Pass Filter!
-    if (v.occlusion > 0.02f && !v.is_2d) {
-        f32 alpha = clamp_val(0.92f - v.occlusion * 0.80f, 0.08f, 0.92f);
+    // Smooth Acoustic Wall Occlusion + M9 Physical Winter-Air High-Frequency Distance Absorption (18 kHz close -> ~2.2 kHz far)!
+    const f32 air_damp = v.is_2d ? 0.0f : clamp_val((dist_m - 8.0f) / 62.0f, 0.0f, 0.68f);
+    const f32 eff_damp = clamp_val(v.occlusion + air_damp * (1.0f - v.occlusion * 0.5f), 0.0f, 0.94f);
+    if (eff_damp > 0.02f && !v.is_2d) {
+        f32 alpha = clamp_val(0.92f - eff_damp * 0.80f, 0.08f, 0.92f);
         v.lp_state += alpha * (s - v.lp_state);
         s = v.lp_state;
     }
@@ -1335,7 +1422,18 @@ void SoundEngine::step_fdn_reverb(f32 in_l, f32 in_r, AcousticBiome biome, f32 o
 }
 
 void SoundEngine::apply_master_eq_limiter(f32 ch_12[12], u32 active_count) {
-    // 1. Dedicated 110 Hz 2-pole Low-Pass Filter on LFE (.1) Subwoofer Channel!
+    // 1. Dedicated 110 Hz 2-pole LFE Low-Pass Filter + M9 Home Theater 52 Hz Sub-Harmonic Octave Punch!
+    if (sub_harm_env_ > 0.002f) {
+        sub_harm_ph_ += 52.0f * (1.0f / static_cast<f32>(kSampleRate));
+        if (sub_harm_ph_ >= 1.0f) sub_harm_ph_ -= 1.0f;
+        f32 sub_p = std::sin(kTwoPi * sub_harm_ph_) * sub_harm_env_ * 0.24f;
+        ch_12[3] += sub_p;
+        if (active_count <= 2u) {
+            ch_12[0] += sub_p * 0.45f;
+            ch_12[1] += sub_p * 0.45f;
+        }
+        sub_harm_env_ *= 0.99965f;  // ~60 ms tight cinema chest-thump decay!
+    }
     constexpr f32 kLfeA = 0.0143f;  // ~110 Hz @ 48 kHz
     eq_.lfe_lp1 += kLfeA * (ch_12[3] - eq_.lfe_lp1);
     eq_.lfe_lp2 += kLfeA * (eq_.lfe_lp1 - eq_.lfe_lp2);
@@ -1394,12 +1492,14 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
         has_threat_pan = true;
     }
 
-    // Precompute per-voice spatial parameters once per audio block (~5-10 ms -> ultra-fast!)
+    // Precompute per-voice spatial parameters & integrate flying emitter velocity for live 3D Doppler flybys!
+    const f32 block_dt = static_cast<f32>(frame_count) * (1.0f / static_cast<f32>(kSampleRate));
     SpatialCoords v_sc[kMaxVoices]{};
     f32           v_vbap[kMaxVoices][12]{};
     for (u32 i = 0; i < kMaxVoices; ++i) {
         if (!voices_[i].active || voices_[i].is_2d) continue;
         v_sc[i] = eval_spatial(lis, voices_[i].pos, voices_[i].vel);
+        voices_[i].pos += voices_[i].vel * block_dt;
         if (num_channels >= 6u) {
             compute_vbap_714(v_sc[i].az, v_sc[i].el, v_vbap[i]);
         }
@@ -1425,7 +1525,7 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
         ch[9]  += mtop * 0.70f;
         ch[10] += mtop * 0.55f;
         ch[11] += mtop * 0.55f;
-        step_atmosphere_714(atmo, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
+        step_atmosphere_714(atmo, lis.biome, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
 
         f32 rev_in_l = ml * 0.25f, rev_in_r = mr * 0.25f;
 
@@ -1435,7 +1535,7 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
                 Voice& v = voices_[i];
                 if (!v.active) continue;
                 f32 sub_send = 0.0f;
-                f32 mono = step_voice_mono(v, v.is_2d ? 1.0f : v_sc[i].doppler, sub_send) * sfx_v;
+                f32 mono = step_voice_mono(v, v.is_2d ? 1.0f : v_sc[i].doppler, v.is_2d ? 0.0f : v_sc[i].dist, sub_send) * sfx_v;
                 if (v.is_2d) {
                     ch[0] += mono;
                     ch[1] += mono;
@@ -1602,10 +1702,12 @@ u32 SoundEngine::render_atmos_planar(
     u32 obj_used = 0;
     for (u32 i = 0; i < obj_cap; ++i) obj_meta[i] = {0.0f, 0.0f, -1.0f, 0.0f, false};
 
+    const f32 block_dt = static_cast<f32>(frame_count) * (1.0f / static_cast<f32>(kSampleRate));
     for (u32 i = 0; i < kMaxVoices; ++i) {
         voice_to_obj[i] = -1;
         if (!voices_[i].active || voices_[i].is_2d) continue;
         v_sc[i] = eval_spatial(lis, voices_[i].pos, voices_[i].vel);
+        voices_[i].pos += voices_[i].vel * block_dt;
         if (obj_used < obj_cap) {
             voice_to_obj[i] = static_cast<i32>(obj_used);
             // Clamp object coordinates into comfortable Atmos room radius [0.5m .. 30m] while preserving exact 3D direction!
@@ -1633,7 +1735,7 @@ u32 SoundEngine::render_atmos_planar(
         ch[9]  = mtop * 0.75f;
         ch[10] = mtop * 0.60f;
         ch[11] = mtop * 0.60f;
-        step_atmosphere_714(atmo, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
+        step_atmosphere_714(atmo, lis.biome, threat_vbap, has_threat_pan, threat_atten, master_v, ch);
 
         f32 rev_in_l = ml * 0.25f, rev_in_r = mr * 0.25f;
 
@@ -1641,7 +1743,7 @@ u32 SoundEngine::render_atmos_planar(
             Voice& v = voices_[i];
             if (!v.active) continue;
             f32 sub_send = 0.0f;
-            f32 mono = step_voice_mono(v, v.is_2d ? 1.0f : v_sc[i].doppler, sub_send) * sfx_v;
+            f32 mono = step_voice_mono(v, v.is_2d ? 1.0f : v_sc[i].doppler, v.is_2d ? 0.0f : v_sc[i].dist, sub_send) * sfx_v;
             if (v.is_2d) {
                 ch[0] += mono; ch[1] += mono; ch[2] += mono * 0.45f;
                 ch[3] += sub_send * sfx_v;

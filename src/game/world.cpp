@@ -873,6 +873,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     fps.grounded = false;
                     jump_pad_cd  = 0.38f;
                     speed_warp   = max_val(speed_warp, 0.88f);
+                    blast_kick   = max_val(blast_kick, 0.72f);
                     add_rumble(0.45f, 0.72f);
                     emit_sfx(SfxKind::JumpPadBoing, jp.pos, {}, 1.05f, 1.0f, false);
                     emit_sfx(SfxKind::PickupChime, jp.pos, {}, 0.65f, 1.45f, true);
@@ -973,10 +974,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             emit_sfx(SfxKind::VoicePterodactylWing, dof6.pos - dof6.rot.up() * 1.4f, dof6.vel, 0.42f * spd_f, 0.92f + spd_f * 0.20f, false);
         }
         prev_wing_phase = dof6.wing_phase;
-        // 6DoF Boost Kinetic Speed-Lines Warp!
+        // 6DoF Boost Kinetic Speed-Lines Warp + subtle edge prism kick!
         f32 d6_spd = length(dof6.vel);
         f32 warp_tgt = clamp_val((d6_spd - 17.0f) / 18.0f, 0.0f, 1.0f) * (di.boost ? 1.0f : 0.45f);
         speed_warp += clamp_val(kSimDt * 5.0f, 0.0f, 1.0f) * (warp_tgt - speed_warp);
+        if (di.boost && d6_spd > 20.0f) blast_kick = max_val(blast_kick, 0.38f);
 
         if (level.has_map_piece && !map_piece_collected) {
             if (length(dof6.pos - level.map_piece_pos) < 5.0f) {
@@ -1031,6 +1033,14 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     // Cover-aware upper-body sightline point: standing (~1.37m) peeks over 1.2m cover, crouched (~0.67m) hides behind it!
     Vec3 player_aim_pos = (level.mode == LevelMode::OnFootFPS) ? (fps.eye_position() - Vec3{0.0f, 0.16f, 0.0f}) : dof6.pos;
 
+    // Smooth M9 Indoor Hearth GI vs Outdoor Polar Snow Bounce + Edge Prism Blast Kick decay!
+    {
+        f32 ind_now = 0.0f;
+        compute_acoustic_biome(&ind_now);
+        cached_indoor += clamp_val(kSimDt * 4.5f, 0.0f, 1.0f) * (ind_now - cached_indoor);
+        blast_kick     = max_val(0.0f, blast_kick - kSimDt * 2.4f);
+    }
+
     // Discover Hidden Secret Areas (5 per mega-map -> +1,000 PTS each!)
     for (std::size_t s = 0; s < level.secrets.size() && s < secret_found.size(); ++s) {
         if (!secret_found[s] && length(player_pos - level.secrets[s].center) <= level.secrets[s].radius) {
@@ -1038,6 +1048,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             face_happy_timer    = 2.2f;
             pickup_banner_timer = 3.4f;
             add_score(1000u, "SECRET FOUND!");
+            emit_sfx(SfxKind::HarpGlissando, level.secrets[s].center, {}, 0.95f, 1.0f, true);
             emit_sfx(SfxKind::SecretFlourish, level.secrets[s].center, {}, 1.05f, 1.0f, true);
             std::snprintf(pickup_banner, sizeof(pickup_banner), "SECRET (%u/%zu): %s",
                           secrets_found_count(), level.secrets.size(), level.secrets[s].label);
@@ -1153,6 +1164,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     face_happy_timer    = 2.0f;
                     pickup_banner_timer = 3.2f;
                     emit_sfx(SfxKind::DoorSlide, (ld.closed_box.min + ld.closed_box.max) * 0.5f, {}, 1.05f, 1.0f, false);
+                    emit_sfx(SfxKind::HarpGlissando, (ld.closed_box.min + ld.closed_box.max) * 0.5f, {}, 0.85f, 1.08f, true);
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s DOOR UNLOCKED!", key_color_name(ld.color));
                 } else if (locked_hint_cooldown <= 0.0f) {
                     locked_hint_cooldown = 2.4f;
@@ -2036,6 +2048,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
         add_rumble(0.85f, 0.72f);
+        blast_kick = max_val(blast_kick, 0.88f);
         bubble_pop_events += 2u;  // Crisp celebratory double-POP SFX on confetti blast!
         emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, pos, {}, 1.25f, 1.0f, false);
     };
@@ -2111,6 +2124,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             (active_weapon == WeaponSlot::PartyPopper             && ammo_confetti <= 0) ||
             (active_weapon == WeaponSlot::ConfettiGrenadeLauncher && ammo_grenade  <= 0) ||
             (active_weapon == WeaponSlot::WhippedCreamLauncher    && ammo_cream    <= 0)) {
+            if (active_weapon != WeaponSlot::ChristmasFlute) {
+                emit_sfx(SfxKind::WeaponEmptyClick, curr_cam_pos, {}, 0.90f, 1.0f, true);
+            }
             active_weapon = WeaponSlot::ChristmasFlute;
         }
 
@@ -2153,7 +2169,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; noise_r =  0.0f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
                 case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; noise_r = 24.0f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
                 case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; noise_r = 32.0f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
-                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    speed_warp = max_val(speed_warp, 0.72f); emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    speed_warp = max_val(speed_warp, 0.72f); blast_kick = max_val(blast_kick, 1.00f); emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
             if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
@@ -2470,7 +2486,9 @@ bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos)
     rebuild_active_colliders();
     add_score(1000u, "CRACKED SECRET WALL!");
     add_rumble(0.95f, 0.85f);
+    blast_kick = max_val(blast_kick, 0.92f);
     emit_sfx(SfxKind::WallCrumble, ctr, {}, 1.20f, 1.0f, false);
+    emit_sfx(SfxKind::HarpGlissando, ctr, {}, 0.92f, 1.05f, true);
     emit_sfx(SfxKind::SecretFlourish, ctr, {}, 1.05f, 1.08f, true);
     std::snprintf(pickup_banner, sizeof(pickup_banner), "SMASHED! %s", cw.label[0] ? cw.label : "SECRET VAULT OPEN!");
     pickup_banner_timer = 3.4f;
@@ -2952,7 +2970,16 @@ void GameWorld::build_dynamic_mesh(
             Vec3 pr{std::cos(a), 0.0f, -std::sin(a)};
             Vec3 pc{0.55f + 0.45f * std::cos(a), 0.55f + 0.45f * std::cos(a + 2.1f), 0.55f + 0.45f * std::cos(a + 4.2f)};
             mesh_add_torus_ring(verts, indices, pp, pr, {0, 1, 0}, 1.55f, 0.14f, 16, 5, pc, MAT_ORNAMENT_BRASS, 6.2f);
+            sculpt_plasma_portal(verts, indices, pp, pr, {0, 1, 0}, 1.42f, pc);
             mesh_add_sphere(verts, indices, pp, {0.46f, 0.46f, 0.24f}, 9, 6, {1.0f, 0.88f, 0.14f}, MAT_ORNAMENT_BRASS, 5.5f, -2.0f);
+        }
+    }
+    // M9 Cozy Rising Woodsmoke Plumes above nearby Gingerbread Cottage Chimneys!
+    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret) {
+        for (std::size_t ch = 0; ch < level.chimney_tops.size(); ++ch) {
+            f32 dist = 0.0f;
+            if (!in_view(level.chimney_tops[ch] + Vec3{0.0f, 2.2f, 0.0f}, 3.2f, 125.0f, dist)) continue;
+            sculpt_chimney_smoke(verts, indices, level.chimney_tops[ch], sim_time, static_cast<u32>(ch * 13u + 7u));
         }
     }
     if (level.is_pacman_secret) {
@@ -3351,6 +3378,13 @@ void GameWorld::fill_scene_uniforms(
     u32 b_warp   = static_cast<u32>(clamp_val(speed_warp,   0.0f, 1.0f) * 255.0f + 0.5f);
     u32 b_hurt   = static_cast<u32>(clamp_val(face_hurt_timer, 0.0f, 1.0f) * 255.0f + 0.5f);
     u.flags_pad[2] = (b_beat & 0xFFu) | ((b_treble & 0xFFu) << 8u) | ((b_warp & 0xFFu) << 16u) | ((b_hurt & 0xFFu) << 24u);
+
+    // M9 Pack Smooth Indoor Hearth GI, Edge Prism Blast Kick & Muzzle Flash into unused flags_pad[3] (0 bytes growth!):
+    //   bits 0..7 = smooth indoor_factor, bits 8..15 = blast_kick, bits 16..23 = weapon_recoil!
+    u32 b_ind  = static_cast<u32>(clamp_val(cached_indoor, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_kick = static_cast<u32>(clamp_val(blast_kick,    0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_rec  = static_cast<u32>(clamp_val(weapon_recoil, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u.flags_pad[3] = (b_ind & 0xFFu) | ((b_kick & 0xFFu) << 8u) | ((b_rec & 0xFFu) << 16u);
 }
 
 AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
@@ -3388,7 +3422,8 @@ AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
 
 AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay, bool menu_open) const {
     AudioAtmosphere out{};
-    out.menu_muffle = menu_open;
+    out.menu_muffle    = menu_open;
+    out.ambient_active = active_gameplay && !menu_open;
     if (!active_gameplay || is_eaten()) return out;
     compute_acoustic_biome(&out.indoor_factor);
 
