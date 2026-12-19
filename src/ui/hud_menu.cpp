@@ -3037,8 +3037,10 @@ void build_hud_and_menu_ui(
                 ui.dot(sx, sy, 0.0068f, 1.00f, 0.22f, 0.88f, 0.96f);
                 ui.dot(sx, sy, 0.0032f, 1.00f, 0.90f, 0.24f, 1.00f);
             } else if (sp.kind == SpecialPropKind::PinataStarSwitch) {
-                ui.dot(sx, sy, 0.0080f, 1.00f, 0.16f, 0.66f, 1.00f);
-                ui.dot(sx, sy, 0.0042f, 1.00f, 0.92f, 0.18f, 1.00f);
+                if (!world.pinata_used_in_level) {
+                    ui.dot(sx, sy, 0.0080f, 1.00f, 0.16f, 0.66f, 1.00f);
+                    ui.dot(sx, sy, 0.0042f, 1.00f, 0.92f, 0.18f, 1.00f);
+                }
             } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
                 ui.dot(sx, sy, 0.0062f, 0.24f, 1.00f, 0.42f, 0.95f);
             } else {

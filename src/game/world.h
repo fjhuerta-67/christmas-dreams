@@ -289,15 +289,10 @@ struct GameWorld {
     bool             low_crumb_tv_alert = false;
     std::vector<f32> special_cooldown;
 
-    // M10.1 Whole-World Mexican Posada Pinata Party ("¡Dale, Dale, Dale!" -> Drag to Center -> All Dance -> Break -> Loot -> 5s Invincible Return!)
+    // M10.2 Whole-World Mexican Posada Pinata Party (1 per level! Walls collapse around YOU -> Dance -> Break -> Loot -> 5s Invincible Return!)
     PinataPhase pinata_phase              = PinataPhase::Idle;
-    Vec3        pinata_start_pos          = {};
     Vec3        pinata_anchor_pos         = {};
     Vec3        pinata_pos                = {};
-    Vec3        pinata_player_pull_start  = {};
-    Vec3        pinata_player_pull_goal   = {};
-    f32         pinata_player_pull_t      = 1.0f;
-    f32         pinata_drag_t             = 0.0f;
     f32         pinata_drop_t             = 0.0f;
     f32         pinata_collapse_t         = 0.0f;
     f32         pinata_hp                 = 100.0f;
@@ -316,6 +311,7 @@ struct GameWorld {
     f32         pinata_crowd_hit_cd       = 0.0f;
     f32         pinata_bump_cd            = 0.0f;
     bool        pinata_colliders_restored = true;
+    bool        pinata_used_in_level      = false;  // Strictly 1 Pinata Party per level; disappears once used!
 
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
@@ -404,7 +400,6 @@ struct GameWorld {
     bool use_belt_slot(BeltSlot slot, const Config& cfg);
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
     bool pinata_active() const { return pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot; }
-    Vec3 pinata_world_center() const;
     void start_pinata_party(const Vec3& center, f32 anchor_y);
     void whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player);
     void spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata_drop = false);

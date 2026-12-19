@@ -216,6 +216,43 @@ bool platform_create_window(PlatformWindow& win, const char* title, u32 width, u
     XSetWMProtocols(g_lin.dpy, g_lin.win, &g_lin.wm_delete, 1);
     XStoreName(g_lin.dpy, g_lin.win, title ? title : "CDInteractive - Christmas Dreams");
 
+    // Set WM_CLASS & procedural 32x32 _NET_WM_ICON (Gingerbread Hero with Santa Hat!) for SteamOS/KDE/GNOME taskbar!
+    XClassHint ch{};
+    char cls_name[] = "ChristmasDreams";
+    ch.res_name  = cls_name;
+    ch.res_class = cls_name;
+    XSetClassHint(g_lin.dpy, g_lin.win, &ch);
+    {
+        unsigned long icon_data[2 + 32 * 32];
+        icon_data[0] = 32;
+        icon_data[1] = 32;
+        for (int py = 0; py < 32; ++py) {
+            f32 ny = (static_cast<f32>(py) + 0.5f) / 16.0f - 1.0f;
+            for (int px = 0; px < 32; ++px) {
+                f32 nx = (static_cast<f32>(px) + 0.5f) / 16.0f - 1.0f;
+                f32 r2 = nx * nx + ny * ny;
+                u32 argb = 0x00000000u;
+                if (r2 <= 0.96f) {
+                    argb = (r2 > 0.78f) ? (((px + py) & 4) ? 0xFFF2142Eu : 0xFFFFFAF5u) : 0xFF0E1D4Au;
+                    f32 dh = std::hypot(nx, ny + 0.08f);
+                    f32 db = std::hypot(nx * 1.15f, ny - 0.52f);
+                    if (dh < 0.42f || db < 0.36f) argb = 0xFFC26B2Bu;  // Baked gingerbread hero
+                    if (std::hypot(nx + 0.14f, ny + 0.14f) < 0.08f || std::hypot(nx - 0.14f, ny + 0.14f) < 0.08f) argb = 0xFF1A0E0Cu;
+                    if (ny > -0.04f && ny < 0.18f && std::fabs(std::hypot(nx, ny + 0.05f) - 0.19f) < 0.05f) argb = 0xFFFFFDF8u;
+                    if (std::hypot(nx, ny - 0.36f) < 0.08f) argb = 0xFF24E65Cu;  // Emerald gumdrop
+                    if (std::hypot(nx, ny - 0.58f) < 0.08f) argb = 0xFFFFD424u;  // Gold gumdrop
+                    if (ny < -0.34f && ny > -0.78f && std::fabs(nx - (-0.10f - (ny + 0.34f) * 0.65f)) < (0.34f + (ny + 0.34f) * 0.65f)) argb = 0xFFE61626u;
+                    if (std::fabs(ny + 0.36f) < 0.09f && std::fabs(nx) < 0.38f) argb = 0xFFFFFFFFu;
+                    if (std::hypot(nx - 0.32f, ny + 0.68f) < 0.13f) argb = 0xFFFFFFFFu;
+                }
+                icon_data[2 + py * 32 + px] = static_cast<unsigned long>(argb);
+            }
+        }
+        Atom net_icon = XInternAtom(g_lin.dpy, "_NET_WM_ICON", False);
+        XChangeProperty(g_lin.dpy, g_lin.win, net_icon, XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(icon_data), 2 + 32 * 32);
+    }
+
     // Invisible 1x1 cursor for clean FPS/6DoF mouse-lock!
     char zero = 0;
     XColor black{};

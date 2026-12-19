@@ -225,23 +225,26 @@ static constexpr u8 kDiscoChords[4][3] = {
     {60,63,67}, {65,68,72}, {60,63,67}, {67,70,74},
 };
 
-// Track 14: Traditional Mexican Posada Pinata Song — "Dale, Dale, Dale!" (Public Domain) — Festive Mariachi Fiesta!
-// "Da-le, da-le, da-le, no pier-das el ti-no / por-que si lo pier-des, pier-des el ca-mi-no /
-//  Ya le dis-te u-na, ya le dis-te dos / ya le dis-te tres y tu tiem-po se a-ca-bo!"
+// Track 14: Traditional Mexican Posada Pinata Song — "Dale, Dale, Dale!" (Public Domain — Key of C, 4/4, Alegremente q=92)
+// Exact score transcription:
+//   m1-2: [C] G G G E [F] A- A- | [G] B B B G [C] C- C-  ("Da-le, da-le, da-le, no pier-das el ti-no.")
+//   m3-4: [C] G G G E [F] A- A- | [G] B B B G [C] C- C-  ("Por-que si lo pier-des, pier-des el ca-mi-no.")
+//   m5-6: [C] G G G E [F] A- A- | [G] B B B G [C] C- r   ("Ya le dis-te u-no, ya le dis-te dos.")
+//   m7-8: [C] G G G E [F] A- A A| [G] B B B G [C] C- r   ("Ya le dis-te tres ¡y tu tiem-po se a-ca-bo!")
 static constexpr u8 kPinataLead[64] = {
-    79,79, 76,79, 79,76, 79,1,   81,79, 77,76, 74,1,  0,0,
-    77,77, 74,77, 77,74, 77,1,   79,77, 76,74, 72,1,  0,0,
-    76,79, 84,84, 83,81, 79,1,   77,81, 81,79, 77,76, 1,0,
-    74,77, 79,79, 77,76, 74,1,   79,77, 76,74, 72,1,  72,0,
+    79,79, 79,76, 81,1, 81,1,   83,83, 83,79, 84,1, 84,1,
+    79,79, 79,76, 81,1, 81,1,   83,83, 83,79, 84,1, 84,1,
+    79,79, 79,76, 81,1, 81,1,   83,83, 83,79, 84,1,  0,0,
+    79,79, 79,76, 81,1, 81,81,  83,83, 83,79, 84,1,  0,0,
 };
 static constexpr u8 kPinataBass[64] = {
-    48,0, 55,0, 48,0, 55,0,  43,0, 50,0, 43,0, 50,0,
-    43,0, 50,0, 43,0, 50,0,  43,0, 55,0, 48,0, 55,0,
-    48,0, 55,0, 48,0, 52,0,  41,0, 48,0, 41,0, 48,0,
-    43,0, 50,0, 43,0, 50,0,  43,0, 55,0, 48,0, 48,0,
+    48,0, 55,0, 41,0, 48,0,   43,0, 50,0, 48,0, 55,0,
+    48,0, 55,0, 41,0, 48,0,   43,0, 50,0, 48,0, 55,0,
+    48,0, 55,0, 41,0, 48,0,   43,0, 50,0, 48,0, 48,0,
+    48,0, 55,0, 41,0, 48,0,   43,0, 50,0, 48,0, 48,0,
 };
 static constexpr u8 kPinataChords[8][3] = {
-    {60,64,67}, {55,59,62}, {55,59,62}, {60,64,67},
+    {60,64,67}, {65,69,72}, {55,59,62}, {60,64,67},
     {60,64,67}, {65,69,72}, {55,59,62}, {60,64,67},
 };
 
@@ -260,7 +263,7 @@ inline const TrackScore& get_track_score(u8 track_id) {
         {10400, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL2Lead,     kL2Bass,     kL2Chords     }, // 11: Briefing 8-Bit
         { 9800, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL1Lead,     kL1Bass,     kL1Chords     }, // 12: Ending 8-Bit
         { 5806, 32, TrackStyle::Disco8BitHiFi,  0x0Fu, 0, kDiscoLead,  kDiscoBass,  kDiscoChords  }, // 13: 124 BPM Disco / Pac-Man
-        { 7600, 64, TrackStyle::BrassFestive,   0x0Fu, 0, kPinataLead, kPinataBass, kPinataChords }, // 14: "Dale, Dale, Dale!" Posada Pinata Party!
+        {15200, 64, TrackStyle::BrassFestive,   0x05u, 0, kPinataLead, kPinataBass, kPinataChords }, // 14: "Dale, Dale, Dale!" (Alegremente q=92!)
     };
     u32 idx = (track_id >= 1u && track_id <= 14u) ? (track_id - 1u) : 0u;
     return kScores[idx];

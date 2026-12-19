@@ -557,7 +557,10 @@ void SoundEngine::step_music_sample(
     const i32 transpose = (sc.mod_semitones != 0) ? static_cast<i32>((loop_count % 4u) * static_cast<u32>(sc.mod_semitones)) : 0;
 
     // Publish current live chord triad for auto-harmonizing weapons!
-    const u32 chord_slot = (step / 8u) % (sc.num_steps / 8u);
+    // Track 14 ("Dale, Dale, Dale!") changes harmony every half-measure (4 eighth-note steps: C -> F -> G -> C)!
+    const u32 chord_slot = (trk == static_cast<u8>(MusicTrack::PinataDaleDale))
+                               ? ((step / 4u) & 7u)
+                               : ((step / 8u) % (sc.num_steps / 8u));
     cur_chord_[0] = static_cast<u8>(sc.chords[chord_slot][0] + transpose);
     cur_chord_[1] = static_cast<u8>(sc.chords[chord_slot][1] + transpose);
     cur_chord_[2] = static_cast<u8>(sc.chords[chord_slot][2] + transpose);

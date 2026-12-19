@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "audio/music_scores.h"
 #include "audio/sound_engine.h"
 #include "core/config.h"
 #include "core/lz_unpack.h"
@@ -2335,7 +2336,10 @@ void test_m10_pinata_party_elevators_and_ammo() {
     Config cfg{};
     UnifiedInput idle{};
 
-    // 1. Verify Mexican Posada "¡Dale, Dale, Dale!" Track 14 + PinataWhack & PinataBurst SFX synthesize audible 48 kHz PCM!
+    // 1. Verify exact sheet-music Mexican Posada "¡Dale, Dale, Dale!" Track 14 + PinataWhack & PinataBurst SFX!
+    CHECK(scores::kPinataLead[0] == 79u && scores::kPinataLead[3] == 76u && scores::kPinataLead[4] == 81u && scores::kPinataLead[6] == 81u);
+    CHECK(scores::kPinataLead[8] == 83u && scores::kPinataLead[11] == 79u && scores::kPinataLead[12] == 84u && scores::kPinataLead[55] == 81u);
+    CHECK(scores::kPinataChords[0][0] == 60u && scores::kPinataChords[1][0] == 65u && scores::kPinataChords[2][0] == 55u && scores::kPinataChords[3][0] == 60u);
     SoundEngine eng{};
     eng.set_volumes(0.95f, 0.90f, 1.0f);
     std::vector<i16> pcm(8192 * 2);
@@ -2386,11 +2390,10 @@ void test_m10_pinata_party_elevators_and_ammo() {
     aw.step(fire_in, cfg);
     CHECK(aw.targets[0].is_ally && aw.pickups.size() > pk_before && aw.pickups.back().one_shot);
 
-    // 4. Verify Whole-World Mexican Posada Pinata Party (All 6 Requirements: Whole-World Collapse -> Drag to Center + All Dance -> Hit Movement -> Full Loot Drop -> Pickup Phase -> 5s Invincible Return!)
+    // 4. Verify Whole-World In-Place Pinata Party (Zero Teleport, 1 Party Per Level, Whole-World Collapse, All Dance Around YOU, Kinetic Hits, Full Loot, 5s Invincible Return!)
     GameWorld pw{};
     pw.load_level_index(1u, 20261225ULL);
     const std::size_t col_before = pw.active_colliders.size();
-    const Vec3 wc = pw.pinata_world_center();
     Vec3 sw_pos{};
     bool found_sw = false;
     for (const auto& sp : pw.level.special_props) {
@@ -2403,28 +2406,28 @@ void test_m10_pinata_party_elevators_and_ammo() {
     std::size_t far_idx = 0;
     f32 far_d = 0.0f;
     for (std::size_t ti = 0; ti < pw.targets.size(); ++ti) {
-        f32 d = length(Vec3{pw.targets[ti].pos.x - wc.x, 0.0f, pw.targets[ti].pos.z - wc.z});
+        f32 d = length(Vec3{pw.targets[ti].pos.x - sw_pos.x, 0.0f, pw.targets[ti].pos.z - sw_pos.z});
         if (d > far_d) { far_d = d; far_idx = ti; }
     }
     const Vec3 far_orig_pos = pw.targets[far_idx].pos;
     CHECK(far_d > 50.0f);
 
-    // Trigger the Pinata Star Switch by shooting it!
-    pw.fps.reset({sw_pos.x, 0.65f, sw_pos.z + 5.0f}, 0.0f);
+    // Trigger the Pinata Star Switch by shooting it — player MUST NOT be teleported!
+    const Vec3 start_player_pos{sw_pos.x, 0.65f, sw_pos.z + 5.0f};
+    pw.fps.reset(start_player_pos, 0.0f);
     pw.fps.pitch = 0.0f;
     pw.step(idle, cfg);
     pw.active_weapon = WeaponSlot::ChristmasFlute;
     pw.step(fire_in, cfg);
-    CHECK(pw.pinata_phase == PinataPhase::Party && pw.pinata_active());
-    // 1. Whole world's walls collapsed physically (only floor slabs + outer safety horizon remain!)
-    CHECK(pw.active_colliders.size() < 25u && pw.active_colliders.size() < col_before / 5u);
+    CHECK(pw.pinata_phase == PinataPhase::Party && pw.pinata_active() && pw.pinata_used_in_level);
+    CHECK(pw.active_colliders.size() < 25u && pw.active_colliders.size() < col_before / 5u);  // Whole world collapsed!
 
-    // Step 100 ticks (~1.67s) -> Pinata dragged to center of the world & EVERY enemy (even far_idx!) is dancing around it!
+    // Step 100 ticks (~1.67s) -> player stays right there (zero teleport!), Pinata lowers right there, & EVERY enemy dances around YOU!
     for (int i = 0; i < 100; ++i) pw.step(idle, cfg);
-    CHECK(pw.pinata_drag_t >= 0.99f);
-    CHECK(length(Vec3{pw.pinata_pos.x - wc.x, 0.0f, pw.pinata_pos.z - wc.z}) < 4.0f);
-    f32 far_now_d = length(Vec3{pw.targets[far_idx].pos.x - wc.x, 0.0f, pw.targets[far_idx].pos.z - wc.z});
-    CHECK(far_now_d < 22.0f);         // Even the farthest enemy in the world is now dancing around world center!
+    CHECK(length(Vec3{pw.fps.pos.x - start_player_pos.x, 0.0f, pw.fps.pos.z - start_player_pos.z}) < 1.5f);
+    CHECK(length(Vec3{pw.pinata_pos.x - sw_pos.x, 0.0f, pw.pinata_pos.z - sw_pos.z}) < 4.0f);
+    f32 far_now_d = length(Vec3{pw.targets[far_idx].pos.x - sw_pos.x, 0.0f, pw.targets[far_idx].pos.z - sw_pos.z});
+    CHECK(far_now_d < 22.0f);         // Even the farthest enemy in the world is now dancing right around you!
     CHECK(pw.crumb_meter > 99.5f);    // 100% Truce: zero damage!
 
     // Verify GPU whole-world collapse byte packed, ghost RT occluders cleared (counts[1]==0), dynamic keep-tag (+100) applied!
@@ -2439,14 +2442,14 @@ void test_m10_pinata_party_elevators_and_ammo() {
     for (const auto& v : dv) if (v.rough_hint > 50.0f) { tagged_dyn = true; break; }
     CHECK(tagged_dyn);
 
-    // 3. Each weapon hit dramatically whips, bounces & spins the Pinata!
+    // Each weapon hit dramatically whips, bounces & spins the Pinata!
     f32 hp_before = pw.pinata_hp;
     pw.whack_pinata(25.0f, pw.fps.pos, true);
     CHECK(pw.pinata_hp < hp_before);
     CHECK((std::fabs(pw.pinata_swing_vx) + std::fabs(pw.pinata_swing_vz)) > 4.0f);
     CHECK(pw.pinata_spin_vel > 10.0f && pw.pinata_jolt_y > 0.3f);
 
-    // 4. Breaking the Pinata enters PinataPhase::Loot and drops ALL power-ups, candy, ammo, life, armor & jetpack!
+    // Breaking enters PinataPhase::Loot and drops ALL power-ups, candy, ammo, life, armor & jetpack right there!
     pw.whack_pinata(200.0f, pw.fps.pos, true);
     CHECK(pw.pinata_phase == PinataPhase::Loot && pw.pinata_active());
     UiState pui{};
@@ -2466,7 +2469,7 @@ void test_m10_pinata_party_elevators_and_ammo() {
     }
     CHECK(dropped_life && dropped_ammo && dropped_milk && dropped_shield && dropped_belt && dropped_magnet && dropped_jet);
 
-    // 5 & 6. Finish Loot phase -> enters PinataPhase::Recover with 5s Invincibility, returns ALL enemies & rises world walls!
+    // Finish Loot phase -> enters PinataPhase::Recover with 5s Invincibility, returns ALL enemies & rises world walls!
     for (int i = 0; i < 600 && pw.pinata_phase == PinataPhase::Loot; ++i) pw.step(idle, cfg);
     CHECK(pw.pinata_phase == PinataPhase::Recover);
     CHECK(pw.invincible_timer >= 4.9f && pw.pinata_recover_timer >= 4.9f);
@@ -2476,6 +2479,10 @@ void test_m10_pinata_party_elevators_and_ammo() {
     CHECK(pw.pinata_phase == PinataPhase::Idle && pw.pinata_collapse_t < 0.01f);
     CHECK(pw.active_colliders.size() == col_before);
     CHECK(length(pw.targets[far_idx].pos - far_orig_pos) < 3.5f);
+
+    // Strictly ONLY 1 Pinata Party per level — trying to re-trigger does nothing!
+    pw.start_pinata_party(sw_pos, 14.5f);
+    CHECK(pw.pinata_phase == PinataPhase::Idle);
 }
 
 }  // namespace

@@ -32,12 +32,17 @@ mkdir -p ChristmasDreams.app/Contents/MacOS ChristmasDreams.app/Contents/Resourc
 cp build/ChristmasDreams ChristmasDreams.app/Contents/MacOS/ChristmasDreams
 cp LICENSE NOTICE ChristmasDreams.app/Contents/Resources/
 
+python3 tools/gen_store_art.py build/art
 mkdir -p build/ChristmasDreams.iconset
-sips -z 16 16   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
-sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
-sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
-sips -z 64 64   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
-cp android/res/mipmap-xhdpi/ic_launcher.png build/ChristmasDreams.iconset/icon_128x128.png
+sips -z 16 16   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
+sips -z 32 32   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
+sips -z 32 32   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
+sips -z 64 64   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
+sips -z 128 128 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_128x128.png >/dev/null
+sips -z 256 256 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_128x128@2x.png >/dev/null
+sips -z 256 256 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_256x256.png >/dev/null
+cp build/art/steam_art/icon.png build/ChristmasDreams.iconset/icon_256x256@2x.png
+cp build/art/steam_art/icon.png build/ChristmasDreams.iconset/icon_512x512.png
 iconutil -c icns build/ChristmasDreams.iconset -o ChristmasDreams.app/Contents/Resources/ChristmasDreams.icns
 
 cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
@@ -48,11 +53,13 @@ cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
   <key>CFBundleName</key><string>Christmas Dreams</string>
   <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
   <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-  <key>CFBundleVersion</key><string>1.0.1</string>
-  <key>CFBundleShortVersionString</key><string>1.0.1</string>
+  <key>CFBundleVersion</key><string>1.0.2</string>
+  <key>CFBundleShortVersionString</key><string>1.0.2</string>
   <key>CFBundleExecutable</key><string>ChristmasDreams</string>
   <key>CFBundleIconFile</key><string>ChristmasDreams</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright (C) 2026 CDInteractive (Javier Huerta)</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>

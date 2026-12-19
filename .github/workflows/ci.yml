@@ -182,12 +182,17 @@ jobs:
           cp build/ChristmasDreams dist_mac/ChristmasDreams.app/Contents/MacOS/ChristmasDreams
           cp LICENSE NOTICE dist_mac/ChristmasDreams.app/Contents/Resources/
 
+          python3 tools/gen_store_art.py build/art
           mkdir -p build/ChristmasDreams.iconset
-          sips -z 16 16   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
-          sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
-          sips -z 32 32   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
-          sips -z 64 64   android/res/mipmap-xhdpi/ic_launcher.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
-          cp android/res/mipmap-xhdpi/ic_launcher.png build/ChristmasDreams.iconset/icon_128x128.png
+          sips -z 16 16   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_16x16.png >/dev/null
+          sips -z 32 32   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_16x16@2x.png >/dev/null
+          sips -z 32 32   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_32x32.png >/dev/null
+          sips -z 64 64   build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_32x32@2x.png >/dev/null
+          sips -z 128 128 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_128x128.png >/dev/null
+          sips -z 256 256 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_128x128@2x.png >/dev/null
+          sips -z 256 256 build/art/steam_art/icon.png --out build/ChristmasDreams.iconset/icon_256x256.png >/dev/null
+          cp build/art/steam_art/icon.png build/ChristmasDreams.iconset/icon_256x256@2x.png
+          cp build/art/steam_art/icon.png build/ChristmasDreams.iconset/icon_512x512.png
           iconutil -c icns build/ChristmasDreams.iconset -o dist_mac/ChristmasDreams.app/Contents/Resources/ChristmasDreams.icns
 
           cat > dist_mac/ChristmasDreams.app/Contents/Info.plist << 'EOF'
@@ -198,11 +203,13 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>1.0.1</string>
-            <key>CFBundleShortVersionString</key><string>1.0.1</string>
+            <key>CFBundleVersion</key><string>1.0.2</string>
+            <key>CFBundleShortVersionString</key><string>1.0.2</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+            <key>NSHumanReadableCopyright</key><string>Copyright (C) 2026 CDInteractive (Javier Huerta)</string>
             <key>NSHighResolutionCapable</key><true/>
             <key>LSMinimumSystemVersion</key><string>13.0</string>
           </dict>
@@ -256,13 +263,21 @@ jobs:
       - name: Enforce Linux/Steam Deck Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
         run: python3 tools/check_size.py build/ChristmasDreams 737280
 
-      - name: Package ChristmasDreams-linux-steamdeck-x64.tar.gz
+      - name: Package ChristmasDreams-linux-steamdeck-x64.tar.gz (with Steam Deck Artwork, Metadata & Auto-Installer!)
         run: |
           mkdir -p dist_linux
           cp build/ChristmasDreams dist_linux/ChristmasDreams
           cp README.md LICENSE NOTICE dist_linux/
-          chmod +x dist_linux/ChristmasDreams
-          tar -czf ChristmasDreams-linux-steamdeck-x64.tar.gz -C dist_linux ChristmasDreams README.md LICENSE NOTICE
+          cp linux/com.cdinteractive.ChristmasDreams.desktop dist_linux/
+          cp linux/com.cdinteractive.ChristmasDreams.metainfo.xml dist_linux/
+          cp linux/install_steam_deck.sh dist_linux/
+          python3 tools/gen_store_art.py dist_linux
+          chmod +x dist_linux/ChristmasDreams dist_linux/install_steam_deck.sh
+          tar -czf ChristmasDreams-linux-steamdeck-x64.tar.gz -C dist_linux \
+            ChristmasDreams install_steam_deck.sh \
+            com.cdinteractive.ChristmasDreams.desktop \
+            com.cdinteractive.ChristmasDreams.metainfo.xml \
+            steam_art README.md LICENSE NOTICE
 
       - name: Upload Linux / Steam Deck artifact
         uses: actions/upload-artifact@v4
@@ -423,8 +438,10 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (v1.0.1 — Whole-World Mexican Posada Piñata Party Overhaul!):**
-          * **Whole-World Mexican Posada Piñata Party ("¡Dale, Dale, Dale!"):** Shoot or touch any glowing **7-Point Star Piñata Switch** on `L1–L10` -> **THE ENTIRE WORLD'S WALLS, HOUSES, TOWERS & HEDGES SHAKE AND COLLAPSE FLAT INTO THE SNOW** (physically AND in the GPU vertex shader with zero ghost shadows!), the glittering 7-Point Star Piñata **drags overhead to the exact center of the world** over glowing Posada dance rings while **"¡Dale, Dale, Dale!"** (Track 14) plays across all 4 platforms, **EVERY SINGLE ENEMY IN THE WORLD** gathers in concentric rings dancing around the Piñata, **each weapon hit wildly whips, bounces, spins & cracks the Piñata** until it shatters into **ALL power-ups, candy, ammo, extra life, armor, jetpack & Utility Belt treasures**, gives you a dedicated **loot-grab window** to scoop everything up, and then grants **5 seconds of Invincibility** as **all enemies smoothly return to their original map posts** and the whole world rises safely back up!
+          **Highlights (v1.0.2 — Exact "¡Dale, Dale, Dale!" Partiture, In-Place Once-Per-Level Piñata Party & Full Cross-Platform Icons/Steam Deck Metadata!):**
+          * **Exact Sheet-Music "¡Dale, Dale, Dale!" Score:** Transcribed note-for-note from the traditional Mexican Posada partiture (Key of C, 4/4, *Alegremente* `q=92`, exact `[C] [F] [G] [C]` half-bar Mariachi brass & guitarrón harmony!).
+          * **In-Place Once-Per-Level Whole-World Piñata Party:** Zero disorienting player teleport! Hit any glowing **7-Point Star Piñata Switch** -> **THE ENTIRE WORLD'S WALLS COLLAPSE FLAT RIGHT AROUND YOU**, the glittering Piñata lowers right there over glowing Posada dance rings while EVERY enemy in the level dances around you, each weapon hit whips/spins/cracks it until it bursts into ALL power-ups/candy/extra life/jetpack/belt treasures, then **5s Invincibility** restores all enemies & walls — **strictly 1 unforgettable party per level**, after which the Piñata & switches disappear!
+          * **Full App Metadata, High-Res Icons & One-Command Steam Deck Installer:** Upgraded multi-resolution Gingerbread Hero + Star Piñata icons across **Windows** (`32/64/128px .ico`), **macOS** (`512px .icns` + `LSApplicationCategoryType` + copyright), **Android** (`xhdpi` + `xxxhdpi` 192px), and **Linux / Steam Deck** (live X11 `_NET_WM_ICON`, FreeDesktop `.desktop` + AppStream `.metainfo.xml`, full **Steam Library Cover/Hero/Logo/Header/Icon artwork**, and one-command `./install_steam_deck.sh` that auto-registers the Non-Steam shortcut & grid art!).
           * **Anti-Squish Moving Candy-Cane Elevators & Generous Ammo Economy:** Underside push-out + descent-cushion + ceiling-pinch protection prevents elevator squishing; bumped ammo caps (`180/60/32/18`), bigger pickup yields (`+40/+14/+8/+4`), faster crate respawns, extra corridor ammo crates on `L2–L10`, **converted enemies drop one-shot Gift Ammo packs**, and **Boss phase transitions burst out resupply drops**!
           * **12 Cinema Audio-Visual Masterpiece Tricks (M9):** **Swirling Demoscene Plasma Portals** inside Exit & Pac-Land arches, **Frozen Ice Rink Aurora & Fairy-Light Mirror Reflections**, **Cinema 4-Point Diffraction Starbursts**, **Dynamic Cozy Indoor Oven-Bounce GI vs. Polar Outdoor Snow-Bounce GI**, **Backlit Subsurface Translucent Glow + Curling Chimney Woodsmoke Plumes**, **Edge-Only Anamorphic Blast Prism Kick**, **Live Integrated 3D Physical Doppler**, **Winter Air High-Frequency Distance Absorption**, **Contextual Indoor Crackling Fireplace / Outdoor Arctic Breeze / 6DoF Crystal Cave Ambient Beds**, **Amiga Portamento Glides + 5.5 Hz Vibrato + Toy Woodblock Groove**, **Home Theater 52 Hz LFE Sub-Harmonic Octave Punch**, and **Tactile Empty-Click & Ascending Harp Glissando Cues**!
           * **Duke Nukem 3D Portable Holiday Utility Belt (v0.8.2) + Bold Hi-DPI 2D Crosshair (v0.8.1):** Stash Milk Flask (`0-100%`), Spring Boots, Treat Jars, Super Cocoa & Turbo Clocks (`G` cycle, `F` use, `H` quick-sip Milk, `D-Pad` on Gamepad, direct tap on Android) + Smart No-Waste-at-100% pickup protection!

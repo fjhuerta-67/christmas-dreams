@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Christmas Dreams
+GenericName=Procedural 3D Holiday Adventure
+Comment=CDInteractive — 100% Procedural Toy-Story CGI x Demoscene FPS & 6DoF Shooter with Mexican Posada Pinata Party (< 1 MB!)
+Exec=ChristmasDreams
+Icon=com.cdinteractive.ChristmasDreams
+Terminal=false
+Categories=Game;ActionGame;Shooter;
+Keywords=Christmas;Holiday;FPS;6DoF;Shooter;Demoscene;Pinata;CDInteractive;
+StartupWMClass=ChristmasDreams
+PrefersNonDefaultGPU=true

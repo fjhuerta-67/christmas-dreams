@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.cdinteractive.ChristmasDreams</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Christmas Dreams</name>
+  <summary>Procedural 3D Holiday FPS &amp; 6DoF Shooter under 1 MB</summary>
+  <developer id="com.cdinteractive">
+    <name>CDInteractive (Javier Huerta)</name>
+  </developer>
+  <description>
+    <p>
+      Christmas Dreams is a 100% procedural 3D holiday adventure blending Toy-Story CGI warmth
+      with Commodore 64 / Amiga demoscene tricks — 10 handcrafted campaign levels across On-Foot FPS
+      and Pure-6DoF Descent-style Pterodactyl flight, Ultra-Secret Pac-Land mazes, Whole-World
+      Mexican Posada Pinata Parties ("Dale, Dale, Dale!"), 48 kHz Dolby Atmos / HRTF audio, and
+      16-player Internet/LAN PartyMatch — all packed into a tiny native Vulkan executable under 1 MB.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.cdinteractive.ChristmasDreams.desktop</launchable>
+  <url type="homepage">https://github.com/fjhuerta-67/christmas-dreams</url>
+  <url type="bugtracker">https://github.com/fjhuerta-67/christmas-dreams/issues</url>
+  <categories>
+    <category>Game</category>
+    <category>ActionGame</category>
+    <category>Shooter</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.2" date="2026-12-19">
+      <description>
+        <p>Whole-world in-place Mexican Posada Pinata Party with exact "Dale, Dale, Dale!" sheet-music score, once-per-level Pinata, and complete Steam Deck metadata &amp; artwork.</p>
+      </description>
+    </release>
+  </releases>
+</component>
