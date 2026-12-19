@@ -2542,4 +2542,83 @@ void sculpt_chimney_smoke(
     }
 }
 
+void sculpt_explosive_barrel(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_pos,
+    bool is_seismic,
+    bool igniting,
+    f32 hit_flash,
+    f32 sim_time) {
+    // Festive Doom Chain-Reaction Holiday Firecracker Barrel vs. Armored Seismic TNT Keg (Mag 9.5 Earthquake)!
+    const f32 rad = is_seismic ? 0.64f : 0.48f;
+    const f32 h   = is_seismic ? 1.56f : 1.24f;
+    const f32 pulse = 0.5f + 0.5f * std::sin(sim_time * (igniting ? 32.0f : (is_seismic ? 7.5f : 5.2f)));
+    const f32 wobble = igniting ? (std::sin(sim_time * 48.0f) * 0.08f) : 0.0f;
+    Vec3 p = base_pos + Vec3{wobble, 0.0f, -wobble * 0.7f};
+
+    Vec3 body_col = is_seismic ? Vec3{0.18f, 0.15f, 0.20f} : Vec3{0.92f, 0.10f, 0.16f};
+    Vec3 band_col = is_seismic ? Vec3{1.00f, 0.78f, 0.12f} : Vec3{0.98f, 0.82f, 0.20f};
+    if (hit_flash > 0.05f || igniting) {
+        f32 f = max_val(hit_flash, igniting ? (0.45f + 0.55f * pulse) : 0.0f);
+        body_col = lerp(body_col, {1.0f, 0.96f, 0.72f}, f);
+    }
+    const f32 body_em = igniting ? (3.5f + 3.0f * pulse) : (hit_flash * 2.4f + (is_seismic ? 0.35f : 0.15f));
+
+    // Main octagonal barrel drum + top/bottom dark-brass reinforcement hoops!
+    mesh_add_cylinder(verts, indices, p, p + Vec3{0.0f, h, 0.0f}, rad, rad, 10, body_col,
+                      is_seismic ? MAT_ORNAMENT_BRASS : MAT_TOY_ENAMEL, body_em);
+    for (f32 frac : {0.14f, 0.50f, 0.86f}) {
+        f32 y0 = p.y + h * frac - 0.07f;
+        f32 y1 = p.y + h * frac + 0.07f;
+        f32 br = rad + (is_seismic ? 0.055f : 0.035f);
+        f32 bem = (frac == 0.50f) ? (is_seismic ? (2.8f + pulse * 2.8f) : (0.9f + pulse * 0.9f)) : 0.35f;
+        Vec3 c = (frac == 0.50f) ? band_col : Vec3{0.26f, 0.22f, 0.18f};
+        mesh_add_cylinder(verts, indices, {p.x, y0, p.z}, {p.x, y1, p.z}, br, br, 10, c, MAT_ORNAMENT_BRASS, bem);
+    }
+
+    // Glowing Fuse / Seismic Detonator Beacon Cap on top so players recognize explosive kegs at a glance!
+    Vec3 top = p + Vec3{0.0f, h, 0.0f};
+    if (is_seismic) {
+        // Armored Detonator Dome + pulsing amber/crimson seismic hazard ring!
+        mesh_add_cylinder(verts, indices, top, top + Vec3{0.0f, 0.22f, 0.0f}, rad * 0.58f, rad * 0.42f, 8,
+                          {0.98f, 0.72f, 0.12f}, MAT_ORNAMENT_BRASS, 1.2f);
+        mesh_add_sphere(verts, indices, top + Vec3{0.0f, 0.30f, 0.0f}, {0.22f, 0.22f, 0.22f}, 8, 5,
+                        {1.0f, 0.22f + pulse * 0.55f, 0.06f}, MAT_ORNAMENT_BRASS, 4.8f + pulse * 4.5f, -2.0f);
+        mesh_add_torus_ring(verts, indices, p + Vec3{0.0f, h * 0.50f, 0.0f}, {1, 0, 0}, {0, 0, 1},
+                            rad + 0.14f, 0.055f, 12, 4, {1.0f, 0.62f, 0.10f}, MAT_ORNAMENT_BRASS, 3.6f + pulse * 2.8f);
+    } else {
+        // Classic Holiday Firecracker braided fuse cord + lively yellow-orange spark!
+        Vec3 fuse_tip = top + Vec3{std::sin(sim_time * 9.0f) * 0.06f, 0.34f, std::cos(sim_time * 8.0f) * 0.06f};
+        mesh_add_cylinder(verts, indices, top, fuse_tip, 0.055f, 0.04f, 6, {0.95f, 0.88f, 0.68f}, MAT_VELVET_WOOL, 0.2f);
+        f32 sr = 0.11f + pulse * 0.07f;
+        mesh_add_sphere(verts, indices, fuse_tip, {sr, sr, sr}, 6, 4,
+                        {1.0f, 0.84f, 0.22f}, MAT_ORNAMENT_BRASS, 5.2f + pulse * 4.0f, -2.0f);
+    }
+}
+
+void sculpt_teleporter_pad(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    bool is_destination_tint,
+    f32 sim_time) {
+    // Classic Doom Glowing Star Teleporter Gate: brass octagonal rim + swirling demoscene plasma disk + rising energy rings!
+    const Vec3 tint = is_destination_tint ? Vec3{0.22f, 0.92f, 1.00f} : Vec3{0.18f, 1.00f, 0.58f};
+    const f32  rad  = 1.48f;
+    mesh_add_cylinder(verts, indices, pos, pos + Vec3{0.0f, 0.14f, 0.0f}, rad + 0.14f, rad + 0.06f, 8,
+                      {0.96f, 0.78f, 0.22f}, MAT_ORNAMENT_BRASS, 0.65f);
+    // Swirling floor plasma portal (reuses existing rough_hint=-4.0f spiral plasma shader!)
+    sculpt_plasma_portal(verts, indices, pos + Vec3{0.0f, 0.18f, 0.0f}, {1, 0, 0}, {0, 0, 1}, rad * 0.90f, tint);
+    // Two staggered levitating shimmer rings climbing upward like a classic Doom teleport column!
+    for (int k = 0; k < 2; ++k) {
+        f32 phase = std::fmod(sim_time * 0.95f + static_cast<f32>(k) * 0.50f, 1.0f);
+        f32 ry    = 0.26f + phase * 2.25f;
+        f32 rr    = rad * (0.86f - phase * 0.30f);
+        f32 em    = (1.0f - phase * 0.65f) * 5.2f;
+        mesh_add_torus_ring(verts, indices, pos + Vec3{0.0f, ry, 0.0f}, {1, 0, 0}, {0, 0, 1},
+                            rr, 0.055f, 12, 4, tint, MAT_ORNAMENT_BRASS, em);
+    }
+}
+
 }  // namespace cd

@@ -509,4 +509,22 @@ void prop_add_candy_windmill(
     f32 height,
     f32 yaw_rad);
 
+// Classic Doom Chain-Reaction Holiday Firecracker Barrel & Armored Seismic TNT Keg!
+void sculpt_explosive_barrel(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& base_pos,
+    bool is_seismic,
+    bool igniting,
+    f32 hit_flash,
+    f32 sim_time);
+
+// Classic Doom Swirling North-Pole Star Teleporter Pad!
+void sculpt_teleporter_pad(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& pos,
+    bool is_destination_tint,
+    f32 sim_time);
+
 }  // namespace cd

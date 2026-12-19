@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.6" date="2026-12-19">
+      <description>
+        <p>The DOOM &amp; Seismic Chaos Update: Option 1B one-shot ultra-cool campaign specials, shootable chain-reaction Holiday Firecracker Barrels, hidden Armored Seismic TNT Kegs (blast with Confetti Grenade [4] or Whipped Cream BFG [5] for a 14s Magnitude 9.5 Whole-World Earthquake dropping every wall with key grabs enabled!), classic Doom Monster Infighting, Doom Pain-Chance Flinch, Quake/Doom Confetti Rocket-Jumping, and Swirling Star Teleporter Pads with instant Telefrags.</p>
+      </description>
+    </release>
     <release version="1.0.5" date="2026-12-19">
       <description>
         <p>Unblocked Level 1 Yellow/Gold Key house (widened District 6 flank clearances with open N/S/W/E doors and permanent BFS reachability tests across all 10 levels), upgraded Doom Automap to classic explored-only Fog-of-War hiding uncollected keys, and added Option B Quake-3/Toy-Story curved architecture (true round enterable igloos, arched doorways, turret corners, circular L2/L7/L10 arenas, and vaulted 6DoF crystal tunnels).</p>

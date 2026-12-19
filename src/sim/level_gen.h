@@ -97,6 +97,19 @@ struct CrackWallSpawn {
     char       label[36]     = {};
 };
 
+struct BarrelSpawn {
+    Vec3 pos;
+    bool is_seismic = false;  // false = Holiday Firecracker Barrel (chain-react!), true = Armored Seismic TNT Keg (Grenade [4] / BFG [5] -> Mag 9.5 Earthquake!)
+};
+
+struct TeleporterSpawn {
+    Vec3 src_pos;
+    Vec3 dst_pos;
+    f32  dst_yaw = 0.0f;
+    bool two_way = true;
+    char label[32] = {};
+};
+
 struct LevelData {
     u32                           level_index    = 1;  // 1..10 main worlds, 11 = Ultra-Secret Pac-Man Maze!
     LevelMode                     mode           = LevelMode::OnFootFPS;
@@ -120,6 +133,8 @@ struct LevelData {
     std::vector<ElevatorSpawn>    elevators;
     std::vector<IcePatchSpawn>    ice_patches;
     std::vector<CrackWallSpawn>   crack_walls;
+    std::vector<BarrelSpawn>      barrels;       // Doom Chain-Reaction Holiday Barrels & Armored Seismic TNT Kegs!
+    std::vector<TeleporterSpawn>  teleporters;   // Doom Swirling North-Pole Star Teleporter Pads (+ Instant Telefrag!)
     std::vector<Vec3>             chimney_tops;  // M9 Cozy curling chimney woodsmoke emitters!
     Vec3                          map_piece_pos  = {0.0f, 0.0f, 0.0f};
     bool                          has_map_piece  = false;

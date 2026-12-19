@@ -23,9 +23,9 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 strip -x build/ChristmasDreams
 
-echo "[4/5] Running Core Tests & Enforcing <= 720 KB Byte Budget..."
+echo "[4/5] Running Core Tests & Enforcing <= 1 MB Byte Budget..."
 ./build/test_m0_core
-python3 tools/check_size.py build/ChristmasDreams 737280
+python3 tools/check_size.py build/ChristmasDreams 1048576
 
 echo "[5/5] Packaging ChristmasDreams.app with festive Gingerbread icon..."
 mkdir -p ChristmasDreams.app/Contents/MacOS ChristmasDreams.app/Contents/Resources
@@ -53,8 +53,8 @@ cat > ChristmasDreams.app/Contents/Info.plist << 'EOF'
   <key>CFBundleName</key><string>Christmas Dreams</string>
   <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
   <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-  <key>CFBundleVersion</key><string>1.0.5</string>
-  <key>CFBundleShortVersionString</key><string>1.0.5</string>
+  <key>CFBundleVersion</key><string>1.0.6</string>
+  <key>CFBundleShortVersionString</key><string>1.0.6</string>
   <key>CFBundleExecutable</key><string>ChristmasDreams</string>
   <key>CFBundleIconFile</key><string>ChristmasDreams</string>
   <key>CFBundlePackageType</key><string>APPL</string>

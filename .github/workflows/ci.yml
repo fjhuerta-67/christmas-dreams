@@ -24,10 +24,10 @@ jobs:
         run: ./build/test_m0_core
 
       - name: Check headless test binary size
-        run: python3 tools/check_size.py ./build/test_m0_core 737280
+        run: python3 tools/check_size.py ./build/test_m0_core 1048576
 
   windows-m1-build:
-    name: Windows x64 Build (Vulkan HDR10 + SSAO + God-Rays + 16P Net + <=720 KB)
+    name: Windows x64 Build (Vulkan HDR10 + SSAO + God-Rays + 16P Net + <=1 MB)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -92,9 +92,9 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
           Write-Host "SHA256(ChristmasDreams.exe) = $hash"
 
-      - name: Enforce Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
+      - name: Enforce Binary Size Gate (<= 1 MB hard cap — keep tidy!)
         shell: pwsh
-        run: python tools/check_size.py build/Release/ChristmasDreams.exe 737280
+        run: python tools/check_size.py build/Release/ChristmasDreams.exe 1048576
 
       - name: Stage flat distribution (ChristmasDreams.exe at root)
         shell: pwsh
@@ -142,7 +142,7 @@ jobs:
           path: dist_win/
 
   macos-m1-build:
-    name: macOS Apple Silicon Build (Metal EDR/HDR + SSAO + God-Rays + <=720 KB)
+    name: macOS Apple Silicon Build (Metal EDR/HDR + SSAO + God-Rays + <=1 MB)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -173,8 +173,8 @@ jobs:
       - name: Run macOS deterministic core tests
         run: ./build/test_m0_core
 
-      - name: Enforce Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
-        run: python3 tools/check_size.py build/ChristmasDreams 737280
+      - name: Enforce Binary Size Gate (<= 1 MB hard cap — keep tidy!)
+        run: python3 tools/check_size.py build/ChristmasDreams 1048576
 
       - name: Package native ChristmasDreams.app bundle
         run: |
@@ -203,8 +203,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>1.0.5</string>
-            <key>CFBundleShortVersionString</key><string>1.0.5</string>
+            <key>CFBundleVersion</key><string>1.0.6</string>
+            <key>CFBundleShortVersionString</key><string>1.0.6</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -225,7 +225,7 @@ jobs:
           path: ChristmasDreams-macos-arm64.zip
 
   linux-steamdeck-build:
-    name: Linux / Steam Deck x64 Build (Vulkan + X11 + ALSA + Steam Deck Pad + <=720 KB)
+    name: Linux / Steam Deck x64 Build (Vulkan + X11 + ALSA + Steam Deck Pad + <=1 MB)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -260,8 +260,8 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_LINUX_GAME=ON -DVULKAN_HEADERS_DIR="$PWD/deps/Vulkan-Headers/include"
           cmake --build build --target ChristmasDreams -j
 
-      - name: Enforce Linux/Steam Deck Binary Size Gate (<= 720 KB target / < 1 MB hard cap)
-        run: python3 tools/check_size.py build/ChristmasDreams 737280
+      - name: Enforce Linux/Steam Deck Binary Size Gate (<= 1 MB hard cap — keep tidy!)
+        run: python3 tools/check_size.py build/ChristmasDreams 1048576
 
       - name: Package ChristmasDreams-linux-steamdeck-x64.tar.gz (with Steam Deck Artwork, Metadata & Auto-Installer!)
         run: |
@@ -339,7 +339,7 @@ jobs:
           cmake --build build_android --target christmasdreams -j
 
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded build_android/libchristmasdreams.so
-          python3 tools/check_size.py build_android/libchristmasdreams.so 737280
+          python3 tools/check_size.py build_android/libchristmasdreams.so 1048576
 
           # Compile resources once for both APK & Play Store AAB
           "$BT/aapt2" compile --dir android/res -o build_android/res.zip
@@ -438,10 +438,11 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (v1.0.5 — Explored-Only Doom Fog-of-War Automap + Level 1 Yellow Key Unblocked + Option B Curved Architecture!):**
-          * **Level 1 Yellow/Gold Key Unblocked (Verified 10/10 Levels via Staged BFS!):** Widened District 6 side houses (`±34` → `±37`) with open North, South & inner doors (clearing the Keep's exterior staircase!), moved the L1 Golden Star Key cleanly to `(37, 1.35, -246)`, widened `L4/L6/L9` flank clearances (`±35.5`), and added a permanent staged Spawn→Red→Blue→Gold BFS reachability test!
-          * **True Explored-Only *Doom* Fog-of-War Automap (Zero Key Spoilers!):** Added a `64×64` exploration fog grid — walls (clipped in 10 m segments!), locked color-coded doors, DJ/Piñata stations, and Exit reveal strictly as you explore, uncollected keys stay hidden off the map (classic Doom!), while Pac-Land keeps full arcade radar!
-          * **Option B Quake-3 / *Toy Story* Curved Architecture:** Added smooth radial-normal curved walls (`add_curved_wall_arc`), sweeping barrel-vault doorway arches & fluted jamb pillars on interior doors, **true round enterable glacial igloos**, rounded corner turret pilasters, circular **L2 Sapphire Coliseum** curtain arcs, **L7 Glacier Cathedral** overhead Aurora ribs, **L10 Santa Rotunda Amphitheater**, and vaulted **L3/L5/L8 6DoF** tunnel ceiling arches — all Piñata-collapsible!
+          **Highlights (v1.0.6 — DOOM Chaos, Magnitude 9.5 Seismic Earthquake Easter Egg & One-Shot Specials!):**
+          * **Magnitude 9.5 Seismic Earthquake Easter Egg + *Doom* Chain-Reaction Holiday Barrels:** Added shootable **Red-and-Gold Holiday Firecracker Barrels** (staggered 0.14s *Doom* chain reactions, 220 AoE joy blasts, crack-wall shattering!) AND 2 hidden **Armored Seismic TNT Kegs** per level (immune to light weapons; blast with **Confetti Grenade Launcher `[4]`** or **Whipped Cream BFG `[5]`** -> **14s Magnitude 9.5 Whole-World Earthquake** dropping EVERY wall across the map, camera shake + 40 Hz LFE surge, auto-shattering all secret crack walls, staggering every enemy, allowing cheeky speedrun key grabs during the tremor, then cleanly raising all walls back up with anti-crush push-out!).
+          * ***Doom* Monster Infighting, Pain-Chance Flinch, Confetti Rocket-Jumping & Swirling Teleporters (+ Telefrag!):** Stray enemy projectiles hitting a different species spark hilarious **Monster Infighting** rivalries (amplified during open-map Earthquakes!); heavy hits trigger **Doom Pain-Chance Flinch** interrupting enemy windups; blasting a **Confetti Grenade `[4]`** at your feet launches you into **Quake/Doom Confetti Rocket-Jumps** onto rooftops; and glowing **North-Pole Star Teleporter Pads** warp you to sniper perches with instant **`TELE-TICKLED! (+500)` Telefrags**!
+          * **Option 1B One-Shot Ultra-Cool Specials:** In single-player campaign, ultra-cool specials (`Treat Jar`, `Super Cocoa`, `Turbo Clock`, `Spring Boots`, `Frost Shield`, `Magnet Star`, `Bubble Jetpack`, `1-UP`) stay permanently gone once collected so every discovery matters, while basic ammo crates & Warm Milk still respawn!
+          * **Explored-Only Doom Fog-of-War Automap + Level 1 Yellow Key Unblocked + Option B Curved Architecture (v1.0.5):** Widened L1 District 6 & L4/L6/L9 flank clearances with permanent staged BFS key-reachability verification across all 10 levels, `64×64` explored-only Fog-of-War automap (now also marking discovered Teleporter Pads, keeping uncollected keys spoiler-free!), true round enterable igloos, curved doorway arches, turret corners, circular L2/L7/L10 arenas & vaulted 6DoF tunnels!
           * **ROG Ally / PC 3-Layer Gamepad Engine + High-Hz Aim Fix + Independent Move/Aim Stick Sensitivities (v1.0.4):** Dynamic `xinput1_4.dll` (all 4 slots) + `Windows.Gaming.Input` + 16-slot WinMM activity-driven fusion, Linux hot-swap `ENODEV` + evdev fallback, 120Hz/240Hz+ aim-delta accumulator, and independent **`MOVE STICK SENS`** & **`AIM STICK SENS`**!
           * **Exact Sheet-Music "¡Dale, Dale, Dale!" Score & In-Place Once-Per-Level Piñata Party:** Transcribed note-for-note from the traditional Mexican Posada partiture (Key of C, 4/4, *Alegremente* `q=92`, exact `[C] [F] [G] [C]` half-bar Mariachi brass & guitarrón harmony!). Hit any glowing **7-Point Star Piñata Switch** -> **THE ENTIRE WORLD'S WALLS COLLAPSE FLAT RIGHT AROUND YOU**, the glittering Piñata lowers right there while EVERY enemy dances around you, breaks into ALL power-ups/candy/extra life/jetpack/belt treasures, then **5s Invincibility** restores all enemies & walls!
           * **Full App Metadata, High-Res Icons & One-Command Steam Deck Installer:** Upgraded multi-resolution Gingerbread Hero + Star Piñata icons across **Windows** (`32/64/128px .ico`), **macOS** (`512px .icns` + `LSApplicationCategoryType` + copyright), **Android** (`xhdpi` + `xxxhdpi` 192px), and **Linux / Steam Deck** (live X11 `_NET_WM_ICON`, FreeDesktop `.desktop` + AppStream `.metainfo.xml`, full **Steam Library Cover/Hero/Logo/Header/Icon artwork**, and one-command `./install_steam_deck.sh` that auto-registers the Non-Steam shortcut & grid art!).

@@ -2622,8 +2622,25 @@ void build_hud_and_menu_ui(
         }
     }
 
+    // M10.3 Magnitude 9.5 Seismic Earthquake Meter (shows live countdown while every wall in the world is dropped!)
+    if (world.quake_timer > 0.0f && world.pinata_phase == PinataPhase::Idle && !ui_state.menu_open) {
+        f32 by = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        f32 qr = clamp_val(world.quake_timer / 14.0f, 0.0f, 1.0f);
+        f32 pulse = 0.5f + 0.5f * std::sin(world.sim_time * 16.0f);
+        ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+                      1.00f, 0.42f + 0.42f * pulse, 0.10f, 0.98f,
+                      0.14f, 0.04f, 0.02f, 0.90f);
+        ui.quad(0.207f, by + 0.030f, 0.586f * qr, 0.023f,
+                1.00f, 0.24f + 0.56f * qr, 0.10f, 0.96f);
+        std::snprintf(buf, sizeof(buf),
+                      (world.quake_timer > 1.6f) ? "MAGNITUDE 9.5 EARTHQUAKE! WALLS DROPPED! (%.1FS)"
+                                                 : "AFTERSHOCK! WORLD WALLS RISING BACK UP! (%.1FS)",
+                      world.quake_timer);
+        ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.94f, 0.48f);
+    }
+
     // Dramatic Top-Screen Boss Life/Joy Meter for L2 Giant Pterodactyl & L10 3-Phase Santa Final Boss!
-    if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open && world.pinata_phase == PinataPhase::Idle) {
+    if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open && world.pinata_phase == PinataPhase::Idle && world.quake_timer <= 0.0f) {
         f32 rem = clamp_val(1.0f - (boss->joy / max_val(boss->max_joy, 1.0f)), 0.0f, 1.0f);
         f32 by  = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
         ui.box_framed(0.24f, by, 0.52f, 0.056f, 0.0035f, 1.0f, 0.82f, 0.22f, 0.96f, 0.07f, 0.03f, 0.08f, 0.88f);
@@ -3054,6 +3071,21 @@ void build_hud_and_menu_ui(
             to_map(ld.closed_box.min.x, ld.closed_box.min.z, x0, y0);
             to_map(ld.closed_box.max.x, ld.closed_box.max.z, x1, y1);
             ui.quad(x0 - 0.002f, y0 - 0.002f, max_val(x1 - x0, 0.006f) + 0.004f, max_val(y1 - y0, 0.006f) + 0.004f, col.x, col.y, col.z, 1.0f);
+        }
+        // Discovered Doom Swirling Teleporter Pads (ONLY inside explored territory!)
+        for (const auto& tp : world.level.teleporters) {
+            if (world.is_automap_explored(tp.src_pos.x, tp.src_pos.z)) {
+                f32 tx, ty;
+                to_map(tp.src_pos.x, tp.src_pos.z, tx, ty);
+                ui.dot(tx, ty, 0.0072f, 0.18f, 1.00f, 0.62f, 1.0f);
+                ui.dot(tx, ty, 0.0036f, 0.98f, 0.92f, 0.34f, 1.0f);
+            }
+            if (world.is_automap_explored(tp.dst_pos.x, tp.dst_pos.z)) {
+                f32 tx, ty;
+                to_map(tp.dst_pos.x, tp.dst_pos.z, tx, ty);
+                ui.dot(tx, ty, 0.0072f, 0.20f, 0.94f, 1.00f, 1.0f);
+                ui.dot(tx, ty, 0.0036f, 0.98f, 0.92f, 0.34f, 1.0f);
+            }
         }
         // Discovered Bubble-Blower Jetpacks & Interactive Party Stations (ONLY inside explored territory; uncollected Keys stay hidden — no spoilers!)
         for (const auto& pk : world.pickups) {

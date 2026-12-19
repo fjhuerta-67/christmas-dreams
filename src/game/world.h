@@ -69,6 +69,9 @@ struct TargetEntity {
     u8           armor_tier      = 0u;     // 0=None, 1=Tin Plate (L3-5), 2=Glacial Ice Mail (L6-8), 3=Royal Gold Plate (L9-10)!
     bool         is_ally          = false;
     bool         alerted          = false;  // Starts false (RoomGuard) until LOS or loud-weapon P_NoiseAlert!
+    i32          infight_target   = -1;     // Classic Doom Monster Infighting rival index (-1 = targeting player)!
+    f32          infight_timer    = 0.0f;   // Remaining grudge duration against rival enemy
+    f32          boss_flinch_cd   = 0.0f;   // Prevents bosses from being permanently stun-locked by Doom pain flinch!
     Vec3         pinata_saved_pos{};        // Original map position restored after Pinata Party!
     bool         pinata_has_saved = false;
 };
@@ -84,7 +87,18 @@ struct ProjectileEntity {
     f32            power      = 10.0f;  // Crumb nibble if enemy, Joy boost if Ally!
     f32            ttl        = 3.5f;
     i32            owner_id   = -1;
+    CastKind       owner_kind = CastKind::CandyCane;
     bool           from_ally  = false;
+};
+
+struct BarrelEntity {
+    Vec3 pos;
+    f32  hp         = 35.0f;
+    f32  fuse_timer = 0.0f;
+    f32  hit_flash  = 0.0f;
+    bool is_seismic = false;  // Armored Seismic TNT Keg (Grenade [4] or BFG [5] -> Mag 9.5 Earthquake!)
+    bool igniting   = false;  // Brief staggered Doom chain-reaction fuse before detonation!
+    bool exploded   = false;
 };
 
 struct PickupEntity {
@@ -313,6 +327,20 @@ struct GameWorld {
     bool        pinata_colliders_restored = true;
     bool        pinata_used_in_level      = false;  // Strictly 1 Pinata Party per level; disappears once used!
 
+    // M10.3 Doom Chain-Reaction Holiday Barrels, Magnitude 9.5 Seismic Earthquake Easter Egg, Infighting & Teleporters!
+    std::vector<BarrelEntity> barrels;
+    f32  quake_timer              = 0.0f;   // Active Magnitude 9.5 Earthquake duration (counts 14s -> 0s)
+    f32  quake_collapse_t         = 0.0f;   // Smooth [0..1] world wall collapse during Earthquake
+    f32  quake_shake              = 0.0f;   // Decaying screen tremor intensity
+    f32  quake_rumble_cd          = 0.0f;   // Periodic LFE aftershock rumble timer
+    bool quake_colliders_restored = true;
+    f32  teleport_cd              = 0.0f;
+    f32  infight_banner_cd        = 0.0f;
+    f32  rjump_banner_cd          = 0.0f;
+    u32  barrels_exploded         = 0u;
+    u32  telefrags_count          = 0u;
+    u32  infights_triggered       = 0u;
+
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
     bool campaign_victory    = false;  // Set when Santa Claus (L10) is befriended -> triggers Cartoon Ending!
@@ -410,8 +438,13 @@ struct GameWorld {
     bool use_belt_slot(BeltSlot slot, const Config& cfg);
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
     bool pinata_active() const { return pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Loot; }
+    bool quake_active() const { return quake_timer > 0.0f; }
+    f32  world_collapse_t() const { return max_val(pinata_collapse_t, quake_collapse_t); }
     void start_pinata_party(const Vec3& center, f32 anchor_y);
     void whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player);
+    void start_earthquake(const Vec3& epicenter);
+    bool damage_barrel(std::size_t idx, f32 dmg, WeaponSlot weapon, const Vec3& hit_pos, bool from_chain = false);
+    void detonate_barrel(std::size_t idx);
     void spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata_drop = false);
     void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;

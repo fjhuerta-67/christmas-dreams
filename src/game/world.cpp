@@ -219,6 +219,26 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     crack_hp.assign(level.crack_walls.size(), 100.0f);
     crack_broken.assign(level.crack_walls.size(), false);
+    barrels.clear();
+    barrels.reserve(level.barrels.size());
+    for (const auto& bs : level.barrels) {
+        BarrelEntity be{};
+        be.pos        = bs.pos;
+        be.hp         = bs.is_seismic ? 100.0f : 35.0f;
+        be.is_seismic = bs.is_seismic;
+        barrels.push_back(be);
+    }
+    quake_timer              = 0.0f;
+    quake_collapse_t         = 0.0f;
+    quake_shake              = 0.0f;
+    quake_rumble_cd          = 0.0f;
+    quake_colliders_restored = true;
+    teleport_cd              = 0.0f;
+    infight_banner_cd        = 0.0f;
+    rjump_banner_cd          = 0.0f;
+    barrels_exploded         = 0u;
+    telefrags_count          = 0u;
+    infights_triggered       = 0u;
     jump_pad_cd      = 0.0f;
     on_ice_now       = false;
     rumble_low       = 0.0f;
@@ -382,6 +402,15 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     elev_prev_y.clear();
     crack_hp.clear();
     crack_broken.clear();
+    barrels.clear();
+    quake_timer              = 0.0f;
+    quake_collapse_t         = 0.0f;
+    quake_shake              = 0.0f;
+    quake_rumble_cd          = 0.0f;
+    quake_colliders_restored = true;
+    teleport_cd              = 0.0f;
+    infight_banner_cd        = 0.0f;
+    rjump_banner_cd          = 0.0f;
     jump_pad_cd = 0.0f;
     on_ice_now  = false;
     rumble_low  = 0.0f;
@@ -1445,6 +1474,62 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             pickup_banner_timer = 2.8f;
         }
     }
+
+    // M10.3 MAGNITUDE 9.5 SEISMIC EARTHQUAKE EASTER EGG (Every wall drops flat -> open-map chaos + key grabs -> walls rumble back up!)
+    teleport_cd       = max_val(0.0f, teleport_cd       - kSimDt);
+    infight_banner_cd = max_val(0.0f, infight_banner_cd - kSimDt);
+    rjump_banner_cd   = max_val(0.0f, rjump_banner_cd   - kSimDt);
+    quake_rumble_cd   = max_val(0.0f, quake_rumble_cd   - kSimDt);
+    quake_shake       = max_val(0.0f, quake_shake       - kSimDt * 0.72f);
+    if (quake_timer > 0.0f) {
+        quake_timer = max_val(0.0f, quake_timer - kSimDt);
+        if (quake_timer > 1.6f) {
+            quake_collapse_t = min_val(1.0f, quake_collapse_t + kSimDt * 1.30f);
+            // Ongoing seismic tremor while walls are dropping, plus periodic LFE aftershocks!
+            if (quake_collapse_t < 0.99f) quake_shake = max_val(quake_shake, 0.58f);
+            if (quake_rumble_cd <= 0.0f) {
+                quake_rumble_cd = 2.8f;
+                quake_shake     = max_val(quake_shake, 0.34f);
+                add_rumble(0.55f, 0.25f);
+                emit_sfx(SfxKind::WallCrumble, player_pos, {}, 0.72f, 0.68f, true);
+            }
+        } else if (quake_timer > 0.0f) {
+            // Final 1.6s: whole world's walls smoothly rumble back up!
+            quake_collapse_t = clamp_val(quake_timer / 1.6f, 0.0f, 1.0f);
+            quake_shake      = max_val(quake_shake, 0.42f);
+            add_rumble(0.45f, 0.25f);
+        } else if (!quake_colliders_restored) {
+            quake_collapse_t         = 0.0f;
+            quake_colliders_restored = true;
+            rebuild_active_colliders();
+            // 3-pass anti-crush safety push-out so neither player nor any enemy can get trapped inside a rising wall!
+            for (int pass = 0; pass < 3; ++pass) {
+                for (const auto& box : active_colliders) {
+                    Vec3 n{};
+                    if (level.mode == LevelMode::OnFootFPS) push_sphere_out_of_aabb(fps.pos, fps.radius, box, n);
+                    else                                    push_sphere_out_of_aabb(dof6.pos, dof6.radius, box, n);
+                    for (auto& tg : targets) {
+                        if (!tg.is_ally && tg.patrol_amp > 0.01f) push_sphere_out_of_aabb(tg.pos, tg.radius, box, n);
+                    }
+                }
+            }
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "AFTERSHOCK OVER! WALLS RESTORED!");
+            pickup_banner_timer = 2.6f;
+        }
+    }
+
+    // M10.3 Step Doom Chain-Reaction Holiday Barrels & Seismic TNT Keg Fuses!
+    for (std::size_t bi = 0; bi < barrels.size(); ++bi) {
+        auto& b = barrels[bi];
+        if (b.exploded) continue;
+        b.hit_flash = max_val(0.0f, b.hit_flash - kSimDt * 4.5f);
+        if (b.igniting) {
+            b.fuse_timer -= kSimDt;
+            if (b.fuse_timer <= 0.0f) {
+                detonate_barrel(bi);
+            }
+        }
+    }
     // Howling swirling Polar Wind across Atmos surround & ceiling height channels during Blizzard Snowstorm!
     if (fx_snow_timer > 0.0f && blizzard_wind_cd <= 0.0f) {
         f32 ang = sim_time * 1.9f;
@@ -1606,20 +1691,20 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
                 case PickupKind::GoldenStarCookie:
                     lives = min_val(9, lives + 1);
-                    pk.respawn_timer = 0.0f;  // 1-UP stays collected in campaign
+                    pk.respawn_timer = 0.0f;  // Option 1B: Ultra-cool specials stay gone once collected!
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "GOLDEN STAR COOKIE! +1 EXTRA LIFE!");
                     break;
                 case PickupKind::SuperHotCocoa:
                     ++belt_cocoa;
                     auto_focus_belt(BeltSlot::SuperCocoa);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 45.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(150u, "STASHED COCOA!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SUPER COCOA (X%u)! PRESS [F] TO USE!", belt_cocoa);
                     break;
                 case PickupKind::UltimateTreatJar:
                     ++belt_treat_jar;
                     auto_focus_belt(BeltSlot::TreatJar);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 60.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(250u, "STASHED TREAT JAR!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TREAT JAR (X%u)! PRESS [F] FOR INVINCIBILITY!", belt_treat_jar);
                     break;
@@ -1627,7 +1712,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     bool first = !has_jetpack;
                     has_jetpack      = true;
                     fps.jetpack_fuel = 1.0f;
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 30.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot (jetpack soap auto-recharges on ground!)
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
                                   first ? "BUBBLE-BLOWER JETPACK FOUND! [J / AIR SPACE]"
                                         : "BUBBLE JETPACK SOAP REFILLED! 100%");
@@ -1635,27 +1720,27 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
                 case PickupKind::FrostShieldBell:
                     shield_meter = min_val(100.0f, shield_meter + 60.0f);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 35.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(250u, "FROST SHIELD!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "FROST JINGLE SHIELD! +60 ARMOR!");
                     break;
                 case PickupKind::RapidFireCandyClock:
                     ++belt_clock;
                     auto_focus_belt(BeltSlot::TurboClock);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 40.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(250u, "STASHED CLOCK!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TURBO CLOCK (X%u)! PRESS [F] FOR 2.1X FIRE!", belt_clock);
                     break;
                 case PickupKind::SpringBootsBox:
                     ++belt_boots;
                     auto_focus_belt(BeltSlot::SpringBoots);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 35.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(250u, "STASHED BOOTS!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SPRING BOOTS (X%u)! PRESS [F] TO SUPER-JUMP!", belt_boots);
                     break;
                 case PickupKind::MagnetStarCharm:
                     magnet_star_timer = max_val(magnet_star_timer, 15.0f);
-                    pk.respawn_timer = pk.one_shot ? 0.0f : 45.0f;
+                    pk.respawn_timer = 0.0f;  // Option 1B: One-shot campaign special!
                     add_score(300u, "MAGNET + 2X SCORE!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH STAR MAGNET! 15S LOOT PULL + 2X SCORE!");
                     break;
@@ -1824,8 +1909,81 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         trigger_hitmarker(false, false);
         add_rumble(0.20f, 0.42f);
         apply_joy(target, amt, push_from);
+        // Classic Doom Pain-Chance Flinch: heavy hits interrupt Windup (and Charges on Grenade/BFG)!
+        if (!target.is_ally && target.patrol_amp > 0.01f) {
+            const bool is_heavy = (w == WeaponSlot::ConfettiGrenadeLauncher || w == WeaponSlot::WhippedCreamLauncher);
+            const bool can_flinch_state = (target.ai_state == EnemyAiState::Windup) ||
+                                          (is_heavy && target.ai_state == EnemyAiState::Charge);
+            if (can_flinch_state) {
+                const bool is_boss = is_boss_cast(target.kind);
+                u32 chance = (w == WeaponSlot::ChristmasFlute) ? 15u
+                           : (w == WeaponSlot::CandyThrower)   ? 30u
+                           : (w == WeaponSlot::PartyPopper)    ? 65u : 100u;
+                if (is_boss) chance = (target.boss_flinch_cd <= 0.0f) ? (is_heavy ? 50u : 20u) : 0u;
+                u32 roll = static_cast<u32>((tick_count * 37u + static_cast<u64>(static_cast<u32>(hit_dist * 13.0f))) % 100u);
+                if (roll < chance) {
+                    target.ai_state        = EnemyAiState::Stunned;
+                    target.state_timer     = is_boss ? 0.32f : 0.46f;
+                    target.attack_cooldown = max_val(target.attack_cooldown, 0.72f);
+                    if (is_boss) target.boss_flinch_cd = 2.4f;
+                }
+            }
+        }
         return true;
     };
+
+    // Classic Doom Swirling North-Pole Star Teleporter Pads + Instant Telefrag ("TELE-TICKLED! +500")!
+    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret && teleport_cd <= 0.0f &&
+        pinata_phase == PinataPhase::Idle && !level.teleporters.empty()) {
+        auto try_teleport = [&](const Vec3& pad_p, const Vec3& dst_p, f32 dst_yaw, const char* lbl) -> bool {
+            f32 dx = player_pos.x - pad_p.x;
+            f32 dz = player_pos.z - pad_p.z;
+            if ((dx * dx + dz * dz) > 1.48f * 1.48f) return false;
+            if (std::fabs(player_pos.y - (pad_p.y + 0.90f)) > 1.65f) return false;
+
+            fps.pos     = {dst_p.x, dst_p.y + fps.radius + 0.12f, dst_p.z};
+            fps.vel     = {};
+            fps.yaw     = dst_yaw;
+            player_pos  = fps.pos;
+            player_aim_pos = fps.eye_position() - Vec3{0.0f, 0.16f, 0.0f};
+            prev_cam_pos  = curr_cam_pos  = fps.eye_position();
+            prev_body_pos = curr_body_pos = fps.pos;
+            teleport_cd   = 1.85f;
+            speed_warp    = max_val(speed_warp, 0.90f);
+            blast_kick    = max_val(blast_kick, 0.65f);
+            reveal_automap_around(dst_p.x, dst_p.z, 26.0f);
+            add_rumble(0.48f, 0.68f);
+            emit_sfx(SfxKind::HarpGlissando, dst_p, {}, 1.05f, 1.18f, true);
+            emit_sfx(SfxKind::SecretFlourish, dst_p, {}, 1.05f, 1.05f, true);
+            if (confetti_bursts.size() < 12u) {
+                confetti_bursts.push_back({dst_p + Vec3{0.0f, 1.2f, 0.0f}, 0.0f, 0.72f, static_cast<u32>(tick_count * 29u + 7u)});
+            }
+
+            // Instant Doom Telefrag on any hostile standing on the destination pad!
+            u32 frags = 0u;
+            for (auto& tg : targets) {
+                if (tg.is_ally) continue;
+                if (length(tg.pos - (dst_p + Vec3{0.0f, 0.85f, 0.0f})) <= 2.95f) {
+                    apply_joy(tg, tg.max_joy + 10.0f, dst_p);
+                    ++frags;
+                    ++telefrags_count;
+                    add_score(500u, "TELE-TICKLED!");
+                }
+            }
+            face_happy_timer    = 1.8f;
+            pickup_banner_timer = 2.8f;
+            if (frags > 0u) {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "TELE-TICKLED! INSTANT TELEFRAG! (+%u)", frags * 500u);
+            } else {
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "TELEPORTED: %s!", lbl[0] ? lbl : "NORTH POLE WARP");
+            }
+            return true;
+        };
+        for (const auto& tp : level.teleporters) {
+            if (try_teleport(tp.src_pos, tp.dst_pos, tp.dst_yaw, tp.label)) break;
+            if (tp.two_way && try_teleport(tp.dst_pos, tp.src_pos, tp.dst_yaw + kPi, tp.label)) break;
+        }
+    }
 
     auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
         if (invincible_timer > 0.0f || nibble_cooldown > 0.0f || pinata_phase != PinataPhase::Idle) return;
@@ -1848,7 +2006,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     auto spawn_proj = [&](ProjectileKind pk, const Vec3& p, const Vec3& v, f32 rad, f32 pow, i32 owner, bool ally) {
         if (projectiles.size() >= 64u) return;
-        projectiles.push_back({pk, p, v, rad, pow, 3.6f, owner, ally});
+        CastKind ok = (owner >= 0 && static_cast<std::size_t>(owner) < targets.size())
+                          ? targets[static_cast<std::size_t>(owner)].kind
+                          : CastKind::CandyCane;
+        projectiles.push_back({pk, p, v, rad, pow, 3.6f, owner, ok, ally});
     };
 
     const bool is_6dof_lvl = (level.mode == LevelMode::Flight6DoF);
@@ -1929,6 +2090,18 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         t.hit_flash       = max_val(0.0f, t.hit_flash - kSimDt * 4.5f);
         t.state_timer     = max_val(0.0f, t.state_timer - kSimDt);
         t.attack_cooldown = max_val(0.0f, t.attack_cooldown - kSimDt);
+        t.boss_flinch_cd  = max_val(0.0f, t.boss_flinch_cd - kSimDt);
+        if (t.infight_timer > 0.0f) {
+            t.infight_timer = max_val(0.0f, t.infight_timer - kSimDt);
+            if (t.infight_timer <= 0.0f) t.infight_target = -1;
+        }
+        if (t.infight_target >= 0) {
+            std::size_t ri = static_cast<std::size_t>(t.infight_target);
+            if (ri >= targets.size() || ri == i || targets[ri].is_ally) {
+                t.infight_target = -1;
+                t.infight_timer  = 0.0f;
+            }
+        }
 
         if (t.is_ally) {
             t.laugh_phase += kSimDt * 8.0f;
@@ -2009,7 +2182,12 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         // Keep stationary targets pinned for deterministic aiming tests (patrol_amp == 0.0f) or initial 0.7s spawn grace.
         if (t.patrol_amp <= 0.01f) continue;
 
-        Vec3 to_p = player_pos - t.pos;
+        // Classic Doom Monster Infighting: when feuding with a rival species, lock onto THEM instead of the player!
+        const bool is_infighting = (t.infight_target >= 0);
+        const Vec3 ai_target_pos = is_infighting ? targets[static_cast<std::size_t>(t.infight_target)].pos : player_pos;
+        const Vec3 ai_aim_pos    = is_infighting ? (targets[static_cast<std::size_t>(t.infight_target)].pos + Vec3{0.0f, 0.65f, 0.0f}) : player_aim_pos;
+
+        Vec3 to_p = ai_target_pos - t.pos;
         Vec3 flat_to_p{to_p.x, 0.0f, to_p.z};
         f32 dist_p = length(to_p);
         f32 flat_d = length(flat_to_p);
@@ -2166,21 +2344,21 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
 
-        bool in_squad = false;
-        for (u32 s = 0; s < max_squad_attackers; ++s) {
+        bool in_squad = is_infighting;
+        for (u32 s = 0; !in_squad && s < max_squad_attackers; ++s) {
             if (squad_i[s] == static_cast<i32>(i)) { in_squad = true; break; }
         }
         bool sees_player = in_squad ||
                            ((sim_time > 0.55f) && (dist_p < 7.2f) &&
                             (std::fabs(to_p.y) < (is_6dof_lvl ? 24.0f : 4.2f)) &&
-                            enemy_has_los(t.pos + Vec3{0, 0.75f, 0}, player_aim_pos, active_colliders));
+                            enemy_has_los(t.pos + Vec3{0, 0.75f, 0}, ai_aim_pos, active_colliders));
 
         if (t.ai_state == EnemyAiState::Stunned) {
             if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;
         } else if (t.ai_state == EnemyAiState::Windup) {
             if (t.state_timer <= 0.0f) {
                 if (t.kind == CastKind::GigglyElf) {
-                    Vec3 aim = normalize_or(player_aim_pos - (t.pos + Vec3{0, 0.65f, 0}), fdir);
+                    Vec3 aim = normalize_or(ai_aim_pos - (t.pos + Vec3{0, 0.65f, 0}), fdir);
                     spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.65f, 0} + fdir * 0.5f, aim * (17.5f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
                     t.ai_state        = EnemyAiState::Chase;
                     t.attack_cooldown = 2.4f / diff_aggro;
@@ -2263,6 +2441,21 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (slen > 0.02f) {
                 f32 cap = min_val(slen, 4.5f * kSimDt);
                 move_enemy_solid(t.pos, t.radius, step_v * (cap / slen), active_colliders, is_6dof_lvl);
+            }
+        }
+
+        // Monster Infighting melee clash (charging Penguins / Reindeer / CandyCanes bonk their rival!)
+        if (is_infighting && t.attack_cooldown <= 0.0f) {
+            auto& rival = targets[static_cast<std::size_t>(t.infight_target)];
+            if (!rival.is_ally && length(rival.pos - t.pos) < (t.radius + rival.radius + 0.65f)) {
+                f32 mdmg = (t.ai_state == EnemyAiState::Charge) ? 28.0f : 14.0f;
+                apply_joy(rival, mdmg, t.pos);
+                if (!rival.is_ally && rival.kind != t.kind) {
+                    rival.infight_target = static_cast<i32>(i);
+                    rival.infight_timer  = 10.0f;
+                    rival.alerted        = true;
+                }
+                t.attack_cooldown = 1.15f;
             }
         }
 
@@ -2372,11 +2565,44 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             whack_pinata(55.0f, pos, true);
         }
         // Confetti Grenade AoE shatters nearby Duke-3D Crackable Secret Walls immediately!
-        for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        for (std::size_t cw = 0; world_collapse_t() < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
             if (crack_broken[cw]) continue;
             Vec3 wc = (level.crack_walls[cw].box.min + level.crack_walls[cw].box.max) * 0.5f;
             if (length(wc - pos) <= kBlastR + 2.2f) {
                 damage_crack_wall(cw, 150.0f, pos);
+            }
+        }
+        // Confetti Grenade AoE detonates nearby Holiday Firecracker Barrels & Armored Seismic TNT Kegs!
+        for (std::size_t bi = 0; bi < barrels.size(); ++bi) {
+            if (barrels[bi].exploded) continue;
+            Vec3 bc = barrels[bi].pos + Vec3{0.0f, is_6dof_lvl ? 0.0f : 0.72f, 0.0f};
+            if (length(bc - pos) <= kBlastR + 2.0f) {
+                damage_barrel(bi, 160.0f, WeaponSlot::ConfettiGrenadeLauncher, pos);
+            }
+        }
+        // Classic Quake / Doom Confetti Rocket-Jumping! Blast at your feet to soar onto rooftops & sniper perches!
+        {
+            f32 pd = length(player_pos - pos);
+            if (!is_6dof_lvl && pd < 6.8f) {
+                f32 fall = clamp_val(1.0f - pd / 6.8f, 0.15f, 1.0f);
+                Vec3 away = player_pos - pos;
+                f32 hlen = std::sqrt(away.x * away.x + away.z * away.z);
+                Vec3 hdir = (hlen > 0.08f) ? Vec3{away.x / hlen, 0.0f, away.z / hlen} : Vec3{0.0f, 0.0f, 0.0f};
+                f32 boost_y = (11.8f + (fps.grounded ? 2.6f : 4.2f)) * fall;
+                fps.vel.x += hdir.x * (9.5f * fall);
+                fps.vel.z += hdir.z * (9.5f * fall);
+                fps.vel.y  = max_val(fps.vel.y + boost_y * 0.45f, boost_y);
+                fps.grounded = false;
+                if (boost_y >= 8.0f && rjump_banner_cd <= 0.0f) {
+                    rjump_banner_cd = 3.5f;
+                    speed_warp      = max_val(speed_warp, 0.60f);
+                    add_score(100u, "CONFETTI ROCKET JUMP!");
+                    std::snprintf(pickup_banner, sizeof(pickup_banner), "CONFETTI ROCKET JUMP! (+100)");
+                    pickup_banner_timer = 2.0f;
+                }
+            } else if (is_6dof_lvl && pd < 8.5f) {
+                f32 fall = clamp_val(1.0f - pd / 8.5f, 0.15f, 1.0f);
+                dof6.vel += normalize_or(player_pos - pos, {0.0f, 1.0f, 0.0f}) * (14.5f * fall);
             }
         }
         add_rumble(0.85f, 0.72f);
@@ -2434,12 +2660,52 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     break;
                 }
             }
+            for (std::size_t bi = 0; !remove && bi < barrels.size(); ++bi) {
+                if (barrels[bi].exploded) continue;
+                Vec3 bc = barrels[bi].pos + Vec3{0.0f, is_6dof_lvl ? 0.0f : (barrels[bi].is_seismic ? 0.80f : 0.64f), 0.0f};
+                f32 br  = barrels[bi].is_seismic ? 0.96f : 0.78f;
+                if (length(pr.pos - bc) <= (br + pr.radius + 0.25f)) {
+                    if (pr.kind != ProjectileKind::ConfettiGrenade) {
+                        damage_barrel(bi, pr.power, WeaponSlot::ChristmasFlute, pr.pos);
+                    }
+                    remove = true;
+                    break;
+                }
+            }
         } else if (!remove) {
             Vec3 hit_ref = (pr.kind == ProjectileKind::PeppermintWave) ? player_pos : player_aim_pos;
             f32 hit_r = (!is_6dof_lvl && fps.crouch_t > 0.5f && pr.kind != ProjectileKind::PeppermintWave) ? 0.56f : 0.72f;
             if (length(pr.pos - hit_ref) <= (pr.radius + hit_r)) {
                 hurt_player(pr.owner_id, pr.power);
                 remove = true;
+            }
+            // Classic Doom Monster Infighting: stray enemy projectiles hitting a DIFFERENT species spark instant rivalries!
+            if (!remove && pinata_phase == PinataPhase::Idle) {
+                for (std::size_t tj = 0; tj < targets.size(); ++tj) {
+                    if (static_cast<i32>(tj) == pr.owner_id || targets[tj].is_ally) continue;
+                    if (length(pr.pos - targets[tj].pos) <= (targets[tj].radius + pr.radius + 0.22f)) {
+                        remove = true;
+                        if (targets[tj].kind != pr.owner_kind) {
+                            apply_joy(targets[tj], pr.power * 0.85f, pr.pos);
+                            if (!targets[tj].is_ally && pr.owner_id >= 0 &&
+                                static_cast<std::size_t>(pr.owner_id) < targets.size() &&
+                                !targets[static_cast<std::size_t>(pr.owner_id)].is_ally) {
+                                if (targets[tj].infight_target != pr.owner_id) {
+                                    ++infights_triggered;
+                                    if (infight_banner_cd <= 0.0f) {
+                                        infight_banner_cd   = 8.0f;
+                                        pickup_banner_timer = 2.4f;
+                                        std::snprintf(pickup_banner, sizeof(pickup_banner), "MONSTER INFIGHTING! GRUMPY RIVALRY!");
+                                    }
+                                }
+                                targets[tj].infight_target = pr.owner_id;
+                                targets[tj].infight_timer  = 10.0f;
+                                targets[tj].alerted        = true;
+                            }
+                        }
+                        break;
+                    }
+                }
             }
         }
         if (remove) {
@@ -2538,6 +2804,20 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     wall_box_idx = -1;
                 }
             }
+            // Classic Doom Shootable Holiday Firecracker Barrels & Armored Seismic TNT Kegs!
+            i32 hit_barrel_idx = -1;
+            for (std::size_t bi = 0; bi < barrels.size(); ++bi) {
+                if (barrels[bi].exploded) continue;
+                f32 t = 0.0f;
+                Vec3 bc = barrels[bi].pos + Vec3{0.0f, is_6dof_lvl ? 0.0f : (barrels[bi].is_seismic ? 0.80f : 0.64f), 0.0f};
+                f32  br = barrels[bi].is_seismic ? 0.96f : 0.78f;
+                if (ray_vs_sphere(origin, dir, best_t, bc, br, t)) {
+                    best_t         = t;
+                    hit_barrel_idx = static_cast<i32>(bi);
+                    hit_idx        = -1;
+                    wall_box_idx   = -1;
+                }
+            }
             // M10 Shoot a glowing Pinata Star Switch to collapse the arena OR whack the hanging Pinata with ANY weapon!
             i32 hit_pinata_switch = -1;
             bool hit_pinata_body  = false;
@@ -2600,7 +2880,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 any_hit = true;
             }
             // Direct-hit & BFG/Popper blast damage on Duke-3D Crackable Secret Walls!
-            for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+            for (std::size_t cw = 0; world_collapse_t() < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
                 if (crack_broken[cw]) continue;
                 const Aabb& wb = level.crack_walls[cw].box;
                 Vec3 cl{clamp_val(impact.x, wb.min.x, wb.max.x), clamp_val(impact.y, wb.min.y, wb.max.y), clamp_val(impact.z, wb.min.z, wb.max.z)};
@@ -2610,6 +2890,23 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                              : (active_weapon == WeaponSlot::PartyPopper)          ? 55.0f : 26.0f;
                     damage_crack_wall(cw, cdmg, impact);
                     any_hit = true;
+                }
+            }
+            // Direct-hit & Splash-blast on Doom Firecracker Barrels & Armored Seismic TNT Kegs!
+            if (hit_barrel_idx >= 0) {
+                if (damage_barrel(static_cast<std::size_t>(hit_barrel_idx), joy_dmg, active_weapon, impact)) {
+                    any_hit = true;
+                }
+            }
+            if (splash_r > 0.0f) {
+                for (std::size_t bi = 0; bi < barrels.size(); ++bi) {
+                    if (static_cast<i32>(bi) == hit_barrel_idx || barrels[bi].exploded) continue;
+                    Vec3 bc = barrels[bi].pos + Vec3{0.0f, is_6dof_lvl ? 0.0f : 0.72f, 0.0f};
+                    if (length(bc - impact) <= splash_r + 0.8f) {
+                        if (damage_barrel(bi, joy_dmg * 0.80f, active_weapon, impact)) {
+                            any_hit = true;
+                        }
+                    }
                 }
             }
             if (hit_idx >= 0) {
@@ -2775,7 +3072,8 @@ f32 GameWorld::current_crt_intensity() const {
 void GameWorld::rebuild_active_colliders() {
     active_colliders.clear();
     active_colliders.reserve(level.colliders.size() + level.locked_doors.size() + level.crack_walls.size() + level.elevators.size() + 8u);
-    const bool collapse_on = (pinata_phase != PinataPhase::Idle && !pinata_colliders_restored);
+    const bool collapse_on = (pinata_phase != PinataPhase::Idle && !pinata_colliders_restored) ||
+                             (quake_timer > 0.0f && !quake_colliders_restored);
     const bool is_6dof_c   = (level.mode == LevelMode::Flight6DoF);
     if (collapse_on) {
         if (!is_6dof_c) {
@@ -2804,12 +3102,12 @@ void GameWorld::rebuild_active_colliders() {
     for (const auto& box : level.colliders) {
         active_colliders.push_back(box);
     }
-    for (std::size_t d = 0; pinata_collapse_t < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+    for (std::size_t d = 0; world_collapse_t() < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] < 0.72f) {
             active_colliders.push_back(level.locked_doors[d].closed_box);
         }
     }
-    for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+    for (std::size_t cw = 0; world_collapse_t() < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
         if (!crack_broken[cw]) {
             active_colliders.push_back(level.crack_walls[cw].box);
         }
@@ -2899,6 +3197,193 @@ bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos)
     return true;
 }
 
+bool GameWorld::damage_barrel(std::size_t idx, f32 dmg, WeaponSlot weapon, const Vec3& hit_pos, bool from_chain) {
+    if (idx >= barrels.size() || barrels[idx].exploded) return false;
+    auto& b = barrels[idx];
+    b.hit_flash = 1.0f;
+
+    // Armored Seismic TNT Keg: ONLY Confetti Grenade Launcher [4] or Whipped Cream BFG [5] can detonate it!
+    if (b.is_seismic) {
+        const bool is_heavy_detonator = !from_chain &&
+            (weapon == WeaponSlot::ConfettiGrenadeLauncher || weapon == WeaponSlot::WhippedCreamLauncher);
+        if (!is_heavy_detonator) {
+            trigger_hitmarker(false, true);
+            add_rumble(0.18f, 0.36f);
+            emit_sfx(SfxKind::ArmorRicochet, b.pos + Vec3{0.0f, 0.8f, 0.0f}, {}, 1.10f, 0.90f, false);
+            if (ricochet_hint_cd <= 0.0f) {
+                ricochet_hint_cd    = 1.6f;
+                pickup_banner_timer = 2.8f;
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "ARMORED SEISMIC KEG! BLAST WITH GRENADE [4] OR BFG [5]!");
+            }
+            return false;
+        }
+        trigger_hitmarker(true, false);
+        detonate_barrel(idx);
+        return true;
+    }
+
+    b.hp = max_val(0.0f, b.hp - dmg);
+    trigger_hitmarker(b.hp <= 0.0f, false);
+    if (b.hp > 0.0f) {
+        emit_sfx(SfxKind::CookieCrunch, hit_pos, {}, 0.78f, 1.15f, false);
+        add_rumble(0.22f, 0.28f);
+        return true;
+    }
+    if (from_chain) {
+        if (!b.igniting) {
+            b.igniting   = true;
+            b.fuse_timer = 0.14f;  // Classic Doom staggered chain-reaction BOOM -> BOOM -> BOOM!
+        }
+    } else {
+        detonate_barrel(idx);
+    }
+    return true;
+}
+
+void GameWorld::detonate_barrel(std::size_t idx) {
+    if (idx >= barrels.size() || barrels[idx].exploded) return;
+    auto& b = barrels[idx];
+    b.exploded = true;
+    b.igniting = false;
+    ++barrels_exploded;
+
+    const bool is_6dof = (level.mode == LevelMode::Flight6DoF);
+    const Vec3 ctr     = b.pos + Vec3{0.0f, is_6dof ? 0.0f : 0.75f, 0.0f};
+    const f32  blast_r = b.is_seismic ? 12.0f : 9.2f;
+    const f32  joy_pow = b.is_seismic ? 260.0f : 220.0f;
+
+    // Visual & Audio Firecracker Explosion + Crumb/Spark Fountain!
+    if (confetti_bursts.size() < 12u) {
+        confetti_bursts.push_back({ctr, 0.0f, 0.85f, static_cast<u32>(tick_count * 53u + idx * 19u + 7u)});
+    }
+    static constexpr u32 kBlastCols[4] = {0xFF2222u, 0xFFD422u, 0xFF7A18u, 0xFFFDF8u};
+    for (int k = 0; k < 20 && eaten_crumbs.size() < 64u; ++k) {
+        f32 az = static_cast<f32>(k) * 2.39996f;
+        f32 sp = 4.2f + static_cast<f32>(k % 4) * 1.9f;
+        CrumbParticle cp{};
+        cp.pos     = ctr + Vec3{std::cos(az) * 0.4f, 0.2f, std::sin(az) * 0.4f};
+        cp.vel     = {std::cos(az) * sp, 4.5f + static_cast<f32>(k % 3) * 1.8f, std::sin(az) * sp};
+        cp.radius  = 0.14f + static_cast<f32>(k % 3) * 0.04f;
+        cp.max_age = 1.35f;
+        cp.rgb     = kBlastCols[k % 4];
+        eaten_crumbs.push_back(cp);
+    }
+    spawn_decal(is_6dof ? ctr : Vec3{ctr.x, max_val(0.0f, b.pos.y + 0.02f), ctr.z}, {0.0f, 1.0f, 0.0f}, 1.85f, 2u);
+    emit_sfx(SfxKind::WeaponConfettiGrenadeBoom, ctr, {}, 1.30f, b.is_seismic ? 0.72f : 0.96f, false);
+    add_rumble(0.92f, 0.82f);
+    blast_kick = max_val(blast_kick, 0.92f);
+
+    // Huge AoE Joy Blast + Guaranteed Doom Pain Flinch & Knockback on nearby enemies!
+    u32 converted_now = 0u;
+    for (auto& tg : targets) {
+        if (tg.is_ally) continue;
+        f32 d = length(tg.pos - ctr);
+        if (d <= blast_r) {
+            f32 fall = clamp_val(1.0f - (d / (blast_r * 1.2f)), 0.25f, 1.0f);
+            tg.alerted   = true;
+            tg.hit_flash = 1.0f;
+            tg.joy       = min_val(tg.max_joy, tg.joy + joy_pow * fall);
+            if (tg.patrol_amp > 0.01f) {
+                Vec3 away = tg.pos - ctr;
+                if (!is_6dof) away.y = 0.0f;
+                away = normalize_or(away, {0.0f, 0.0f, 1.0f});
+                move_enemy_solid(tg.pos, tg.radius, away * (1.8f * fall), active_colliders, is_6dof);
+                if (!is_boss_cast(tg.kind)) {
+                    tg.ai_state    = EnemyAiState::Stunned;
+                    tg.state_timer = max_val(tg.state_timer, 1.1f);
+                }
+            }
+            if (tg.joy >= tg.max_joy) {
+                tg.is_ally         = true;
+                tg.ai_state        = EnemyAiState::AllyFollow;
+                tg.base_pos        = tg.pos;
+                tg.attack_cooldown = 1.4f;
+                ++converted_now;
+                emit_sfx(SfxKind::VoiceAllyCheer, tg.pos, {}, 0.95f, 1.0f, false);
+            }
+        }
+    }
+    if (converted_now > 0u) {
+        add_score(converted_now * 350u, "BARREL MULTI-CONVERT!");
+    } else {
+        add_score(150u, "BARREL BLAST!");
+    }
+
+    // Playful non-lethal blast shove if player stands right beside the exploding barrel!
+    {
+        Vec3 ppos = is_6dof ? dof6.pos : fps.pos;
+        f32 pd = length(ppos - ctr);
+        if (!is_6dof && pd < 5.6f) {
+            f32 fall = 1.0f - pd / 5.6f;
+            Vec3 away = normalize_or(Vec3{ppos.x - ctr.x, 0.0f, ppos.z - ctr.z}, {0.0f, 0.0f, 1.0f});
+            fps.vel.x += away.x * (8.5f * fall);
+            fps.vel.z += away.z * (8.5f * fall);
+            fps.vel.y  = max_val(fps.vel.y, 7.5f * fall);
+            fps.grounded = false;
+        }
+    }
+
+    // Shatter any nearby Duke-3D Crackable Secret Walls!
+    for (std::size_t cw = 0; world_collapse_t() < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        if (crack_broken[cw]) continue;
+        Vec3 wc = (level.crack_walls[cw].box.min + level.crack_walls[cw].box.max) * 0.5f;
+        if (length(wc - ctr) <= blast_r + 1.5f) {
+            damage_crack_wall(cw, 180.0f, ctr);
+        }
+    }
+
+    // Classic Doom Staggered Chain-Reaction: ignite any neighboring Firecracker Barrels within 9.5m!
+    for (std::size_t oj = 0; oj < barrels.size(); ++oj) {
+        if (oj == idx || barrels[oj].exploded || barrels[oj].is_seismic) continue;
+        if (length(barrels[oj].pos - b.pos) <= 9.5f) {
+            damage_barrel(oj, 120.0f, WeaponSlot::ConfettiGrenadeLauncher, ctr, true);
+        }
+    }
+
+    // SEISMIC TNT KEG EASTER EGG -> LAUNCH MAGNITUDE 9.5 WHOLE-WORLD EARTHQUAKE!
+    if (b.is_seismic) {
+        start_earthquake(ctr);
+    }
+}
+
+void GameWorld::start_earthquake(const Vec3& epicenter) {
+    if (pinata_phase != PinataPhase::Idle) return;  // Don't interrupt an active Pinata Fiesta!
+    quake_timer              = 14.0f;
+    quake_collapse_t         = max_val(quake_collapse_t, 0.08f);
+    quake_shake              = 1.0f;
+    quake_rumble_cd          = 2.6f;
+    quake_colliders_restored = false;
+
+    // 1. Drop EVERY static wall, house, tower, locked door & bulkhead across the entire map!
+    rebuild_active_colliders();
+
+    // 2. Auto-shatter ALL remaining Duke-3D Crackable Secret Walls across the level!
+    for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+        if (!crack_broken[cw]) {
+            Vec3 wc = (level.crack_walls[cw].box.min + level.crack_walls[cw].box.max) * 0.5f;
+            damage_crack_wall(cw, 999.0f, wc);
+        }
+    }
+
+    // 3. Stagger EVERY non-ally enemy across the entire level with orbiting dizzy stars before open-arena chaos!
+    for (auto& tg : targets) {
+        if (tg.is_ally || tg.patrol_amp <= 0.01f) continue;
+        tg.alerted     = true;
+        tg.hit_flash   = 1.0f;
+        tg.ai_state    = EnemyAiState::Stunned;
+        tg.state_timer = max_val(tg.state_timer, is_boss_cast(tg.kind) ? 1.6f : 2.6f);
+    }
+
+    add_score(750u, "SEISMIC EASTER EGG!");
+    add_rumble(1.0f, 0.95f);
+    blast_kick          = 1.0f;
+    ambush_spike_timer  = max_val(ambush_spike_timer, 2.5f);
+    pickup_banner_timer = 4.6f;
+    emit_sfx(SfxKind::WallCrumble, epicenter, {}, 1.35f, 0.62f, true);
+    emit_sfx(SfxKind::SecretFlourish, epicenter, {}, 1.15f, 0.92f, true);
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "MAGNITUDE 9.5 EARTHQUAKE! EVERY WALL DROPPED!");
+}
+
 void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata_drop) {
     // Reuse any already-collected one-shot slot so long runs stay cleanly bounded in memory!
     for (auto& pk : pickups) {
@@ -2928,6 +3413,10 @@ void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata
 void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
     if (pinata_used_in_level) return;  // Strictly 1 unforgettable Pinata Party per level!
     pinata_used_in_level = true;
+    // If a Seismic Earthquake was active, hand whole-world collapse cleanly over to the Pinata Fiesta!
+    quake_timer              = 0.0f;
+    quake_collapse_t         = 0.0f;
+    quake_colliders_restored = true;
     const bool is_fps = (level.mode == LevelMode::OnFootFPS);
     const f32  ay     = is_fps ? max_val(anchor_y, center.y + 14.5f) : max_val(anchor_y, center.y + 10.0f);
 
@@ -2958,6 +3447,8 @@ void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
     for (std::size_t i = 0; i < targets.size(); ++i) {
         auto& t = targets[i];
         if (t.is_ally) continue;
+        t.infight_target   = -1;
+        t.infight_timer    = 0.0f;
         t.pinata_saved_pos = t.pos;
         t.pinata_has_saved = true;
         t.ai_state         = EnemyAiState::Patrol;
@@ -3376,8 +3867,17 @@ void GameWorld::set_third_person(bool enable, bool show_banner) {
 Vec3 GameWorld::interpolated_view_pos(f32 alpha) const {
     Vec3 eye = interpolated_cam_pos(alpha);
     if (eaten_phase != EatenPhase::Alive) return eye;  // Cinematic 3D Chomp-Cam already placed in curr_cam_pos!
+    Vec3 shake_off{};
+    if (quake_shake > 0.01f) {
+        f32 amp = quake_shake * ((level.mode == LevelMode::Flight6DoF) ? 0.42f : 0.22f);
+        shake_off = {
+            std::sin(sim_time * 47.0f) * amp,
+            std::cos(sim_time * 53.0f) * amp * 0.85f,
+            std::sin(sim_time * 41.0f + 1.3f) * amp
+        };
+    }
     f32  tp  = lerp_val(prev_tp_t, curr_tp_t, alpha);
-    if (tp < 0.005f || zoom_mag > 1.45f) return eye;   // Auto-snap to crisp 1st-person scope glass while zooming!
+    if (tp < 0.005f || zoom_mag > 1.45f) return eye + shake_off;   // Auto-snap to crisp 1st-person scope glass while zooming!
 
     Quat rot = interpolated_cam_rot(alpha);
     Vec3 f   = rot.forward();
@@ -3392,7 +3892,7 @@ Vec3 GameWorld::interpolated_view_pos(f32 alpha) const {
     // Spring-Arm Wall-Clipping Raycast: glides cleanly forward in tight maze corridors -> NEVER clips walls!
     Vec3 delta = want - eye;
     f32  dist  = length(delta);
-    if (dist < 0.02f) return want;
+    if (dist < 0.02f) return want + shake_off;
     Vec3 ray_dir = delta * (1.0f / dist);
     f32  best_t  = dist;
     for (const auto& box : active_colliders) {
@@ -3403,7 +3903,7 @@ Vec3 GameWorld::interpolated_view_pos(f32 alpha) const {
     }
     f32 pad = (level.mode == LevelMode::OnFootFPS) ? 0.30f : 0.55f;
     f32 clamped_t = (best_t < dist) ? max_val(best_t - pad, 0.15f) : dist;
-    return eye + ray_dir * clamped_t;
+    return eye + ray_dir * clamped_t + shake_off;
 }
 
 f32 GameWorld::current_speed() const {
@@ -3619,7 +4119,7 @@ void GameWorld::build_dynamic_mesh(
         }
     }
     // M9 Cozy Rising Woodsmoke Plumes above nearby Gingerbread Cottage Chimneys (hidden while whole world is collapsed!)
-    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret && pinata_collapse_t < 0.08f) {
+    if (level.mode == LevelMode::OnFootFPS && !level.is_pacman_secret && world_collapse_t() < 0.08f) {
         for (std::size_t ch = 0; ch < level.chimney_tops.size(); ++ch) {
             f32 dist = 0.0f;
             if (!in_view(level.chimney_tops[ch] + Vec3{0.0f, 2.2f, 0.0f}, 3.2f, 125.0f, dist)) continue;
@@ -3655,7 +4155,7 @@ void GameWorld::build_dynamic_mesh(
         f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
         sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f);
     }
-    for (std::size_t d = 0; pinata_collapse_t < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
+    for (std::size_t d = 0; world_collapse_t() < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] >= 0.99f) continue;
         const auto& ld = level.locked_doors[d];
         Vec3 lift{0.0f, door_open_t[d] * ld.open_height, 0.0f};
@@ -3667,12 +4167,30 @@ void GameWorld::build_dynamic_mesh(
         sculpt_locked_door(verts, indices, mn, mx, ld.color, sim_time);
     }
 
-    // 1E. M5 Duke-3D Interactive World Toys: Gumdrop Jump-Pads, Moving Candy Elevators & Cracked Secret Walls!
+    // 1E. M5/M10.3 Doom & Duke-3D Interactive Toys: Jump-Pads, Elevators, Cracked Walls, Explosive Barrels & Swirling Teleporters!
     for (const auto& jp : level.jump_pads) {
         f32 dist = 0.0f;
         if (!in_view(jp.pos, jp.radius + 1.5f, 130.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 30.0f);
         sculpt_jump_pad(verts, indices, jp.pos, jp.radius, sim_time);
+    }
+    for (const auto& tp : level.teleporters) {
+        f32 d1 = 0.0f, d2 = 0.0f;
+        if (in_view(tp.src_pos, 2.2f, 145.0f, d1)) {
+            ScopedMeshLod lod(d1 >= 32.0f);
+            sculpt_teleporter_pad(verts, indices, tp.src_pos, false, sim_time);
+        }
+        if (in_view(tp.dst_pos, 2.2f, 145.0f, d2)) {
+            ScopedMeshLod lod(d2 >= 32.0f);
+            sculpt_teleporter_pad(verts, indices, tp.dst_pos, true, sim_time);
+        }
+    }
+    for (const auto& br : barrels) {
+        if (br.exploded) continue;
+        f32 dist = 0.0f;
+        if (!in_view(br.pos + Vec3{0.0f, 0.8f, 0.0f}, 1.8f, 145.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 30.0f);
+        sculpt_explosive_barrel(verts, indices, br.pos, br.is_seismic, br.igniting, br.hit_flash, sim_time);
     }
     for (std::size_t ei = 0; ei < level.elevators.size() && ei < elev_y.size(); ++ei) {
         const auto& el = level.elevators[ei];
@@ -3683,7 +4201,7 @@ void GameWorld::build_dynamic_mesh(
         ScopedMeshLod lod(dist >= 34.0f);
         sculpt_elevator_platform(verts, indices, ctr, el.half_ext, el.base_pos.y, el.travel_y, sim_time);
     }
-    for (std::size_t cw = 0; pinata_collapse_t < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
+    for (std::size_t cw = 0; world_collapse_t() < 0.10f && cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
         if (crack_broken[cw]) continue;
         const auto& w = level.crack_walls[cw];
         Vec3 ctr = (w.box.min + w.box.max) * 0.5f;
@@ -3847,7 +4365,7 @@ void GameWorld::build_dynamic_mesh(
                                     fps.yaw + eaten_timer * 7.5f, 0.0f, 0.0f, 0.0f, 0.4f, active_weapon, 0.0f,
                                     sim_time, false, has_jetpack, false);
         }
-        if (pinata_collapse_t > 0.001f) {
+        if (world_collapse_t() > 0.001f) {
             for (auto& v : verts) if (v.rough_hint >= -0.5f) v.rough_hint += 100.0f;
         }
         return;
@@ -3869,8 +4387,8 @@ void GameWorld::build_dynamic_mesh(
     } else if (level.mode == LevelMode::Flight6DoF) {
         sculpt_pterodactyl_cockpit(verts, indices, cam_pos, cam_rot, sim_time, current_speed());
     }
-    // Tag all dynamic meshes (+100 rough_hint) during Whole-World Collapse so ONLY static world walls sink in pbr_vs!
-    if (pinata_collapse_t > 0.001f) {
+    // Tag all dynamic meshes (+100 rough_hint) during Whole-World Collapse (Pinata OR Earthquake!) so ONLY static world walls sink in pbr_vs!
+    if (world_collapse_t() > 0.001f) {
         for (auto& v : verts) {
             if (v.rough_hint >= -0.5f) v.rough_hint += 100.0f;
         }
@@ -3979,6 +4497,13 @@ void GameWorld::fill_scene_uniforms(
         u.light_col_int[lc] = Vec4({1.0f, 0.84f, 0.16f}, (40.0f + pinata_hit_flash * 28.0f) * str * beat);
         ++lc;
     }
+    // Flickering Doom Crimson-Amber Seismic Emergency Pulse Light during Magnitude 9.5 Earthquake!
+    if (quake_timer > 0.0f && lc < 24u) {
+        f32 strobe = 0.55f + 0.45f * std::sin(sim_time * 18.0f);
+        u.light_pos_rad[lc] = Vec4(cam_pos + Vec3{0.0f, 3.5f, 0.0f}, 42.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.36f, 0.08f}, 30.0f * strobe * max_val(quake_collapse_t, 0.35f));
+        ++lc;
+    }
     if (!confetti_bursts.empty() && lc < 24u) {
         const auto& cb = confetti_bursts.back();
         f32 f = clamp_val(1.0f - cb.age / max_val(cb.max_age, 0.01f), 0.0f, 1.0f);
@@ -3999,7 +4524,7 @@ void GameWorld::fill_scene_uniforms(
     u32 best_s_idx[kMaxRt];
     f32 best_s_d2[kMaxRt];
     u32 sc = 0;
-    if (pinata_collapse_t < 0.25f) {
+    if (world_collapse_t() < 0.25f) {
         for (u32 i = 0; i < static_cast<u32>(level.sdf_boxes.size()); ++i) {
             f32 d2 = length_sq(level.sdf_boxes[i].center - cam_pos);
             if (sc < kMaxRt) {
@@ -4049,13 +4574,13 @@ void GameWorld::fill_scene_uniforms(
     u32 b_hurt   = static_cast<u32>(clamp_val(face_hurt_timer, 0.0f, 1.0f) * 255.0f + 0.5f);
     u.flags_pad[2] = (b_beat & 0xFFu) | ((b_treble & 0xFFu) << 8u) | ((b_warp & 0xFFu) << 16u) | ((b_hurt & 0xFFu) << 24u);
 
-    // M9/M10 Pack Smooth Indoor Hearth GI, Edge Prism Blast Kick, Muzzle Flash & Pinata Arena Collapse into flags_pad[3] (0B growth!):
-    //   bits 0..7 = smooth indoor_factor, bits 8..15 = blast_kick, bits 16..23 = weapon_recoil, bits 24..31 = pinata_collapse_t!
-    u32 b_ind  = static_cast<u32>(clamp_val(cached_indoor,     0.0f, 1.0f) * 255.0f + 0.5f);
-    u32 b_kick = static_cast<u32>(clamp_val(blast_kick,        0.0f, 1.0f) * 255.0f + 0.5f);
-    u32 b_rec  = static_cast<u32>(clamp_val(weapon_recoil,     0.0f, 1.0f) * 255.0f + 0.5f);
-    u32 b_pin  = static_cast<u32>(clamp_val(pinata_collapse_t, 0.0f, 1.0f) * 255.0f + 0.5f);
-    u.flags_pad[3] = (b_ind & 0xFFu) | ((b_kick & 0xFFu) << 8u) | ((b_rec & 0xFFu) << 16u) | ((b_pin & 0xFFu) << 24u);
+    // M9/M10 Pack Smooth Indoor Hearth GI, Edge Prism Blast Kick, Muzzle Flash & Whole-World Collapse (Pinata OR Earthquake!) into flags_pad[3] (0B growth!):
+    //   bits 0..7 = smooth indoor_factor, bits 8..15 = blast_kick, bits 16..23 = weapon_recoil, bits 24..31 = world_collapse_t!
+    u32 b_ind  = static_cast<u32>(clamp_val(cached_indoor,      0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_kick = static_cast<u32>(clamp_val(blast_kick,         0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_rec  = static_cast<u32>(clamp_val(weapon_recoil,      0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_col  = static_cast<u32>(clamp_val(world_collapse_t(), 0.0f, 1.0f) * 255.0f + 0.5f);
+    u.flags_pad[3] = (b_ind & 0xFFu) | ((b_kick & 0xFFu) << 8u) | ((b_rec & 0xFFu) << 16u) | ((b_col & 0xFFu) << 24u);
 }
 
 AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
@@ -4161,9 +4686,12 @@ AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay, bool m
         }
     }
 
-    // Immediate crisp jump-scare bass swell when an ambush guard pops out or Key-Pickup Closet wakes!
+    // Immediate crisp jump-scare bass swell when an ambush guard pops out, Key-Pickup Closet wakes, or Mag 9.5 Earthquake shakes the world!
     if (ambush_spike_timer > 0.0f) {
         out.tension = clamp_val(out.tension + clamp_val(ambush_spike_timer, 0.0f, 1.0f) * 0.34f, 0.0f, 1.0f);
+    }
+    if (quake_timer > 0.0f) {
+        out.tension = max_val(out.tension, 0.92f);
     }
 
     // 3. Visual-Matched Spherical FX Audio Layers (7 modes -> circling swooshes, RGB pink noise, noir projector, polar wind!)

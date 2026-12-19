@@ -1616,6 +1616,36 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         out.crack_walls.push_back(cw2);
     }
 
+    // M10.3 Doom Chain-Reaction Holiday Barrels, Armored Seismic TNT Kegs (Easter Egg!) & Swirling Star Teleporters!
+    out.barrels.push_back({{-11.5f, 0.0f,    1.2f}, false});  // Town Square West chain pair
+    out.barrels.push_back({{-11.5f, 0.0f,   -3.5f}, false});
+    out.barrels.push_back({{ 11.5f, 0.0f,   -6.0f}, false});  // Town Square East chain pair
+    out.barrels.push_back({{ 11.5f, 0.0f,  -13.5f}, false});
+    out.barrels.push_back({{ -3.8f, 0.0f,  -64.0f}, false});  // North Avenue ambush choke pair
+    out.barrels.push_back({{  3.8f, 0.0f,  -68.0f}, false});
+    out.barrels.push_back({{-84.0f, 0.0f, -152.0f}, false});  // Frozen Igloo Highlands pair
+    out.barrels.push_back({{-77.5f, 0.0f, -156.0f}, false});
+    out.barrels.push_back({{126.0f, 0.0f, -166.0f}, true});   // Hidden Armored Seismic TNT Keg #1 (East Candy Maze!)
+    out.barrels.push_back({{-36.5f, 0.0f, -222.0f}, true});   // Hidden Armored Seismic TNT Keg #2 (Barracks Flank!)
+
+    {
+        TeleporterSpawn tp1{};
+        tp1.src_pos = {-12.0f, 0.0f, 18.0f};
+        tp1.dst_pos = {-21.5f, 4.80f, 12.8f};  // Straight up onto SW Sniper Rooftop!
+        tp1.dst_yaw = 0.0f;
+        tp1.two_way = true;
+        std::snprintf(tp1.label, sizeof(tp1.label), "WEST ROOFTOP SNIPER PERCH");
+        out.teleporters.push_back(tp1);
+
+        TeleporterSpawn tp2{};
+        tp2.src_pos = { 87.5f, 0.0f, -126.0f};
+        tp2.dst_pos = {-12.0f, 4.80f, -148.5f};  // East Village -> 2nd-Story Keep Balcony!
+        tp2.dst_yaw = 0.0f;
+        tp2.two_way = true;
+        std::snprintf(tp2.label, sizeof(tp2.label), "KEEP BALCONY OVERLOOK");
+        out.teleporters.push_back(tp2);
+    }
+
     out.spawn_pos = {0.0f, 1.3f, 22.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -2138,6 +2168,36 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         out.crack_walls.push_back(cw2);
     }
 
+    // M10.3 Doom Chain-Reaction Holiday Barrels, Armored Seismic TNT Kegs (Easter Egg!) & Swirling Star Teleporters!
+    out.barrels.push_back({{-11.0f, 0.0f,  82.0f}, false});  // South Plaza West chain pair
+    out.barrels.push_back({{-11.0f, 0.0f,  74.5f}, false});
+    out.barrels.push_back({{ 11.0f, 0.0f,  52.0f}, false});  // South Avenue East chain pair
+    out.barrels.push_back({{ 11.0f, 0.0f,  44.5f}, false});
+    out.barrels.push_back({{-30.5f, 0.0f,   9.0f}, false});  // Central Arena West Flank chain pair
+    out.barrels.push_back({{-30.5f, 0.0f,   4.0f}, false});
+    out.barrels.push_back({{ -4.0f, 0.0f, -56.0f}, false});  // North Citadel Chokepoint pair
+    out.barrels.push_back({{  4.0f, 0.0f, -58.5f}, false});
+    out.barrels.push_back({{ 48.0f, 0.0f, -18.0f}, true});   // Hidden Armored Seismic TNT Keg #1 (East Wing!)
+    out.barrels.push_back({{-98.0f, 0.0f, -18.0f}, true});   // Hidden Armored Seismic TNT Keg #2 (West Highlands!)
+
+    {
+        TeleporterSpawn tp1{};
+        tp1.src_pos = {-12.0f, 0.0f,  96.0f};
+        tp1.dst_pos = {-21.0f, 4.80f, 63.5f};  // Straight onto SW Guardhouse Sniper Rooftop!
+        tp1.dst_yaw = 0.0f;
+        tp1.two_way = true;
+        std::snprintf(tp1.label, sizeof(tp1.label), "GUARDHOUSE ROOFTOP");
+        out.teleporters.push_back(tp1);
+
+        TeleporterSpawn tp2{};
+        tp2.src_pos = {-98.0f, 0.0f,  18.0f};
+        tp2.dst_pos = { 38.0f, 4.50f, -10.5f};  // West Highlands -> East 2nd-Story Balcony Overlook!
+        tp2.dst_yaw = -kPi * 0.5f;
+        tp2.two_way = true;
+        std::snprintf(tp2.label, sizeof(tp2.label), "EAST BALCONY OVERLOOK");
+        out.teleporters.push_back(tp2);
+    }
+
     out.spawn_pos = {0.0f, 1.3f, 114.0f};
     out.spawn_rot = Quat::identity();
 }
@@ -2522,6 +2582,21 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     out.special_props.push_back({s2, sp2, 5.5f, sp2.y + 9.5f});
     out.special_props.push_back({SpecialPropKind::ElfDjBooth, dj - Vec3{0.0f, 3.0f, 0.0f}, 6.5f, dj.y + 10.0f});
     out.special_props.push_back({SpecialPropKind::PinataStarSwitch, pin - Vec3{0.0f, 2.2f, 0.0f}, 6.2f, pin.y + 8.5f});
+
+    // 9. M10.3 Floating 6DoF Chain-Reaction Firecracker Mines & Armored Seismic TNT Kegs (Drops all cavern bulkheads!)
+    {
+        Vec3 b0 = pick_cell_pos(band0_cells, 3);
+        Vec3 b1 = pick_cell_pos(band0_cells, 8);
+        Vec3 b2 = pick_cell_pos(band1_cells, 5);
+        out.barrels.push_back({b0 + Vec3{-3.4f, 0.0f, 0.0f}, false});
+        out.barrels.push_back({b0 + Vec3{ 3.4f, 0.0f, 0.0f}, false});
+        out.barrels.push_back({b1 + Vec3{ 0.0f, -2.5f, -3.2f}, false});
+        out.barrels.push_back({b1 + Vec3{ 0.0f,  2.5f,  3.2f}, false});
+        out.barrels.push_back({b2 + Vec3{-3.4f, 0.0f, 0.0f}, false});
+        out.barrels.push_back({b2 + Vec3{ 3.4f, 0.0f, 0.0f}, false});
+        out.barrels.push_back({pick_cell_pos(band0_cells, 7) + Vec3{0.0f, -2.5f, 0.0f}, true});
+        out.barrels.push_back({pick_cell_pos(band1_cells, 6) + Vec3{0.0f, -2.5f, 0.0f}, true});
+    }
 
     out.spawn_pos = c_center(3, 1, 10);
     out.spawn_rot = Quat::identity();

@@ -956,9 +956,11 @@ void test_dashboard_config_menu_and_treat_jar() {
         snow_w.targets.clear(); snow_w.pickups.clear(); snow_w.level.special_props.clear();
         snow_w.level.keys.clear(); snow_w.level.locked_doors.clear();
         snow_w.level.jump_pads.clear(); snow_w.level.elevators.clear(); snow_w.level.crack_walls.clear();
+        snow_w.barrels.clear(); snow_w.level.teleporters.clear();
         dry_w.targets.clear();  dry_w.pickups.clear();  dry_w.level.special_props.clear();
         dry_w.level.keys.clear();  dry_w.level.locked_doors.clear();
         dry_w.level.jump_pads.clear();  dry_w.level.elevators.clear();  dry_w.level.crack_walls.clear();
+        dry_w.barrels.clear(); dry_w.level.teleporters.clear();
         std::vector<PbrVertex> sv, dv2;
         std::vector<u32> si, di2;
         snow_w.build_dynamic_mesh(snow_w.curr_cam_pos, snow_w.curr_cam_rot, sv, si);
@@ -2630,6 +2632,240 @@ void test_m10_pinata_party_elevators_and_ammo() {
     }
 }
 
+void test_m10_3_doom_combat_and_earthquake() {
+    using namespace cd;
+    Config cfg{};
+    UnifiedInput idle{};
+
+    // 1. Option 1B: Ultra-cool campaign specials stay permanently gone once collected, while basic ammo/milk still respawn!
+    {
+        GameWorld w{};
+        w.load_level_index(1u, 20261225ULL);
+        w.targets.clear();
+        std::size_t treat_idx = w.pickups.size(), candy_idx = w.pickups.size(), milk_idx = w.pickups.size(), boots_idx = w.pickups.size();
+        for (std::size_t i = 0; i < w.pickups.size(); ++i) {
+            if (w.pickups[i].kind == PickupKind::UltimateTreatJar && treat_idx == w.pickups.size()) treat_idx = i;
+            if (w.pickups[i].kind == PickupKind::SpringBootsBox   && boots_idx == w.pickups.size()) boots_idx = i;
+            if (w.pickups[i].kind == PickupKind::PeppermintCandyJar && candy_idx == w.pickups.size()) candy_idx = i;
+            if (w.pickups[i].kind == PickupKind::WarmMilkMug      && milk_idx  == w.pickups.size()) milk_idx  = i;
+        }
+        CHECK(treat_idx < w.pickups.size() && boots_idx < w.pickups.size() && candy_idx < w.pickups.size() && milk_idx < w.pickups.size());
+        w.crumb_meter = 40.0f;
+        w.fps.reset(w.pickups[treat_idx].base_pos, 0.0f); w.step(idle, cfg);
+        w.fps.reset(w.pickups[boots_idx].base_pos, 0.0f); w.step(idle, cfg);
+        w.fps.reset(w.pickups[candy_idx].base_pos, 0.0f); w.step(idle, cfg);
+        w.fps.reset(w.pickups[milk_idx].base_pos,  0.0f); w.step(idle, cfg);
+        CHECK(!w.pickups[treat_idx].active && w.pickups[treat_idx].respawn_timer == 0.0f);
+        CHECK(!w.pickups[boots_idx].active && w.pickups[boots_idx].respawn_timer == 0.0f);
+        CHECK(!w.pickups[candy_idx].active && w.pickups[candy_idx].respawn_timer > 0.0f);
+        CHECK(!w.pickups[milk_idx].active  && w.pickups[milk_idx].respawn_timer  > 0.0f);
+        // Advance 70 seconds: basic ammo & milk respawn, ultra-cool specials stay permanently gone!
+        w.fps.reset({0.0f, 1.3f, 22.0f}, 0.0f);
+        for (int s = 0; s < 4200; ++s) w.step(idle, cfg);
+        CHECK(!w.pickups[treat_idx].active);
+        CHECK(!w.pickups[boots_idx].active);
+        CHECK(w.pickups[candy_idx].active);
+        CHECK(w.pickups[milk_idx].active);
+    }
+
+    // 2. Doom Chain-Reaction Holiday Barrels + Armored Seismic TNT Keg (rejects light weapons; explodes on Grenade [4] OR BFG [5]!)
+    {
+        GameWorld w{};
+        w.load_level_index(9u, 20261225ULL);
+        CHECK(w.barrels.size() >= 10u);
+
+        // Find first chain pair of regular barrels (distance < 9.5m)
+        std::size_t b0 = 0u, b1 = 1u;
+        CHECK(!w.barrels[b0].is_seismic && !w.barrels[b1].is_seismic);
+        CHECK(length(w.barrels[b0].pos - w.barrels[b1].pos) < 9.5f);
+
+        // Place a grumpy Penguin next to barrel b0 -> barrel explosion should convert & chain-ignite b1!
+        w.targets.clear();
+        TargetEntity peng{};
+        peng.kind       = CastKind::Penguin;
+        peng.base_pos   = w.barrels[b0].pos + Vec3{2.5f, 0.65f, 0.0f};
+        peng.pos        = peng.base_pos;
+        peng.max_joy    = 150.0f;
+        peng.patrol_amp = 1.0f;
+        w.targets.push_back(peng);
+
+        CHECK(w.damage_barrel(b0, 40.0f, WeaponSlot::CandyThrower, w.barrels[b0].pos));
+        CHECK(w.barrels[b0].exploded);
+        CHECK(w.targets[0].is_ally);       // Converted by barrel AoE blast!
+        CHECK(w.barrels[b1].igniting);     // Staggered Doom chain reaction queued!
+        CHECK(!w.barrels[b1].exploded);
+        for (int i = 0; i < 15; ++i) w.step(idle, cfg);
+        CHECK(w.barrels[b1].exploded);     // Chain barrel exploded ~0.14s later!
+        CHECK(w.barrels_exploded >= 2u);
+
+        // Armored Seismic TNT Keg rejects Flute/Candy/Popper, then detonates on BFG [5] -> Magnitude 9.5 Earthquake!
+        std::size_t keg_idx = w.barrels.size();
+        for (std::size_t i = 0; i < w.barrels.size(); ++i) if (w.barrels[i].is_seismic) { keg_idx = i; break; }
+        CHECK(keg_idx < w.barrels.size());
+        CHECK(!w.damage_barrel(keg_idx, 100.0f, WeaponSlot::ChristmasFlute, w.barrels[keg_idx].pos));
+        CHECK(!w.damage_barrel(keg_idx, 100.0f, WeaponSlot::CandyThrower,   w.barrels[keg_idx].pos));
+        CHECK(!w.damage_barrel(keg_idx, 100.0f, WeaponSlot::PartyPopper,    w.barrels[keg_idx].pos));
+        CHECK(!w.barrels[keg_idx].exploded && !w.quake_active());
+
+        // Add an active non-ally enemy & verify BFG [5] detonates Seismic Keg, drops walls, shatters crack walls, stuns enemy & lets you grab keys!
+        TargetEntity bear{};
+        bear.kind       = CastKind::PolarBear;
+        bear.base_pos   = {0.0f, 0.9f, 40.0f};
+        bear.pos        = bear.base_pos;
+        bear.max_joy    = 400.0f;
+        bear.patrol_amp = 2.0f;
+        w.targets.push_back(bear);
+
+        std::size_t colliders_before = w.active_colliders.size();
+        CHECK(w.damage_barrel(keg_idx, 360.0f, WeaponSlot::WhippedCreamLauncher, w.barrels[keg_idx].pos));
+        CHECK(w.barrels[keg_idx].exploded);
+        CHECK(w.quake_active());
+        CHECK(w.active_colliders.size() < colliders_before);  // Every static wall collider dropped!
+        for (bool brk : w.crack_broken) CHECK(brk);           // All Duke-3D crack walls auto-shattered!
+        CHECK(w.targets.back().ai_state == EnemyAiState::Stunned);
+
+        // Verify uncollected keys ARE pickable during the Earthquake!
+        CHECK(!w.level.keys.empty());
+        w.fps.reset(w.level.keys[0].pos, 0.0f);
+        w.step(idle, cfg);
+        CHECK(w.key_collected[0]);
+        CHECK(w.has_key(w.level.keys[0].color));
+
+        // Verify Earthquake ramps collapse_t to 1.0, then cleanly restores walls/colliders after 14s!
+        for (int i = 0; i < 120; ++i) w.step(idle, cfg);
+        CHECK(w.world_collapse_t() > 0.95f);
+        for (int i = 0; i < 820; ++i) w.step(idle, cfg);
+        CHECK(!w.quake_active());
+        CHECK(w.world_collapse_t() == 0.0f);
+        CHECK(w.quake_colliders_restored);
+        CHECK(w.active_colliders.size() >= colliders_before - 6u);  // Walls cleanly restored!
+
+        // Also verify Confetti Grenade Launcher [4] detonates the second Seismic Keg!
+        std::size_t keg2 = w.barrels.size();
+        for (std::size_t i = 0; i < w.barrels.size(); ++i) if (w.barrels[i].is_seismic && !w.barrels[i].exploded) { keg2 = i; break; }
+        CHECK(keg2 < w.barrels.size());
+        CHECK(w.damage_barrel(keg2, 185.0f, WeaponSlot::ConfettiGrenadeLauncher, w.barrels[keg2].pos));
+        CHECK(w.barrels[keg2].exploded && w.quake_active());
+    }
+
+    // 3. Classic Doom Monster Infighting (different species aggro; same species ignores!)
+    {
+        GameWorld w{};
+        w.load_level_index(1u, 20261225ULL);
+        w.targets.clear();
+        w.fps.reset({0.0f, 1.3f, 22.0f}, 0.0f);  // Player in open South Plaza
+        TargetEntity bear{}, peng{}, peng2{};
+        bear.kind  = CastKind::PolarBear; bear.base_pos  = bear.pos  = {-8.0f, 1.1f, 20.0f}; bear.max_joy  = 300.0f; bear.patrol_amp  = 2.0f;
+        peng.kind  = CastKind::Penguin;   peng.base_pos  = peng.pos  = {-4.0f, 1.1f, 20.0f}; peng.max_joy  = 300.0f; peng.patrol_amp  = 2.0f;
+        peng2.kind = CastKind::Penguin;   peng2.base_pos = peng2.pos = { 4.0f, 1.1f, 20.0f}; peng2.max_joy = 300.0f; peng2.patrol_amp = 2.0f;
+        w.targets.push_back(bear);
+        w.targets.push_back(peng);
+        w.targets.push_back(peng2);
+
+        // Bear snowball hits Penguin -> Penguin locks infight_target = 0 (Bear)!
+        w.projectiles.push_back({ProjectileKind::SnowBoulder, {-4.4f, 1.1f, 20.0f}, {12.0f, 0.0f, 0.0f}, 0.5f, 14.0f, 2.0f, 0, CastKind::PolarBear, false});
+        // Penguin dart hits fellow Penguin -> same species does NOT infight!
+        w.projectiles.push_back({ProjectileKind::Snowball, {3.6f, 1.1f, 20.0f}, {12.0f, 0.0f, 0.0f}, 0.4f, 10.0f, 2.0f, 1, CastKind::Penguin, false});
+        w.step(idle, cfg);
+        CHECK(w.targets[1].infight_target == 0);
+        CHECK(w.targets[1].joy > 0.0f);
+        CHECK(w.targets[2].infight_target == -1);
+        CHECK(w.infights_triggered >= 1u);
+    }
+
+    // 4. Classic Doom Pain-Chance Flinch interrupts Enemy Windup + Quake Confetti Rocket-Jump!
+    {
+        GameWorld w{};
+        w.load_level_index(9u, 20261225ULL);
+        w.targets.clear();
+        w.fps.reset({0.0f, 0.55f, 110.0f}, 0.0f);
+        TargetEntity elf{};
+        elf.kind        = CastKind::GigglyElf;
+        elf.base_pos    = w.fps.eye_position() + w.fps.camera_rotation().forward() * 8.0f;
+        elf.pos         = elf.base_pos;
+        elf.max_joy     = 800.0f;
+        elf.patrol_amp  = 2.0f;
+        elf.alerted     = true;
+        elf.ai_state    = EnemyAiState::Windup;
+        elf.state_timer = 0.45f;
+        w.targets.push_back(elf);
+
+        // Whipped Cream BFG [5] guarantees 100% pain flinch interrupting Windup -> Stunned!
+        UnifiedInput bfg{}; bfg.select_weapon = 4; bfg.fire_pulse = true;
+        w.step(bfg, cfg);
+        CHECK(w.targets[0].ai_state == EnemyAiState::Stunned);
+
+        // Confetti Grenade exploding right beneath player's feet launches player upward (Rocket-Jump)!
+        w.fps.reset({0.0f, 0.55f, 110.0f}, 0.0f);
+        w.projectiles.clear();
+        w.projectiles.push_back({ProjectileKind::ConfettiGrenade, {0.0f, 0.25f, 110.0f}, {0.0f, -2.0f, 0.0f}, 0.34f, 185.0f, 0.01f, -1, CastKind::CandyCane, true});
+        w.step(idle, cfg);
+        CHECK(w.fps.vel.y >= 10.0f);
+        CHECK(!w.fps.grounded);
+    }
+
+    // 5. Classic Doom Swirling Teleporter Pad + Instant Telefrag ("TELE-TICKLED! +500")!
+    {
+        GameWorld w{};
+        w.load_level_index(1u, 20261225ULL);
+        CHECK(w.level.teleporters.size() >= 2u);
+        const auto& tp = w.level.teleporters[0];
+        w.targets.clear();
+        TargetEntity guard{};
+        guard.kind       = CastKind::CandyCane;
+        guard.base_pos   = tp.dst_pos + Vec3{0.0f, 0.70f, 0.0f};
+        guard.pos        = guard.base_pos;
+        guard.max_joy    = 200.0f;
+        guard.patrol_amp = 0.0f;
+        w.targets.push_back(guard);
+
+        w.fps.reset(tp.src_pos + Vec3{0.0f, 0.60f, 0.0f}, 0.0f);
+        w.step(idle, cfg);
+        CHECK(length(Vec3{w.fps.pos.x - tp.dst_pos.x, 0.0f, w.fps.pos.z - tp.dst_pos.z}) < 0.8f);
+        CHECK(w.fps.pos.y >= tp.dst_pos.y);
+        CHECK(w.targets[0].is_ally);       // Telefragged on arrival!
+        CHECK(w.telefrags_count == 1u);
+    }
+
+    // 6. Verify ALL 10 levels have Barrels & Seismic Kegs cleanly out of walls (zero clipping!)
+    for (u32 lv = 1u; lv <= 10u; ++lv) {
+        LevelData ld{};
+        generate_level_by_index(lv, 20261225ULL, ld);
+        u32 reg_cnt = 0u, seis_cnt = 0u;
+        for (const auto& b : ld.barrels) {
+            if (b.is_seismic) ++seis_cnt; else ++reg_cnt;
+            Vec3 test_p = b.pos + Vec3{0.0f, (ld.mode == LevelMode::Flight6DoF) ? 0.0f : 0.85f, 0.0f};
+            for (const auto& c : ld.colliders) {
+                bool inside = (test_p.x > c.min.x + 0.1f && test_p.x < c.max.x - 0.1f &&
+                               test_p.y > c.min.y + 0.1f && test_p.y < c.max.y - 0.1f &&
+                               test_p.z > c.min.z + 0.1f && test_p.z < c.max.z - 0.1f);
+                if (inside) {
+                    std::printf("BARREL CLIP L%u at (%.1f, %.1f, %.1f) seismic=%d box=(%.1f..%.1f, %.1f..%.1f, %.1f..%.1f)\n",
+                                lv, b.pos.x, b.pos.y, b.pos.z, b.is_seismic ? 1 : 0,
+                                c.min.x, c.max.x, c.min.y, c.max.y, c.min.z, c.max.z);
+                }
+                CHECK(!inside);
+            }
+        }
+        CHECK(reg_cnt >= 6u);
+        CHECK(seis_cnt >= 2u);
+        if (ld.mode == LevelMode::OnFootFPS) {
+            CHECK(ld.teleporters.size() >= 2u);
+            for (const auto& tp : ld.teleporters) {
+                for (Vec3 pp : {tp.src_pos, tp.dst_pos}) {
+                    Vec3 test_p = pp + Vec3{0.0f, 0.90f, 0.0f};
+                    for (const auto& c : ld.colliders) {
+                        bool inside = (test_p.x > c.min.x + 0.1f && test_p.x < c.max.x - 0.1f &&
+                                       test_p.y > c.min.y + 0.1f && test_p.y < c.max.y - 0.1f &&
+                                       test_p.z > c.min.z + 0.1f && test_p.z < c.max.z - 0.1f);
+                        CHECK(!inside);
+                    }
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -2647,6 +2883,7 @@ int main() {
     test_m8_demoscene_and_atmos_masterpiece();
     test_m9_audio_visual_cinema_tricks();
     test_m10_pinata_party_elevators_and_ammo();
+    test_m10_3_doom_combat_and_earthquake();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");
