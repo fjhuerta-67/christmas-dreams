@@ -166,6 +166,9 @@ void add_secret(LevelData& out, const Vec3& center, f32 radius, PickupKind rewar
 // OPTION B: QUAKE-3 / TOY-STORY PROCEDURAL CURVED ARCHITECTURE (Smooth Radial Gouraud/PBR Normals!)
 // Ultra-compact ribbon builders: round walls, sweeping doorway arches & barrel-vault tunnel ribs!
 // =================================================================================================
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
 void push_pbr_quad(
     std::vector<PbrVertex>& v, std::vector<u32>& idx,
     const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,

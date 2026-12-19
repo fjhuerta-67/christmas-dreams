@@ -462,11 +462,11 @@ def generate_all(out_dir, update_repo_icons=False):
     write_png(os.path.join(steam_dir, "logo.png"), 800, 240, logo_buf, quantize_step=4)
 
     if update_repo_icons:
-        # Crisp multi-size Win32 .ico (32 + 64 + 128 -> super sharp & ultra-compact <= 15 KB!) + Android xhdpi (128) & xxxhdpi (192)!
+        # Crisp multi-size Win32 .ico (32 + 128 PNG — Windows 10/11 scales 128px cleanly for 48/64px tiles, saving ~7 KB!)
         frames = []
-        for sz in (32, 64, 128):
+        for sz in (32, 128):
             b = render_polar_bg(sz, sz, rounded_icon=True, hero_pos=(0.50, 0.57, 0.43), pinata_pos=(0.24, 0.24, 0.15))
-            p = write_png(os.path.join(out_dir, f"icon_{sz}.png"), sz, sz, b, quantize_step=12)
+            p = write_png(os.path.join(out_dir, f"icon_{sz}.png"), sz, sz, b, quantize_step=16)
             frames.append((sz, p))
         write_ico("win32/christmas_dreams.ico", frames)
         write_png("android/res/mipmap-xhdpi/ic_launcher.png", 128, 128, render_polar_bg(128, 128, rounded_icon=True, hero_pos=(0.50, 0.57, 0.43), pinata_pos=(0.24, 0.24, 0.15)), quantize_step=8)
