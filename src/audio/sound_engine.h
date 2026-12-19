@@ -24,6 +24,7 @@ enum class MusicTrack : u8 {
     Briefing8Bit             = 11,  // Pre-Level Gingerbread Briefing (8-Bit C64/NES Chiptune!)
     Ending8Bit               = 12,  // 5-Scene Cartoon Ending Finale (8-Bit C64/NES Chiptune!)
     Disco8Bit                = 13,  // 124 BPM Funky Hi-Fi Christmas Disco (Elf DJ Booth & Ultra-Secret Pac-Man!)
+    PinataDaleDale           = 14,  // Traditional Mexican Posada Song: "Dale, Dale, Dale!" (Mariachi Brass & Fiesta!)
 };
 
 enum class AcousticBiome : u8 {
@@ -80,6 +81,9 @@ enum class SfxKind : u8 {
     // M9 Tactile Combat & Celebration Cues!
     WeaponEmptyClick,// Crisp mechanical toy-trigger *TCIK-CLACK!* when pulling trigger on empty ammo
     HarpGlissando,   // Sparkling 8-note ascending magical Christmas harp glissando (doors & secret vaults!)
+    // M10 Mexican Posada Pinata Party SFX!
+    PinataWhack,     // Festive wooden stick *THWACK!* + papery papier-mache rattle + candy shake inside!
+    PinataBurst,     // Giant clay-pot/papier-mache *CRACK-BOOM!* + joyous cascading candy & confetti shower!
 };
 
 struct SoundEvent {

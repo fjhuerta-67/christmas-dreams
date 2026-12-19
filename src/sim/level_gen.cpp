@@ -1396,12 +1396,14 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_secret(out, { 146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::PeppermintCandyJar, "CANDY FOREST SECRET STASH!");
     add_secret(out, { -34.0f, 4.80f, -246.0f}, 4.5f, PickupKind::UltimateTreatJar, "BARRACKS SNIPER ROOFTOP LOFT!");
 
-    // M4 Balanced Special FX: Strictly 1 Hidden Elf DJ Club Room + 3 Rotating Mode Props tucked inside houses/rooms!
+    // M4 Balanced Special FX + M10 Posada Pinata Star Switch (Shoot or Touch -> Arena Collapse + "Dale, Dale, Dale!" Pinata Party!)
     static constexpr SpecialRec kL1Specials[] = {
-        {static_cast<u8>(SpecialPropKind::Retro8BitGift),   -21.5f, 0.0f,   15.0f, 2.4f, 14.0f},
+        {static_cast<u8>(SpecialPropKind::Retro8BitGift),    -21.5f, 0.0f,   15.0f, 2.4f, 14.0f},
         {static_cast<u8>(SpecialPropKind::BlizzardCrystal), -112.0f, 0.0f, -172.0f, 2.6f, 14.0f},
         {static_cast<u8>(SpecialPropKind::Comic2dBook),       34.0f, 0.0f, -304.0f, 2.5f, 14.0f},
         {static_cast<u8>(SpecialPropKind::ElfDjBooth),       137.5f, 0.0f, -122.0f, 3.4f, 14.5f},  // 1 Hidden DJ Club Room!
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),   0.0f, 0.0f,  -22.0f, 2.8f, 14.5f},  // North Plaza Pinata Party!
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),   0.0f, 0.0f, -212.0f, 2.8f, 14.5f},  // Mid-Map Pinata Party!
     };
     add_specials_fps(out, kL1Specials, sizeof(kL1Specials) / sizeof(kL1Specials[0]));
 
@@ -1834,16 +1836,20 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
                           : (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
     PickupKind tier_mid   = (lvl >= 4u) ? PickupKind::ConfettiGrenadeCrate : PickupKind::PartyConfettiBox;
     out.pickups.push_back({PickupKind::PeppermintCandyJar,  { -21.0f, 1.1f,   92.0f}});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  {  16.0f, 1.1f,   44.0f}});  // Generous combat corridor ammo!
     out.pickups.push_back({PickupKind::PartyConfettiBox,    {  54.0f, 1.1f,    0.0f}});  // L2 Red-Key Armory: Unlocks Party Popper [3]!
     out.pickups.push_back({PickupKind::PartyConfettiBox,    { -21.0f, 1.1f,   66.0f}});
+    out.pickups.push_back({PickupKind::PartyConfettiBox,    {   0.0f, 1.1f,   18.0f}});  // Central Plaza Popper shells!
     out.pickups.push_back({tier_mid,                        {  18.0f, 1.1f,  -22.0f}});  // L4 Control Room: Unlocks Confetti Grenade [4]!
     out.pickups.push_back({tier_mid,                        { -75.0f, -2.5f,   0.0f}});  // Basement ammo cache near cellar guards!
     out.pickups.push_back({PickupKind::WarmMilkMug,         { -62.0f, 1.1f,    0.0f}});
     out.pickups.push_back({PickupKind::SuperHotCocoa,       {-118.0f, 1.1f,    0.0f}});
     out.pickups.push_back({tier_mid,                        {  92.5f, 1.1f,   10.5f}});  // Inside East 4x4 Maze!
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,  { -18.0f, 1.1f,  -52.0f}});  // North Citadel approach candy!
     out.pickups.push_back({PickupKind::WarmMilkMug,         {   0.0f, 1.1f,  -88.0f}});
     out.pickups.push_back({tier_heavy,                      {   0.0f, 1.1f,  -68.0f}});  // L7 Gold-Key Vault: Whipped Cream BFG [5] DEBUTS!
     out.pickups.push_back({tier_heavy,                      {   0.0f, 1.1f, -148.0f}});
+    out.pickups.push_back({tier_mid,                        {  22.0f, 1.1f, -118.0f}});  // Pre-sanctum heavy ammo!
     out.pickups.push_back({PickupKind::UltimateTreatJar,    {   0.0f, 5.6f,  -21.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,       { -21.0f, 1.15f,  66.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,       {-104.0f, 1.15f,  26.0f}});
@@ -1888,13 +1894,15 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         m0 = SpecialPropKind::Retro8BitGift; m1 = SpecialPropKind::BlizzardCrystal; m2 = SpecialPropKind::RetroTvConsole;
         dj_pos = {34.0f, 0.0f, -156.0f}; dj_anchor = 14.5f;  // Secret Workshop Backroom Club!
     }
-    const SpecialRec kLvlFx[4] = {
+    const SpecialRec kLvlFx[6] = {
         {static_cast<u8>(m0),  21.0f, 0.0f,   92.0f, 2.5f, 14.0f},
         {static_cast<u8>(m1), 120.0f, 0.0f,   10.5f, 2.5f, 14.0f},
         {static_cast<u8>(m2), -34.0f, 0.0f,  -84.0f, 2.5f, 14.0f},
         {static_cast<u8>(SpecialPropKind::ElfDjBooth), dj_pos.x, dj_pos.y, dj_pos.z, 3.4f, dj_anchor},
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  0.0f, 0.0f,   32.0f, 2.8f, 14.5f},  // Central Arena Pinata Party!
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  0.0f, 0.0f, -104.0f, 2.8f, 14.5f},  // North Citadel Pinata Party!
     };
-    add_specials_fps(out, kLvlFx, 4);
+    add_specials_fps(out, kLvlFx, 6);
 
     // M5 Duke-3D Interactive World Toys across L2, L4, L6, L7, L9, L10!
     out.jump_pads.push_back({{-14.8f, 0.0f,  66.0f}, 2.0f, 17.2f, {-2.0f, 0.0f, 0.0f}});
@@ -2283,9 +2291,11 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     out.pickups.push_back({PickupKind::ConfettiGrenadeCrate, pick_cell_pos(band0_cells, 5)});  // L3: Unlocks Confetti Grenade [4]!
     out.pickups.push_back({PickupKind::FrostShieldBell,      pick_cell_pos(band0_cells, 7)});  // +60 Frost Shield Armor!
     out.pickups.push_back({PickupKind::PartyConfettiBox,     pick_cell_pos(band0_cells, 8)});
+    out.pickups.push_back({PickupKind::PeppermintCandyJar,   pick_cell_pos(band0_cells, 10)}); // Extra 6DoF flight ammo!
     out.pickups.push_back({PickupKind::WarmMilkMug,          pick_cell_pos(band0_cells, 11)});
     out.pickups.push_back({PickupKind::SuperHotCocoa,        pick_cell_pos(band1_cells, 2)});
     out.pickups.push_back({PickupKind::RapidFireCandyClock,  pick_cell_pos(band1_cells, 3)});  // 12s 2.1x Rapid-Fire!
+    out.pickups.push_back({PickupKind::PartyConfettiBox,     pick_cell_pos(band1_cells, 4)});  // Mid-cavern Popper resupply!
     out.pickups.push_back({PickupKind::UltimateTreatJar,     pick_cell_pos(band1_cells, 5)});
     out.pickups.push_back({sky_heavy,                        pick_cell_pos(band1_cells, 8)});
     out.pickups.push_back({PickupKind::MagnetStarCharm,      pick_cell_pos(band1_cells, 9)});  // 15s Magnet + 2x Score!
@@ -2307,10 +2317,12 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     Vec3 sp1 = pick_cell_pos(band0_cells, 9);
     Vec3 sp2 = pick_cell_pos(band1_cells, 4);
     Vec3 dj  = pick_cell_pos(band1_cells, band1_cells.size() > 1 ? band1_cells.size() - 2 : 0);
+    Vec3 pin = pick_cell_pos(band0_cells, 6);
     out.special_props.push_back({s0, sp0, 5.5f, sp0.y + 9.5f});
     out.special_props.push_back({s1, sp1, 5.5f, sp1.y + 9.5f});
     out.special_props.push_back({s2, sp2, 5.5f, sp2.y + 9.5f});
     out.special_props.push_back({SpecialPropKind::ElfDjBooth, dj - Vec3{0.0f, 3.0f, 0.0f}, 6.5f, dj.y + 10.0f});
+    out.special_props.push_back({SpecialPropKind::PinataStarSwitch, pin - Vec3{0.0f, 2.2f, 0.0f}, 6.2f, pin.y + 8.5f});
 
     out.spawn_pos = c_center(3, 1, 10);
     out.spawn_rot = Quat::identity();

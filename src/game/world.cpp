@@ -254,10 +254,10 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
 
     last_pulse          = {};
     lives               = 3;
-    ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? clamp_val(max_val(ammo_candy, 36), 0, 120)   : 0;
-    ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? clamp_val(max_val(ammo_confetti, 10), 0, 40) : 0;
-    ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? clamp_val(max_val(ammo_grenade, 6), 0, 20)   : 0;
-    ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? clamp_val(max_val(ammo_cream, 3), 0, 12)     : 0;
+    ammo_candy          = has_weapon(WeaponSlot::CandyThrower)            ? clamp_val(max_val(ammo_candy, 60), 0, 180)   : 0;
+    ammo_confetti       = has_weapon(WeaponSlot::PartyPopper)             ? clamp_val(max_val(ammo_confetti, 18), 0, 60) : 0;
+    ammo_grenade        = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? clamp_val(max_val(ammo_grenade, 10), 0, 32)  : 0;
+    ammo_cream          = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? clamp_val(max_val(ammo_cream, 5), 0, 18)     : 0;
     crumb_meter         = 100.0f;
     shield_meter        = 0.0f;
     invincible_timer    = 0.0f;
@@ -286,6 +286,16 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     low_crumb_tv_alert  = false;
     ambush_spike_timer  = 0.0f;
+    pinata_phase         = PinataPhase::Idle;
+    pinata_drop_t        = 0.0f;
+    pinata_collapse_t    = 0.0f;
+    pinata_hp            = 100.0f;
+    pinata_max_hp        = 100.0f;
+    pinata_swing_x       = pinata_swing_z = pinata_swing_vx = pinata_swing_vz = 0.0f;
+    pinata_hit_flash     = 0.0f;
+    pinata_recover_timer = 0.0f;
+    pinata_crowd_hit_cd  = 0.0f;
+    pinata_bump_cd       = 0.0f;
     nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
@@ -811,24 +821,61 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     bool cocoa_boost = (super_cocoa_timer > 0.0f);
     if (level.mode == LevelMode::OnFootFPS) {
-        // Step Moving Candy-Cane Elevators & carry player smoothly when riding!
+        // Step Moving Candy-Cane Elevators with Anti-Squish Safety Sensor (NEVER crushes player underneath or into a ceiling!)
         for (std::size_t ei = 0; ei < level.elevators.size() && ei < elev_y.size(); ++ei) {
             const auto& el = level.elevators[ei];
             elev_prev_y[ei] = elev_y[ei];
             f32 s = 0.5f - 0.5f * std::cos(sim_time * el.speed + el.phase);
-            elev_y[ei] = el.base_pos.y + s * el.travel_y;
-            f32 dy = elev_y[ei] - elev_prev_y[ei];
+            f32 next_y = el.base_pos.y + s * el.travel_y;
+            f32 dy = next_y - elev_prev_y[ei];
+
+            // Anti-Squish Underside Safety Check: if descending onto Gingerbread Man below, cushion descent & slide player clear!
+            const f32 pad_x = el.half_ext.x + fps.radius + 0.08f;
+            const f32 pad_z = el.half_ext.z + fps.radius + 0.08f;
+            const f32 dx_e  = fps.pos.x - el.base_pos.x;
+            const f32 dz_e  = fps.pos.z - el.base_pos.z;
+            if (dy < 0.0f && std::fabs(dx_e) < pad_x && std::fabs(dz_e) < pad_z &&
+                fps.pos.y < elev_prev_y[ei] - el.half_ext.y + 0.35f) {
+                f32 min_safe_center_y = fps.pos.y + 0.96f + el.half_ext.y;
+                if (next_y < min_safe_center_y) {
+                    next_y = max_val(next_y, min_safe_center_y);
+                    // Gently glide player outward toward the nearest clear side of the platform!
+                    f32 ox = pad_x - std::fabs(dx_e);
+                    f32 oz = pad_z - std::fabs(dz_e);
+                    if (ox <= oz) fps.pos.x += (dx_e >= 0.0f ? 1.0f : -1.0f) * min_val(ox + 0.06f, 6.5f * kSimDt);
+                    else          fps.pos.z += (dz_e >= 0.0f ? 1.0f : -1.0f) * min_val(oz + 0.06f, 6.5f * kSimDt);
+                }
+            }
+            elev_y[ei] = next_y;
+            dy = elev_y[ei] - elev_prev_y[ei];
+
             if (elev_collider_base + ei < active_colliders.size()) {
                 Vec3 c{el.base_pos.x, elev_y[ei], el.base_pos.z};
                 active_colliders[elev_collider_base + ei] = {c - el.half_ext, c + el.half_ext};
             }
-            // Carry player smoothly if standing directly on top of the elevator deck!
+            // Carry player smoothly if standing directly on top of the elevator deck (with ceiling-pinch protection!)
             f32 prev_top = elev_prev_y[ei] + el.half_ext.y;
             f32 feet_y   = fps.pos.y - fps.radius;
-            if (std::fabs(fps.pos.x - el.base_pos.x) <= el.half_ext.x + 0.45f &&
-                std::fabs(fps.pos.z - el.base_pos.z) <= el.half_ext.z + 0.45f &&
+            if (std::fabs(dx_e) <= el.half_ext.x + 0.45f &&
+                std::fabs(dz_e) <= el.half_ext.z + 0.45f &&
                 feet_y >= prev_top - 0.35f && feet_y <= prev_top + 0.55f) {
-                fps.pos.y += dy;
+                bool head_clear = true;
+                if (dy > 0.0f) {
+                    f32 t_c = 0.0f;
+                    for (std::size_t ci = 0; ci < active_colliders.size(); ++ci) {
+                        if (ci == elev_collider_base + ei) continue;
+                        if (ray_vs_aabb(fps.pos, {0.0f, 1.0f, 0.0f}, 1.35f + dy, active_colliders[ci], t_c)) {
+                            head_clear = false;
+                            break;
+                        }
+                    }
+                }
+                if (head_clear) {
+                    fps.pos.y += dy;
+                } else {
+                    // Gently nudge off edge if an ascending deck approaches a low ceiling!
+                    fps.pos.x += (dx_e >= 0.0f ? 1.0f : -1.0f) * (5.5f * kSimDt);
+                }
                 if (dy < 0.0f && fps.vel.y <= 0.1f) fps.grounded = true;
             }
         }
@@ -1223,12 +1270,68 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 add_score(500u, "CLASSIC CRT TV!");
                 emit_sfx(SfxKind::PickupChime, sp.pos, {}, 0.95f, 1.12f, false);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "CLASSIC VINTAGE CRT TV MODE! (12S)");
+            } else if (sp.kind == SpecialPropKind::PinataStarSwitch) {
+                if (pinata_phase == PinataPhase::Idle) {
+                    special_cooldown[i] = 75.0f;
+                    start_pinata_party(sp.pos, sp.disco_anchor_y);
+                } else {
+                    special_cooldown[i] = 2.0f;
+                }
             } else {
                 fx_2d_timer = 12.0f;
                 add_score(500u, "FLAT 2D COMIC!");
                 emit_sfx(SfxKind::PickupChime, sp.pos, {}, 1.0f, 1.24f, false);
                 std::snprintf(pickup_banner, sizeof(pickup_banner), "FLAT 2D COMIC / PAPER MODE! (12S)");
             }
+        }
+    }
+
+    // M10 MEXICAN POSADA PINATA PARTY UPDATE ("¡Dale, Dale, Dale!" — Arena Collapse, Swinging Star Pinata & 10s Recovery!)
+    pinata_hit_flash    = max_val(0.0f, pinata_hit_flash - kSimDt * 3.8f);
+    pinata_crowd_hit_cd = max_val(0.0f, pinata_crowd_hit_cd - kSimDt);
+    pinata_bump_cd      = max_val(0.0f, pinata_bump_cd - kSimDt);
+    if (pinata_phase == PinataPhase::Party) {
+        pinata_collapse_t = min_val(1.0f, pinata_collapse_t + kSimDt * 1.15f);
+        pinata_drop_t     = min_val(1.0f, pinata_drop_t + kSimDt * 1.25f);
+        // Damped 2D rope-pendulum physics when whacked by you or the laughing crowd!
+        pinata_swing_vx += (-18.0f * pinata_swing_x - 3.2f * pinata_swing_vx) * kSimDt;
+        pinata_swing_vz += (-18.0f * pinata_swing_z - 3.2f * pinata_swing_vz) * kSimDt;
+        pinata_swing_x   = clamp_val(pinata_swing_x + pinata_swing_vx * kSimDt, -1.6f, 1.6f);
+        pinata_swing_z   = clamp_val(pinata_swing_z + pinata_swing_vz * kSimDt, -1.6f, 1.6f);
+        f32 drop_s       = pinata_drop_t * pinata_drop_t * (3.0f - 2.0f * pinata_drop_t);
+        f32 hang_y       = (level.mode == LevelMode::OnFootFPS) ? (pinata_anchor_pos.y - drop_s * 11.8f)
+                                                                : (pinata_anchor_pos.y - drop_s * 7.0f);
+        pinata_pos = {
+            pinata_anchor_pos.x + pinata_swing_x * 1.45f,
+            hang_y + std::sin(sim_time * 3.2f) * 0.22f,
+            pinata_anchor_pos.z + pinata_swing_z * 1.45f
+        };
+        // Player can whack the Pinata by jumping/running into it OR shooting it with ANY weapon!
+        if (pinata_bump_cd <= 0.0f && pinata_drop_t > 0.65f && length(player_pos - pinata_pos) <= 3.1f) {
+            pinata_bump_cd = 0.48f;
+            whack_pinata(14.0f, player_pos, true);
+        }
+    } else if (pinata_phase == PinataPhase::Recover) {
+        pinata_drop_t        = max_val(0.0f, pinata_drop_t - kSimDt * 2.5f);
+        pinata_recover_timer = max_val(0.0f, pinata_recover_timer - kSimDt);
+        // Begin smoothly raising the collapsed arena walls back up during the final 1.2s of recovery!
+        if (pinata_recover_timer < 1.2f) {
+            pinata_collapse_t = clamp_val(pinata_recover_timer / 1.2f, 0.0f, 1.0f);
+        }
+        if (pinata_recover_timer <= 0.0f) {
+            pinata_phase      = PinataPhase::Idle;
+            pinata_collapse_t = 0.0f;
+            rebuild_active_colliders();
+            // Safety push-out so neither Gingerbread Man nor any enemy can get trapped when arena walls rise back up!
+            for (const auto& box : active_colliders) {
+                Vec3 n{};
+                if (level.mode == LevelMode::OnFootFPS) push_sphere_out_of_aabb(fps.pos, fps.radius, box, n);
+                for (auto& tg : targets) {
+                    if (!tg.is_ally && tg.patrol_amp > 0.01f) push_sphere_out_of_aabb(tg.pos, tg.radius, box, n);
+                }
+            }
+            std::snprintf(pickup_banner, sizeof(pickup_banner), "FIESTA OVER! EVERYONE IS BACK IN ACTION!");
+            pickup_banner_timer = 2.6f;
         }
     }
     // Howling swirling Polar Wind across Atmos surround & ceiling height channels during Blizzard Snowstorm!
@@ -1273,10 +1376,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     // Smart "Don't Waste at 100%" protection + Duke Nukem 3D Portable Utility Belt stashing!
     auto can_collect_pickup = [&](PickupKind k) -> bool {
         switch (k) {
-            case PickupKind::PeppermintCandyJar:   return !has_weapon(WeaponSlot::CandyThrower)            || ammo_candy    < 120;
-            case PickupKind::PartyConfettiBox:     return !has_weapon(WeaponSlot::PartyPopper)             || ammo_confetti < 40;
-            case PickupKind::ConfettiGrenadeCrate: return !has_weapon(WeaponSlot::ConfettiGrenadeLauncher) || ammo_grenade  < 20;
-            case PickupKind::WhippedCreamTank:     return !has_weapon(WeaponSlot::WhippedCreamLauncher)    || ammo_cream    < 12;
+            case PickupKind::PeppermintCandyJar:   return !has_weapon(WeaponSlot::CandyThrower)            || ammo_candy    < 180;
+            case PickupKind::PartyConfettiBox:     return !has_weapon(WeaponSlot::PartyPopper)             || ammo_confetti < 60;
+            case PickupKind::ConfettiGrenadeCrate: return !has_weapon(WeaponSlot::ConfettiGrenadeLauncher) || ammo_grenade  < 32;
+            case PickupKind::WhippedCreamTank:     return !has_weapon(WeaponSlot::WhippedCreamLauncher)    || ammo_cream    < 18;
             case PickupKind::WarmMilkMug:          return (crumb_meter < 99.9f) || (belt_milk_reserve < 99.9f);
             case PickupKind::GoldenStarCookie:     return lives < 9;
             case PickupKind::SuperHotCocoa:        return belt_cocoa < 2u;
@@ -1332,40 +1435,40 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     bool unlock = !has_weapon(WeaponSlot::CandyThrower);
                     weapons_owned_mask |= (1u << 1);
                     if (unlock) active_weapon = WeaponSlot::CandyThrower;
-                    ammo_candy = min_val(120, ammo_candy + (unlock ? 50 : 25));
-                    pk.respawn_timer = 15.0f;
+                    ammo_candy = min_val(180, ammo_candy + (unlock ? 70 : 40));
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 10.0f;
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
-                                  unlock ? "WEAPON UNLOCKED: CANDYTHROWER [2]!" : "+25 PEPPERMINT CANDY AMMO!");
+                                  unlock ? "WEAPON UNLOCKED: CANDYTHROWER [2]!" : "+40 PEPPERMINT CANDY AMMO!");
                     break;
                 }
                 case PickupKind::PartyConfettiBox: {
                     bool unlock = !has_weapon(WeaponSlot::PartyPopper);
                     weapons_owned_mask |= (1u << 2);
                     if (unlock) active_weapon = WeaponSlot::PartyPopper;
-                    ammo_confetti = min_val(40, ammo_confetti + (unlock ? 14 : 8));
-                    pk.respawn_timer = 20.0f;
+                    ammo_confetti = min_val(60, ammo_confetti + (unlock ? 22 : 14));
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 14.0f;
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
-                                  unlock ? "WEAPON UNLOCKED: PARTY POPPER [3]!" : "+8 PARTY CONFETTI SHELLS!");
+                                  unlock ? "WEAPON UNLOCKED: PARTY POPPER [3]!" : "+14 PARTY CONFETTI SHELLS!");
                     break;
                 }
                 case PickupKind::ConfettiGrenadeCrate: {
                     bool unlock = !has_weapon(WeaponSlot::ConfettiGrenadeLauncher);
                     weapons_owned_mask |= (1u << 3);
                     if (unlock) active_weapon = WeaponSlot::ConfettiGrenadeLauncher;
-                    ammo_grenade = min_val(20, ammo_grenade + (unlock ? 8 : 5));
-                    pk.respawn_timer = 25.0f;
+                    ammo_grenade = min_val(32, ammo_grenade + (unlock ? 12 : 8));
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 16.0f;
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
-                                  unlock ? "WEAPON UNLOCKED: CONFETTI GRENADE LAUNCHER [4]!" : "+5 CONFETTI GRENADES!");
+                                  unlock ? "WEAPON UNLOCKED: CONFETTI GRENADE LAUNCHER [4]!" : "+8 CONFETTI GRENADES!");
                     break;
                 }
                 case PickupKind::WhippedCreamTank: {
                     bool unlock = !has_weapon(WeaponSlot::WhippedCreamLauncher);
                     weapons_owned_mask |= (1u << 4);
                     if (unlock) active_weapon = WeaponSlot::WhippedCreamLauncher;
-                    ammo_cream = min_val(12, ammo_cream + (unlock ? 4 : 2));
-                    pk.respawn_timer = 35.0f;
+                    ammo_cream = min_val(18, ammo_cream + (unlock ? 6 : 4));
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 22.0f;
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
-                                  unlock ? "WEAPON UNLOCKED: WHIPPED CREAM BFG [5]!" : "+2 WHIPPED CREAM BFG TANKS!");
+                                  unlock ? "WEAPON UNLOCKED: WHIPPED CREAM BFG [5]!" : "+4 WHIPPED CREAM BFG TANKS!");
                     break;
                 }
                 case PickupKind::WarmMilkMug: {
@@ -1387,7 +1490,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                         auto_focus_belt(BeltSlot::MilkFlask);
                         std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED MILK FLASK (%.0f%%)! [F / H TO SIP]", belt_milk_reserve);
                     }
-                    pk.respawn_timer = 20.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 20.0f;
                     break;
                 }
                 case PickupKind::GoldenStarCookie:
@@ -1398,14 +1501,14 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 case PickupKind::SuperHotCocoa:
                     ++belt_cocoa;
                     auto_focus_belt(BeltSlot::SuperCocoa);
-                    pk.respawn_timer = 45.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 45.0f;
                     add_score(150u, "STASHED COCOA!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SUPER COCOA (X%u)! PRESS [F] TO USE!", belt_cocoa);
                     break;
                 case PickupKind::UltimateTreatJar:
                     ++belt_treat_jar;
                     auto_focus_belt(BeltSlot::TreatJar);
-                    pk.respawn_timer = 60.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 60.0f;
                     add_score(250u, "STASHED TREAT JAR!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TREAT JAR (X%u)! PRESS [F] FOR INVINCIBILITY!", belt_treat_jar);
                     break;
@@ -1413,7 +1516,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     bool first = !has_jetpack;
                     has_jetpack      = true;
                     fps.jetpack_fuel = 1.0f;
-                    pk.respawn_timer = 30.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 30.0f;
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "%s",
                                   first ? "BUBBLE-BLOWER JETPACK FOUND! [J / AIR SPACE]"
                                         : "BUBBLE JETPACK SOAP REFILLED! 100%");
@@ -1421,27 +1524,27 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 }
                 case PickupKind::FrostShieldBell:
                     shield_meter = min_val(100.0f, shield_meter + 60.0f);
-                    pk.respawn_timer = 35.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 35.0f;
                     add_score(250u, "FROST SHIELD!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "FROST JINGLE SHIELD! +60 ARMOR!");
                     break;
                 case PickupKind::RapidFireCandyClock:
                     ++belt_clock;
                     auto_focus_belt(BeltSlot::TurboClock);
-                    pk.respawn_timer = 40.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 40.0f;
                     add_score(250u, "STASHED CLOCK!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED TURBO CLOCK (X%u)! PRESS [F] FOR 2.1X FIRE!", belt_clock);
                     break;
                 case PickupKind::SpringBootsBox:
                     ++belt_boots;
                     auto_focus_belt(BeltSlot::SpringBoots);
-                    pk.respawn_timer = 35.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 35.0f;
                     add_score(250u, "STASHED BOOTS!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "STASHED SPRING BOOTS (X%u)! PRESS [F] TO SUPER-JUMP!", belt_boots);
                     break;
                 case PickupKind::MagnetStarCharm:
                     magnet_star_timer = max_val(magnet_star_timer, 15.0f);
-                    pk.respawn_timer = 45.0f;
+                    pk.respawn_timer = pk.one_shot ? 0.0f : 45.0f;
                     add_score(300u, "MAGNET + 2X SCORE!");
                     std::snprintf(pickup_banner, sizeof(pickup_banner), "NORTH STAR MAGNET! 15S LOOT PULL + 2X SCORE!");
                     break;
@@ -1461,17 +1564,37 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             away = normalize_or(away, {0.0f, 0.0f, 1.0f});
             move_enemy_solid(target.pos, target.radius, away * 0.35f, active_colliders, level.mode == LevelMode::Flight6DoF);
         }
-        // Santa 3-Phase Boss Progression!
+        // Boss Phase Transitions & Mid-Fight Resupply Pinata Drops (keeps every boss duel well-supplied!)
+        auto drop_boss_resupply = [&](const Vec3& bp) {
+            f32 dy = (level.mode == LevelMode::Flight6DoF) ? bp.y : 0.90f;
+            PickupKind k1 = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? PickupKind::ConfettiGrenadeCrate
+                          : (has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::PeppermintCandyJar);
+            PickupKind k2 = has_weapon(WeaponSlot::WhippedCreamLauncher) ? PickupKind::WhippedCreamTank : PickupKind::PeppermintCandyJar;
+            spawn_loot_drop(k1, {bp.x - 2.4f, dy, bp.z + 1.8f});
+            spawn_loot_drop(k2, {bp.x + 2.4f, dy, bp.z + 1.8f});
+            spawn_loot_drop(PickupKind::WarmMilkMug, {bp.x, dy, bp.z - 2.2f});
+            emit_sfx(SfxKind::HarpGlissando, bp, {}, 0.90f, 1.08f, true);
+        };
         if (target.kind == CastKind::SantaBoss) {
             f32 r = target.joy / max_val(target.max_joy, 1.0f);
             if (r >= 0.66f && target.boss_phase < 3u) {
                 target.boss_phase   = 3u;
                 pickup_banner_timer = 3.5f;
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 3: GOLDEN SLEIGH FINALE!");
+                drop_boss_resupply(target.pos);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 3: GOLDEN SLEIGH FINALE! (+RESUPPLY!)");
             } else if (r >= 0.33f && target.boss_phase < 2u) {
                 target.boss_phase   = 2u;
                 pickup_banner_timer = 3.5f;
-                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 2: PEPPERMINT WHIRLWIND!");
+                drop_boss_resupply(target.pos);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "SANTA PHASE 2: PEPPERMINT WHIRLWIND! (+RESUPPLY!)");
+            }
+        } else if (is_boss_cast(target.kind)) {
+            f32 r = target.joy / max_val(target.max_joy, 1.0f);
+            if (r >= 0.50f && target.boss_phase < 2u) {
+                target.boss_phase   = 2u;
+                pickup_banner_timer = 3.2f;
+                drop_boss_resupply(target.pos);
+                std::snprintf(pickup_banner, sizeof(pickup_banner), "BOSS HALFWAY JOYFUL! AMMO & MILK DROPPED!");
             }
         }
         if (target.joy >= target.max_joy) {
@@ -1480,6 +1603,31 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             target.base_pos        = target.pos;
             target.attack_cooldown = 1.4f;
             face_happy_timer       = 1.6f;
+
+            // Generous Ammo Economy: converted enemies drop a festive one-shot Gift Ammo pack matching your arsenal!
+            if (!is_boss_cast(target.kind)) {
+                Vec3 drop_p = (level.mode == LevelMode::Flight6DoF)
+                                  ? target.pos
+                                  : Vec3{target.pos.x, max_val(0.85f, target.pos.y + 0.15f), target.pos.z};
+                PickupKind dk = PickupKind::WarmMilkMug;
+                if (target.kind == CastKind::PolarBear || target.kind == CastKind::Reindeer) {
+                    dk = has_weapon(WeaponSlot::WhippedCreamLauncher)    ? PickupKind::WhippedCreamTank
+                       : has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? PickupKind::ConfettiGrenadeCrate
+                       : has_weapon(WeaponSlot::PartyPopper)             ? PickupKind::PartyConfettiBox
+                       : has_weapon(WeaponSlot::CandyThrower)            ? PickupKind::PeppermintCandyJar
+                                                                         : PickupKind::WarmMilkMug;
+                } else if (target.kind == CastKind::Penguin || target.kind == CastKind::NastyBird) {
+                    dk = has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? PickupKind::ConfettiGrenadeCrate
+                       : has_weapon(WeaponSlot::PartyPopper)             ? PickupKind::PartyConfettiBox
+                       : has_weapon(WeaponSlot::CandyThrower)            ? PickupKind::PeppermintCandyJar
+                                                                         : PickupKind::WarmMilkMug;
+                } else if (has_weapon(WeaponSlot::PartyPopper) && ((tick_count & 1u) != 0u)) {
+                    dk = PickupKind::PartyConfettiBox;
+                } else if (has_weapon(WeaponSlot::CandyThrower)) {
+                    dk = PickupKind::PeppermintCandyJar;
+                }
+                spawn_loot_drop(dk, drop_p);
+            }
 
             // Award Arcade Conversion Score * Live Friendship Streak Combo + Rooftop Sniper Longshot Bonus!
             u32 base_pts = 300u;
@@ -1552,7 +1700,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     };
 
     auto hurt_player = [&](i32 attacker_id, f32 base_loss) {
-        if (invincible_timer > 0.0f || nibble_cooldown > 0.0f) return;
+        if (invincible_timer > 0.0f || nibble_cooldown > 0.0f || pinata_phase != PinataPhase::Idle) return;
         nibble_cooldown = 0.95f;  // Fair anti-pileup nibble grace window!
         add_rumble(0.75f, 0.55f);
         bool bleeped = record_nibble(attacker_id, base_loss * nibble_damage_scale(cfg.difficulty));
@@ -1602,7 +1750,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                                   : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 4u : 5u;
     f32 squad_d[6] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
     i32 squad_i[6] = {-1, -1, -1, -1, -1, -1};
-    if (sim_time > 0.55f) {
+    if (sim_time > 0.55f && pinata_phase == PinataPhase::Idle) {
         const bool player_sprinting = !is_6dof_lvl && (length(Vec3{fps.vel.x, 0.0f, fps.vel.z}) > 8.5f);
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
             auto& cand = targets[idx];
@@ -1690,6 +1838,46 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
         // Keep stationary targets pinned for deterministic aiming tests (patrol_amp == 0.0f) or initial 0.7s spawn grace.
         if (t.patrol_amp <= 0.01f) continue;
+
+        // M10 MEXICAN POSADA PINATA PARTY TRUCE & 10-SECOND DIZZY RECOVERY!
+        // Everyone forgets they are enemies, gathers around the glittering Pinata & whacks it alongside you!
+        if (pinata_phase == PinataPhase::Party) {
+            Vec3 to_pin = pinata_pos - t.pos;
+            bool flyer  = is_6dof_lvl || t.kind == CastKind::Pterodactyl || t.kind == CastKind::NastyBird ||
+                          t.kind == CastKind::NutcrackerMech || t.kind == CastKind::FrostOwlQueen;
+            if (!flyer) to_pin.y = 0.0f;
+            if (length(to_pin) < 64.0f) {
+                t.ai_state = EnemyAiState::Patrol;
+                t.laugh_phase += kSimDt * 9.5f;
+                f32 ang  = static_cast<f32>(i) * 1.37f + sim_time * 0.55f;
+                f32 ring = is_boss_cast(t.kind) ? 5.0f : 3.2f;
+                Vec3 goal = pinata_pos + Vec3{std::cos(ang) * ring, flyer ? 0.6f : (t.pos.y - pinata_pos.y), std::sin(ang) * ring};
+                Vec3 step_d = goal - t.pos;
+                if (!flyer) step_d.y = 0.0f;
+                f32 sd = length(step_d);
+                if (sd > 0.35f) {
+                    f32 spd = flyer ? 11.0f : 7.8f;
+                    Vec3 mv = step_d * (min_val(sd, spd * kSimDt) / sd);
+                    if (is_boss_cast(t.kind) && flyer) t.pos += mv;
+                    else move_enemy_solid(t.pos, t.radius, mv, active_colliders, flyer);
+                }
+                Vec3 d_now = pinata_pos - t.pos;
+                if (!flyer) d_now.y = 0.0f;
+                if (pinata_drop_t > 0.55f && pinata_crowd_hit_cd <= 0.0f && length(d_now) <= (ring + 2.4f)) {
+                    pinata_crowd_hit_cd = 0.72f;
+                    whack_pinata(5.5f, t.pos, false);
+                }
+                continue;
+            }
+        } else if (pinata_phase == PinataPhase::Recover) {
+            Vec3 to_pin = pinata_pos - t.pos;
+            if (!is_6dof_lvl) to_pin.y = 0.0f;
+            if (length(to_pin) < 64.0f) {
+                t.ai_state = EnemyAiState::Stunned;
+                t.laugh_phase += kSimDt * 3.5f;
+                continue;
+            }
+        }
 
         Vec3 to_p = player_pos - t.pos;
         Vec3 flat_to_p{to_p.x, 0.0f, to_p.z};
@@ -2039,6 +2227,20 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
         }
         // Paint a vibrant Rainbow Confetti Splat Decal right onto the nearest floor/surface!
         spawn_decal(is_6dof_lvl ? pos : Vec3{pos.x, max_val(0.0f, pos.y - 0.35f), pos.z}, {0.0f, 1.0f, 0.0f}, 1.55f, 2u);
+        // Confetti Grenade AoE also triggers Pinata Star Switches & whacks the lowered Glittering Pinata!
+        for (std::size_t si = 0; si < level.special_props.size() && si < special_cooldown.size(); ++si) {
+            const auto& sp = level.special_props[si];
+            if (sp.kind == SpecialPropKind::PinataStarSwitch && pinata_phase == PinataPhase::Idle && special_cooldown[si] <= 0.0f) {
+                if (length(sp.pos + Vec3{0.0f, 1.3f, 0.0f} - pos) <= kBlastR + 2.5f) {
+                    special_cooldown[si] = 75.0f;
+                    start_pinata_party(sp.pos, sp.disco_anchor_y);
+                    break;
+                }
+            }
+        }
+        if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.35f && length(pinata_pos - pos) <= kBlastR + 2.4f) {
+            whack_pinata(34.0f, pos, true);
+        }
         // Confetti Grenade AoE shatters nearby Duke-3D Crackable Secret Walls immediately!
         for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
             if (crack_broken[cw]) continue;
@@ -2084,7 +2286,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             }
         }
         if (!remove && pr.from_ally) {
-            for (std::size_t ti = 0; ti < targets.size(); ++ti) {
+            if (pr.kind == ProjectileKind::ConfettiGrenade && pinata_phase == PinataPhase::Party &&
+                pinata_drop_t > 0.35f && length(pr.pos - pinata_pos) <= (2.45f + pr.radius)) {
+                remove = true;
+            }
+            for (std::size_t ti = 0; !remove && ti < targets.size(); ++ti) {
                 auto& t = targets[ti];
                 if (t.is_ally) continue;
                 f32 hit_pad = (pr.kind == ProjectileKind::ConfettiGrenade) ? 0.65f : 0.35f;
@@ -2202,6 +2408,31 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                     wall_box_idx = -1;
                 }
             }
+            // M10 Shoot a glowing Pinata Star Switch to collapse the arena OR whack the hanging Pinata with ANY weapon!
+            i32 hit_pinata_switch = -1;
+            bool hit_pinata_body  = false;
+            if (pinata_phase == PinataPhase::Idle) {
+                for (std::size_t si = 0; si < level.special_props.size() && si < special_cooldown.size(); ++si) {
+                    const auto& sp = level.special_props[si];
+                    if (sp.kind != SpecialPropKind::PinataStarSwitch || special_cooldown[si] > 0.0f) continue;
+                    f32 t = 0.0f;
+                    Vec3 sc = sp.pos + Vec3{0.0f, (level.mode == LevelMode::OnFootFPS) ? 1.35f : 0.0f, 0.0f};
+                    if (ray_vs_sphere(origin, dir, best_t, sc, 1.75f, t)) {
+                        best_t            = t;
+                        hit_pinata_switch = static_cast<i32>(si);
+                        hit_idx           = -1;
+                        wall_box_idx      = -1;
+                    }
+                }
+            } else if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.30f) {
+                f32 t = 0.0f;
+                if (ray_vs_sphere(origin, dir, best_t, pinata_pos, 2.45f, t)) {
+                    best_t          = t;
+                    hit_pinata_body = true;
+                    hit_idx         = -1;
+                    wall_box_idx    = -1;
+                }
+            }
 
             Vec3 impact = origin + dir * best_t;
             // Paint persistent 3D Holiday Surface Splat Decal whenever a weapon ray strikes a wall, house or snow floor!
@@ -2225,6 +2456,19 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 spawn_decal(impact, wn, dr, dk);
             }
             bool any_hit = false;
+            if (hit_pinata_switch >= 0) {
+                const auto& sp = level.special_props[static_cast<std::size_t>(hit_pinata_switch)];
+                special_cooldown[static_cast<std::size_t>(hit_pinata_switch)] = 75.0f;
+                trigger_hitmarker(true, false);
+                start_pinata_party(sp.pos, sp.disco_anchor_y);
+                any_hit = true;
+            } else if (hit_pinata_body) {
+                f32 pdmg = (active_weapon == WeaponSlot::WhippedCreamLauncher) ? 42.0f
+                         : (active_weapon == WeaponSlot::PartyPopper)          ? 24.0f
+                         : (active_weapon == WeaponSlot::CandyThrower)         ? 15.0f : 12.0f;
+                whack_pinata(pdmg, origin, true);
+                any_hit = true;
+            }
             // Direct-hit & BFG/Popper blast damage on Duke-3D Crackable Secret Walls!
             for (std::size_t cw = 0; cw < level.crack_walls.size() && cw < crack_broken.size(); ++cw) {
                 if (crack_broken[cw]) continue;
@@ -2399,7 +2643,34 @@ f32 GameWorld::current_crt_intensity() const {
 }
 
 void GameWorld::rebuild_active_colliders() {
-    active_colliders = level.colliders;
+    active_colliders.clear();
+    active_colliders.reserve(level.colliders.size() + level.locked_doors.size() + level.crack_walls.size() + level.elevators.size());
+    const bool collapse_on = (pinata_phase == PinataPhase::Party || pinata_phase == PinataPhase::Recover);
+    const bool is_6dof_c   = (level.mode == LevelMode::Flight6DoF);
+    for (const auto& box : level.colliders) {
+        if (collapse_on) {
+            Vec3 ctr = (box.min + box.max) * 0.5f;
+            if (!is_6dof_c) {
+                // Collapse interior walls, hedges & houses within 34m of the Pinata Party (preserve floors, outer fortress walls & Exit Sanctum!).
+                if (box.max.y > 0.25f && box.max.y <= 7.80f) {
+                    f32 dx = ctr.x - pinata_anchor_pos.x;
+                    f32 dz = ctr.z - pinata_anchor_pos.z;
+                    f32 ex = ctr.x - level.exit_pos.x;
+                    f32 ez = ctr.z - level.exit_pos.z;
+                    if ((dx * dx + dz * dz) <= 34.0f * 34.0f && (ex * ex + ez * ez) > 15.0f * 15.0f) {
+                        continue;
+                    }
+                }
+            } else {
+                Vec3 ext = box.max - box.min;
+                f32 max_e = max_val(ext.x, max_val(ext.y, ext.z));
+                if (max_e < 28.0f && length(ctr - pinata_anchor_pos) <= 28.0f && length(ctr - level.exit_pos) > 18.0f) {
+                    continue;
+                }
+            }
+        }
+        active_colliders.push_back(box);
+    }
     for (std::size_t d = 0; d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] < 0.72f) {
             active_colliders.push_back(level.locked_doors[d].closed_box);
@@ -2493,6 +2764,176 @@ bool GameWorld::damage_crack_wall(std::size_t idx, f32 dmg, const Vec3& hit_pos)
     std::snprintf(pickup_banner, sizeof(pickup_banner), "SMASHED! %s", cw.label[0] ? cw.label : "SECRET VAULT OPEN!");
     pickup_banner_timer = 3.4f;
     return true;
+}
+
+void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos) {
+    // Reuse any already-collected one-shot slot so long runs stay cleanly bounded in memory!
+    for (auto& pk : pickups) {
+        if (pk.one_shot && !pk.active) {
+            pk.kind          = kind;
+            pk.base_pos      = pos;
+            pk.cur_pos       = pos;
+            pk.active        = true;
+            pk.respawn_timer = 0.0f;
+            return;
+        }
+    }
+    if (pickups.size() < 96u) {
+        PickupEntity drop{};
+        drop.kind          = kind;
+        drop.base_pos      = pos;
+        drop.cur_pos       = pos;
+        drop.active        = true;
+        drop.respawn_timer = 0.0f;
+        drop.one_shot      = true;
+        pickups.push_back(drop);
+    }
+}
+
+void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
+    pinata_phase      = PinataPhase::Party;
+    f32 ay            = (level.mode == LevelMode::OnFootFPS) ? max_val(anchor_y, center.y + 13.5f)
+                                                             : max_val(anchor_y, center.y + 10.0f);
+    pinata_anchor_pos = {center.x, ay, center.z};
+    pinata_pos        = pinata_anchor_pos;
+    pinata_drop_t     = 0.0f;
+    pinata_collapse_t = 0.05f;
+    pinata_hp         = 100.0f;
+    pinata_max_hp     = 100.0f;
+    pinata_swing_x    = 0.42f;
+    pinata_swing_z    = -0.24f;
+    pinata_swing_vx   = 0.0f;
+    pinata_swing_vz   = 0.0f;
+    pinata_hit_flash  = 0.85f;
+    pinata_recover_timer = 0.0f;
+    pinata_crowd_hit_cd  = 1.25f;
+    pinata_bump_cd       = 0.45f;
+
+    // Instant Total Truce: clear active hostile projectiles so nobody takes a stray hit!
+    for (std::size_t pi = 0; pi < projectiles.size(); ) {
+        if (!projectiles[pi].from_ally) {
+            projectiles[pi] = projectiles.back();
+            projectiles.pop_back();
+        } else {
+            ++pi;
+        }
+    }
+    rebuild_active_colliders();
+
+    if (confetti_bursts.size() < 12u) {
+        confetti_bursts.push_back({center + Vec3{0.0f, 2.2f, 0.0f}, 0.0f, 0.95f, static_cast<u32>(tick_count * 41u + 13u)});
+    }
+    static constexpr u32 kFiestaCols[5] = {0xFF1C7Eu, 0xFFE024u, 0x1EE8FFu, 0x22EE66u, 0xFF8818u};
+    for (int k = 0; k < 18 && eaten_crumbs.size() < 64u; ++k) {
+        f32 az = static_cast<f32>(k) * 2.39996f;
+        f32 sp = 4.2f + static_cast<f32>(k % 4) * 1.6f;
+        CrumbParticle cp{};
+        cp.pos     = center + Vec3{std::cos(az) * 1.4f, 1.4f, std::sin(az) * 1.4f};
+        cp.vel     = {std::cos(az) * sp, 5.2f + static_cast<f32>(k % 3) * 1.5f, std::sin(az) * sp};
+        cp.radius  = 0.14f;
+        cp.max_age = 1.4f;
+        cp.rgb     = kFiestaCols[k % 5];
+        eaten_crumbs.push_back(cp);
+    }
+
+    add_score(500u, "PINATA PARTY!");
+    add_rumble(0.95f, 0.85f);
+    blast_kick          = max_val(blast_kick, 1.0f);
+    face_happy_timer    = 2.6f;
+    pickup_banner_timer = 4.2f;
+    emit_sfx(SfxKind::WallCrumble, center, {}, 1.25f, 0.88f, false);
+    emit_sfx(SfxKind::HarpGlissando, center, {}, 0.95f, 1.05f, true);
+    emit_sfx(SfxKind::SecretFlourish, center, {}, 1.10f, 1.02f, true);
+    std::snprintf(pickup_banner, sizeof(pickup_banner), "PINATA PARTY! DALE, DALE, DALE! HIT THE PINATA!");
+}
+
+void GameWorld::whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player) {
+    if (pinata_phase != PinataPhase::Party) return;
+    pinata_hp = max_val(0.0f, pinata_hp - dmg);
+    Vec3 push = pinata_pos - from_pos;
+    push.y = 0.0f;
+    push = normalize_or(push, {1.0f, 0.0f, 0.0f});
+    f32 imp = clamp_val(dmg * 0.24f, 2.2f, 8.5f);
+    pinata_swing_vx = clamp_val(pinata_swing_vx + push.x * imp, -10.0f, 10.0f);
+    pinata_swing_vz = clamp_val(pinata_swing_vz + push.z * imp, -10.0f, 10.0f);
+    pinata_hit_flash = 1.0f;
+
+    f32 progress = 1.0f - (pinata_hp / max_val(pinata_max_hp, 1.0f));
+    emit_sfx(SfxKind::PinataWhack, pinata_pos, {}, by_player ? 1.15f : 0.72f, 0.92f + progress * 0.30f, false);
+
+    static constexpr u32 kPaperCols[6] = {0xFF1C7Eu, 0xFFE024u, 0x1EE8FFu, 0x22EE66u, 0xFF2828u, 0xB832FFu};
+    for (int k = 0; k < 6 && eaten_crumbs.size() < 64u; ++k) {
+        f32 az = static_cast<f32>(k) * 1.0472f + sim_time * 7.0f;
+        CrumbParticle cp{};
+        cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.8f, -0.2f, std::sin(az) * 0.8f};
+        cp.vel     = {std::cos(az) * 4.5f, 3.6f + static_cast<f32>(k % 3) * 1.2f, std::sin(az) * 4.5f};
+        cp.radius  = 0.11f;
+        cp.max_age = 1.15f;
+        cp.rgb     = kPaperCols[(k + static_cast<int>(tick_count)) % 6];
+        eaten_crumbs.push_back(cp);
+    }
+
+    if (by_player) {
+        trigger_hitmarker(pinata_hp <= 0.0f, false);
+        add_rumble(0.45f, 0.68f);
+        add_score(75u, "DALE! DALE!");
+        face_happy_timer = 1.2f;
+    }
+
+    if (pinata_hp <= 0.0f) {
+        // GLORIOUS PINATA BURST: Confetti Explosion + Extra Life + Ammo + Special Belt Loot + 10s Invincibility!
+        pinata_phase         = PinataPhase::Recover;
+        pinata_recover_timer = 10.0f;
+        invincible_timer     = max_val(invincible_timer, 10.0f);
+        blast_kick           = 1.0f;
+        face_happy_timer     = 3.5f;
+        add_rumble(1.0f, 0.95f);
+        add_score(2500u, "PINATA BURST!");
+        emit_sfx(SfxKind::PinataBurst, pinata_pos, {}, 1.35f, 1.0f, false);
+        emit_sfx(SfxKind::HarpGlissando, pinata_pos, {}, 1.00f, 1.12f, true);
+        emit_sfx(SfxKind::SecretFlourish, pinata_pos, {}, 1.15f, 1.05f, true);
+
+        for (int b = 0; b < 3 && confetti_bursts.size() < 12u; ++b) {
+            Vec3 off{static_cast<f32>(b - 1) * 1.8f, static_cast<f32>(b % 2) * 0.9f, (b == 1) ? 1.4f : -1.0f};
+            confetti_bursts.push_back({pinata_pos + off, 0.0f, 1.15f, static_cast<u32>(tick_count * 97u + b * 29u)});
+        }
+        for (int k = 0; k < 24 && eaten_crumbs.size() < 64u; ++k) {
+            f32 az = static_cast<f32>(k) * 2.39996f;
+            f32 sp = 3.6f + static_cast<f32>(k % 5) * 1.55f;
+            CrumbParticle cp{};
+            cp.pos     = pinata_pos + Vec3{std::cos(az) * 0.5f, 0.0f, std::sin(az) * 0.5f};
+            cp.vel     = {std::cos(az) * sp, 4.8f + static_cast<f32>(k % 4) * 1.4f, std::sin(az) * sp};
+            cp.radius  = 0.13f + static_cast<f32>(k % 3) * 0.03f;
+            cp.max_age = 1.65f;
+            cp.rgb     = kPaperCols[k % 6];
+            eaten_crumbs.push_back(cp);
+        }
+
+        // Shower a joyous ring of Ammo, +1 Extra Life & Special Utility Belt Items around the burst!
+        const f32 ly = (level.mode == LevelMode::Flight6DoF) ? pinata_pos.y : 0.92f;
+        const PickupKind loot[10] = {
+            PickupKind::GoldenStarCookie,                                                                         // +1 Extra Life!
+            PickupKind::PeppermintCandyJar,                                                                       // Candy Ammo!
+            has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::PeppermintCandyJar,  // Popper Ammo!
+            has_weapon(WeaponSlot::ConfettiGrenadeLauncher) ? PickupKind::ConfettiGrenadeCrate
+                : (has_weapon(WeaponSlot::PartyPopper) ? PickupKind::PartyConfettiBox : PickupKind::WarmMilkMug),
+            has_weapon(WeaponSlot::WhippedCreamLauncher) ? PickupKind::WhippedCreamTank : PickupKind::WarmMilkMug,
+            PickupKind::WarmMilkMug,                                                                              // Health / Flask!
+            PickupKind::FrostShieldBell,                                                                          // +60 Frost Armor!
+            PickupKind::SpringBootsBox,                                                                           // Special Belt: Boots!
+            PickupKind::SuperHotCocoa,                                                                            // Special Belt: Cocoa!
+            PickupKind::RapidFireCandyClock,                                                                      // Special Belt: Clock!
+        };
+        for (int li = 0; li < 10; ++li) {
+            f32 a = static_cast<f32>(li) * (kTwoPi / 10.0f);
+            f32 r = (li == 0) ? 0.0f : (2.6f + static_cast<f32>(li % 2) * 1.4f);
+            spawn_loot_drop(loot[li], {pinata_anchor_pos.x + std::cos(a) * r, ly, pinata_anchor_pos.z + std::sin(a) * r});
+        }
+        spawn_loot_drop(PickupKind::MagnetStarCharm, {pinata_anchor_pos.x, ly, pinata_anchor_pos.z + 2.2f});
+
+        std::snprintf(pickup_banner, sizeof(pickup_banner), "PINATA BURST! EXTRA LIFE + AMMO + LOOT + 10S INVINCIBLE!");
+        pickup_banner_timer = 4.6f;
+    }
 }
 
 char GameWorld::compute_level_rank(f32* out_par_sec) const {
@@ -2833,7 +3274,14 @@ void GameWorld::build_dynamic_mesh(
         f32 anim = t.is_ally ? t.laugh_phase : (sim_time * 3.2f + static_cast<f32>(i));
         f32 joy_ratio = t.max_joy > 0.0f ? (t.joy / t.max_joy) : 0.0f;
         Vec3 draw_pos = t.pos;
-        if (disco_drop_t > 0.05f) {
+        if (pinata_phase == PinataPhase::Party && !t.is_ally && length(pinata_pos - t.pos) < 64.0f) {
+            Vec3 to_pin = pinata_pos - t.pos;
+            yaw = std::atan2(to_pin.x, to_pin.z);
+            anim = t.laugh_phase;
+            draw_pos.y += std::fabs(std::sin(sim_time * 9.5f + static_cast<f32>(i) * 0.9f)) * 0.52f;
+        } else if (pinata_phase == PinataPhase::Recover && !t.is_ally && length(pinata_pos - t.pos) < 64.0f) {
+            yaw += std::sin(sim_time * 6.5f + static_cast<f32>(i)) * 0.85f;
+        } else if (disco_drop_t > 0.05f) {
             draw_pos.y += std::fabs(std::sin(sim_time * 6.49f + static_cast<f32>(i) * 0.8f)) * 0.48f * disco_drop_t;
         }
         sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally, t.ai_state, t.hit_flash, t.boss_phase, t.armor_tier);
@@ -2949,6 +3397,7 @@ void GameWorld::build_dynamic_mesh(
                      (sp.kind == SpecialPropKind::BlizzardCrystal    && fx_snow_timer > 0.0f) ||
                      (sp.kind == SpecialPropKind::NoirFilmReel       && fx_noir_timer > 0.0f) ||
                      (sp.kind == SpecialPropKind::RetroTvConsole     && fx_crt_test_timer > 0.0f) ||
+                     (sp.kind == SpecialPropKind::PinataStarSwitch   && pinata_phase != PinataPhase::Idle) ||
                      (sp.kind == SpecialPropKind::Comic2dBook        && fx_2d_timer > 0.0f);
         sculpt_special_prop(verts, indices, sp.kind, sp.pos, sim_time, is_on);
     }
@@ -2958,6 +3407,14 @@ void GameWorld::build_dynamic_mesh(
             ScopedMeshLod lod(dist >= 36.0f);
             f32 beat = 0.5f + 0.5f * std::sin(sim_time * 12.98f);
             sculpt_disco_ball(verts, indices, disco_anchor_pos, disco_ball_pos, sim_time * 1.95f, beat);
+        }
+    }
+    if (pinata_phase == PinataPhase::Party && pinata_drop_t > 0.02f) {
+        f32 dist = 0.0f;
+        if (in_view(pinata_pos, 4.5f, 200.0f, dist)) {
+            f32 beat = 0.5f + 0.5f * std::sin(sim_time * 14.4f);
+            sculpt_pinata(verts, indices, pinata_anchor_pos, pinata_pos, sim_time * 2.35f,
+                          pinata_swing_x, pinata_swing_z, pinata_hit_flash, beat);
         }
     }
 
@@ -3313,6 +3770,17 @@ void GameWorld::fill_scene_uniforms(
         u.light_col_int[lc] = Vec4(dc2, 34.0f * disco_drop_t * beat);
         ++lc;
     }
+    // Live pulsing Mexican Posada Fiesta Spotlights radiating from the Glittering 7-Point Star Pinata!
+    if (pinata_drop_t > 0.08f && lc + 2u <= 24u) {
+        f32 a    = sim_time * 3.1f;
+        f32 beat = 0.72f + 0.28f * std::sin(sim_time * 14.4f);
+        u.light_pos_rad[lc] = Vec4(pinata_pos + Vec3{std::cos(a) * 3.4f, 0.8f, std::sin(a) * 3.4f}, 42.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.20f, 0.72f}, (38.0f + pinata_hit_flash * 26.0f) * pinata_drop_t * beat);
+        ++lc;
+        u.light_pos_rad[lc] = Vec4(pinata_pos + Vec3{-std::cos(a) * 3.4f, 0.8f, -std::sin(a) * 3.4f}, 42.0f);
+        u.light_col_int[lc] = Vec4({1.0f, 0.84f, 0.16f}, (38.0f + pinata_hit_flash * 26.0f) * pinata_drop_t * beat);
+        ++lc;
+    }
     if (!confetti_bursts.empty() && lc < 24u) {
         const auto& cb = confetti_bursts.back();
         f32 f = clamp_val(1.0f - cb.age / max_val(cb.max_age, 0.01f), 0.0f, 1.0f);
@@ -3361,8 +3829,10 @@ void GameWorld::fill_scene_uniforms(
     f32 w_8bit   = (fx_8bit_timer > 0.0f) ? 1.0f : 0.0f;
     f32 w_crt    = current_crt_intensity();
     f32 w_halluc = clamp_val(fx_halluc_timer * 0.85f, 0.0f, 1.0f);
-    u.fx_weights      = Vec4(w_8bit, w_crt, w_halluc, disco_drop_t);
-    u.disco_pos_phase = Vec4(disco_ball_pos, sim_time * 1.95f);
+    f32 w_glit   = max_val(disco_drop_t, (pinata_phase == PinataPhase::Party) ? (pinata_drop_t * 0.88f) : 0.0f);
+    u.fx_weights      = Vec4(w_8bit, w_crt, w_halluc, w_glit);
+    u.disco_pos_phase = (pinata_collapse_t > 0.01f) ? Vec4(pinata_anchor_pos, sim_time * 2.35f)
+                                                    : Vec4(disco_ball_pos, sim_time * 1.95f);
 
     // Pack the 3 new M4 Reality-Bending FX weights cleanly into unused flags_pad[1] (0 bytes struct growth!):
     //   bits 0..7 = Blizzard Snowstorm, bits 8..15 = 1940s Holiday Noir B&W, bits 16..23 = Flat 2D Comic Mode!
@@ -3379,17 +3849,18 @@ void GameWorld::fill_scene_uniforms(
     u32 b_hurt   = static_cast<u32>(clamp_val(face_hurt_timer, 0.0f, 1.0f) * 255.0f + 0.5f);
     u.flags_pad[2] = (b_beat & 0xFFu) | ((b_treble & 0xFFu) << 8u) | ((b_warp & 0xFFu) << 16u) | ((b_hurt & 0xFFu) << 24u);
 
-    // M9 Pack Smooth Indoor Hearth GI, Edge Prism Blast Kick & Muzzle Flash into unused flags_pad[3] (0 bytes growth!):
-    //   bits 0..7 = smooth indoor_factor, bits 8..15 = blast_kick, bits 16..23 = weapon_recoil!
-    u32 b_ind  = static_cast<u32>(clamp_val(cached_indoor, 0.0f, 1.0f) * 255.0f + 0.5f);
-    u32 b_kick = static_cast<u32>(clamp_val(blast_kick,    0.0f, 1.0f) * 255.0f + 0.5f);
-    u32 b_rec  = static_cast<u32>(clamp_val(weapon_recoil, 0.0f, 1.0f) * 255.0f + 0.5f);
-    u.flags_pad[3] = (b_ind & 0xFFu) | ((b_kick & 0xFFu) << 8u) | ((b_rec & 0xFFu) << 16u);
+    // M9/M10 Pack Smooth Indoor Hearth GI, Edge Prism Blast Kick, Muzzle Flash & Pinata Arena Collapse into flags_pad[3] (0B growth!):
+    //   bits 0..7 = smooth indoor_factor, bits 8..15 = blast_kick, bits 16..23 = weapon_recoil, bits 24..31 = pinata_collapse_t!
+    u32 b_ind  = static_cast<u32>(clamp_val(cached_indoor,     0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_kick = static_cast<u32>(clamp_val(blast_kick,        0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_rec  = static_cast<u32>(clamp_val(weapon_recoil,     0.0f, 1.0f) * 255.0f + 0.5f);
+    u32 b_pin  = static_cast<u32>(clamp_val(pinata_collapse_t, 0.0f, 1.0f) * 255.0f + 0.5f);
+    u.flags_pad[3] = (b_ind & 0xFFu) | ((b_kick & 0xFFu) << 8u) | ((b_rec & 0xFFu) << 16u) | ((b_pin & 0xFFu) << 24u);
 }
 
 AcousticBiome GameWorld::compute_acoustic_biome(f32* out_indoor) const {
     if (out_indoor) *out_indoor = 0.0f;
-    if (level.is_pacman_secret || level.level_index == 6u || fx_disco_timer > 0.0f) {
+    if (level.is_pacman_secret || level.level_index == 6u || fx_disco_timer > 0.0f || pinata_phase == PinataPhase::Party) {
         return AcousticBiome::PsychedelicDisco;
     }
     if (level.mode == LevelMode::Flight6DoF) {
@@ -3436,8 +3907,10 @@ AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay, bool m
     }
 
     // 2. Lurking Around-the-Bend Danger, Surprise Ambush & Boss Telemetry -> 40 Hz LFE + Dynamic Tempo + Directional Drone!
+    // During a Pinata Party Truce or 10s Recovery, keep music pure joyful fiesta with zero foreboding bass drones!
     f32 best_threat_score = 0.0f;
     for (const auto& t : targets) {
+        if (pinata_phase != PinataPhase::Idle) break;
         if (t.is_ally) continue;
         Vec3 d  = t.pos - player_pos;
         f32 dist = length(d);

@@ -91,6 +91,7 @@ struct PickupEntity {
     Vec3       cur_pos;      // Smoothly glides toward player during MagnetStarCharm bonus!
     bool       active        = true;
     f32        respawn_timer = 0.0f;
+    bool       one_shot      = false;  // True for Enemy Gift Drops & Pinata Party loot shower (vanishes once collected!)
 };
 
 struct PulseTracer {
@@ -150,6 +151,12 @@ enum class EatenPhase : u8 {
     ChompCam3D  = 1,  // 0.0..1.05s: Slow-mo 3D Chomp-Cam orbit + flying cookie crumbs & gumdrops!
     BiteCartoon = 2,  // 1.05..3.45s: Old-school comic bite-by-bite vignette + *BUUUURP!* cloud!
     GameOver    = 3,  // 0 lives left: "OUT OF FRESH BATCHES!" Cartoon Oven Re-Bake screen!
+};
+
+enum class PinataPhase : u8 {
+    Idle    = 0,
+    Party   = 1,  // Arena walls collapsed! Glittering 7-point Star Pinata lowered, "Dale, Dale, Dale!", ALL enemies truce & whack!
+    Recover = 2,  // Pinata burst! Drops Extra Life + Ammo + Special Belt items + 10s Invincibility while crowd recovers!
 };
 
 struct GameWorld {
@@ -278,6 +285,23 @@ struct GameWorld {
     bool             low_crumb_tv_alert = false;
     std::vector<f32> special_cooldown;
 
+    // M10 Mexican Posada Pinata Party ("¡Dale, Dale, Dale!" — Arena Collapse + Total Truce + Loot Shower + 10s Recovery!)
+    PinataPhase pinata_phase         = PinataPhase::Idle;
+    Vec3        pinata_anchor_pos    = {};
+    Vec3        pinata_pos           = {};
+    f32         pinata_drop_t        = 0.0f;
+    f32         pinata_collapse_t    = 0.0f;
+    f32         pinata_hp            = 100.0f;
+    f32         pinata_max_hp        = 100.0f;
+    f32         pinata_swing_x       = 0.0f;
+    f32         pinata_swing_z       = 0.0f;
+    f32         pinata_swing_vx      = 0.0f;
+    f32         pinata_swing_vz      = 0.0f;
+    f32         pinata_hit_flash     = 0.0f;
+    f32         pinata_recover_timer = 0.0f;
+    f32         pinata_crowd_hit_cd  = 0.0f;
+    f32         pinata_bump_cd       = 0.0f;
+
     bool map_piece_collected = false;
     bool exit_gate_reached   = false;
     bool campaign_victory    = false;  // Set when Santa Claus (L10) is befriended -> triggers Cartoon Ending!
@@ -364,6 +388,10 @@ struct GameWorld {
     bool cycle_belt(i32 delta);
     bool use_belt_slot(BeltSlot slot, const Config& cfg);
     bool is_eaten() const { return eaten_phase != EatenPhase::Alive; }
+    bool pinata_active() const { return pinata_phase == PinataPhase::Party; }
+    void start_pinata_party(const Vec3& center, f32 anchor_y);
+    void whack_pinata(f32 dmg, const Vec3& from_pos, bool by_player);
+    void spawn_loot_drop(PickupKind kind, const Vec3& pos);
     void start_eaten_sequence(i32 attacker_id);
     const TargetEntity* active_boss() const;
     void add_rumble(f32 low_freq, f32 high_freq);

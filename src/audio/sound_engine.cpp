@@ -506,12 +506,23 @@ void SoundEngine::spawn_voice(const SoundEvent& ev) {
             v.f1  = midi_to_hz(static_cast<f32>(cur_chord_[1]) + 12.0f);
             v.f2  = midi_to_hz(static_cast<f32>(cur_chord_[2]) + 12.0f);
             break;
+        case SfxKind::PinataWhack:
+            v.dur = 0.24f;
+            v.f0  = (260.0f + rnd0 * 65.0f) * v.pitch;
+            v.f1  = (1850.0f + rnd1 * 450.0f) * v.pitch;
+            break;
+        case SfxKind::PinataBurst:
+            v.dur = 1.05f;
+            v.f0  = 64.0f;
+            v.f1  = 2400.0f;
+            break;
     }
 
     // Pro Studio Sidechain Ducking + Home Theater LFE Sub-Harmonic Octave Punch on big explosions / BFG / Wall Crumble!
     if (ev.kind == SfxKind::WeaponWhippedCreamBfg ||
         ev.kind == SfxKind::WeaponConfettiGrenadeBoom ||
         ev.kind == SfxKind::WallCrumble ||
+        ev.kind == SfxKind::PinataBurst ||
         ev.kind == SfxKind::VoiceSantaHoHoHo) {
         duck_env_     = min_val(duck_env_, 0.64f);
         sub_harm_env_ = max_val(sub_harm_env_, 0.85f);
@@ -1372,6 +1383,30 @@ f32 SoundEngine::step_voice_mono(Voice& v, f32 doppler_ratio, f32 dist_m, f32& o
             f32 pluck = std::exp(-max_val(nt, 0.0f) * 14.0f) * (1.0f - std::exp(-max_val(nt, 0.0f) * 320.0f));
             f32 tail  = std::exp(-u * 1.4f);
             s = (std::sin(kTwoPi * v.phase0) * 0.72f + std::sin(kTwoPi * v.phase1) * 0.28f) * pluck * tail * 0.58f;
+            break;
+        }
+        case SfxKind::PinataWhack: {
+            // Festive wooden stick *THWACK!* + hollow papier-mache thump + rattling candies inside!
+            f32 wn = fast_white_noise(v.rng);
+            v.phase0 += (v.f0 * (1.25f - 0.50f * u)) * dop * kInvSr;
+            f32 thump = std::sin(kTwoPi * v.phase0) * std::exp(-t * 36.0f);
+            f32 paper = step_formant(wn, v.f1, 680.0f, v.bp1_y1, v.bp1_y2) * std::exp(-t * 22.0f);
+            f32 shake = step_formant(wn, 3400.0f, 950.0f, v.bp2_y1, v.bp2_y2) * (0.4f + 0.6f * std::fabs(std::sin(t * 72.0f))) * std::exp(-u * 2.4f);
+            s = (thump * 0.65f + paper * 0.45f + shake * 0.30f) * 0.68f;
+            out_sub_send = thump * 0.24f;
+            break;
+        }
+        case SfxKind::PinataBurst: {
+            // Giant joyous Pinata *CRACK-BOOM!* + sparkling cascading shower of candies, coins & confetti!
+            f32 wn = fast_white_noise(v.rng);
+            v.phase0 += (v.f0 * (1.6f - 0.8f * u)) * kInvSr;
+            v.phase1 += (1180.0f + 980.0f * std::fabs(std::sin(t * 38.0f))) * kInvSr;
+            f32 boom   = std::sin(kTwoPi * v.phase0) * std::exp(-t * 9.5f);
+            f32 crack  = step_formant(wn, 1950.0f - 850.0f * u, 520.0f, v.bp1_y1, v.bp1_y2) * std::exp(-t * 14.0f);
+            f32 shower = (std::sin(kTwoPi * v.phase1) * 0.45f + step_formant(wn, 4200.0f, 1100.0f, v.bp2_y1, v.bp2_y2) * 0.55f)
+                         * (0.45f + 0.55f * std::fabs(std::sin(t * 48.0f))) * std::exp(-u * 1.6f);
+            s = (boom * 0.58f + crack * 0.48f + shower * 0.44f) * 0.78f;
+            out_sub_send = boom * 0.82f;
             break;
         }
     }

@@ -2569,8 +2569,32 @@ void build_hud_and_menu_ui(
         ui.text_script_centered(0.5f, 0.095f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, true);
     }
 
+    // M10 Festive Mexican Posada Pinata Party Meter ("¡DALE, DALE, DALE!") & 10s Invincible Recovery Countdown!
+    if (world.pinata_phase != PinataPhase::Idle && !ui_state.menu_open) {
+        f32 by = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        if (world.pinata_phase == PinataPhase::Party) {
+            f32 hp_r = clamp_val(world.pinata_hp / max_val(world.pinata_max_hp, 1.0f), 0.0f, 1.0f);
+            f32 pulse = 0.5f + 0.5f * std::sin(world.sim_time * 12.0f);
+            ui.box_framed(0.22f, by, 0.56f, 0.060f, 0.0040f,
+                          1.00f, 0.24f + 0.62f * pulse, 0.72f, 0.98f,
+                          0.14f, 0.02f, 0.10f, 0.90f);
+            ui.quad(0.227f, by + 0.030f, 0.546f * hp_r, 0.023f,
+                    1.00f, 0.20f + 0.65f * (1.0f - hp_r), 0.18f + 0.74f * hp_r, 0.96f);
+            std::snprintf(buf, sizeof(buf), "DALE, DALE, DALE! HIT THE PINATA! (%.0f%%) - TRUCE ON!", hp_r * 100.0f);
+            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.95f, 0.42f);
+        } else {
+            f32 rec_r = clamp_val(world.pinata_recover_timer / 10.0f, 0.0f, 1.0f);
+            ui.box_framed(0.22f, by, 0.56f, 0.060f, 0.0040f,
+                          0.20f, 0.98f, 0.88f, 0.98f,
+                          0.04f, 0.10f, 0.14f, 0.90f);
+            ui.quad(0.227f, by + 0.030f, 0.546f * rec_r, 0.023f, 1.00f, 0.84f, 0.18f, 0.95f);
+            std::snprintf(buf, sizeof(buf), "PINATA BURST! GRAB LOOT! INVINCIBLE %.1FS!", world.pinata_recover_timer);
+            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 0.68f, 1.00f, 0.94f);
+        }
+    }
+
     // Dramatic Top-Screen Boss Life/Joy Meter for L2 Giant Pterodactyl & L10 3-Phase Santa Final Boss!
-    if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open) {
+    if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open && world.pinata_phase == PinataPhase::Idle) {
         f32 rem = clamp_val(1.0f - (boss->joy / max_val(boss->max_joy, 1.0f)), 0.0f, 1.0f);
         f32 by  = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
         ui.box_framed(0.24f, by, 0.52f, 0.056f, 0.0035f, 1.0f, 0.82f, 0.22f, 0.96f, 0.07f, 0.03f, 0.08f, 0.88f);
@@ -3004,6 +3028,9 @@ void build_hud_and_menu_ui(
             if (sp.kind == SpecialPropKind::ElfDjBooth) {
                 ui.dot(sx, sy, 0.0068f, 1.00f, 0.22f, 0.88f, 0.96f);
                 ui.dot(sx, sy, 0.0032f, 1.00f, 0.90f, 0.24f, 1.00f);
+            } else if (sp.kind == SpecialPropKind::PinataStarSwitch) {
+                ui.dot(sx, sy, 0.0080f, 1.00f, 0.16f, 0.66f, 1.00f);
+                ui.dot(sx, sy, 0.0042f, 1.00f, 0.92f, 0.18f, 1.00f);
             } else if (sp.kind == SpecialPropKind::HallucinationPlant) {
                 ui.dot(sx, sy, 0.0062f, 0.24f, 1.00f, 0.42f, 0.95f);
             } else {

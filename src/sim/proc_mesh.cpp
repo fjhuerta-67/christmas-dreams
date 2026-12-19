@@ -1601,6 +1601,22 @@ void sculpt_special_prop(
             {1, MAT_ORNAMENT_BRASS,  6, 0, -2, 14, {  6,  46,  0}, { 46, 118, 0}, 35, 22, 0xD8E0E8u},
         };
         emit_parts(verts, indices, c, r, f, kTv, 6, active_fx ? 2.2f : 0.0f);
+    } else if (kind == SpecialPropKind::PinataStarSwitch) {
+        // M10 Festive Glowing Mexican Posada 7-Point Star-Bell Pinata Switch (Shoot or Touch to trigger Piñata Party!)
+        Vec3 c = base_pos + u * (1.35f + std::sin(sim_time * 3.8f) * 0.16f);
+        f32 pulse = 0.72f + 0.28f * std::sin(sim_time * 8.0f);
+        mesh_add_torus_ring(verts, indices, base_pos + u * 0.10f, {1, 0, 0}, {0, 0, 1}, 1.45f, 0.10f, 16, 5,
+                            rgb24(0xFF1EB8u), MAT_ORNAMENT_BRASS, (active_fx ? 8.0f : 4.8f) * pulse);
+        mesh_add_cylinder(verts, indices, base_pos, c - u * 0.45f, 0.14f, 0.09f, 8, rgb24(0xFFD428u), MAT_ORNAMENT_BRASS, 1.8f);
+        mesh_add_sphere(verts, indices, c, {0.42f, 0.42f, 0.42f}, 9, 6, rgb24(0xFF2896u), MAT_ORNAMENT_BRASS, 4.6f * pulse);
+        static constexpr u32 kStarCols[6] = {0xFFE024u, 0x1EE8FFu, 0x26F06Au, 0xFF2244u, 0xC838FFu, 0xFF8818u};
+        for (int s = 0; s < 6; ++s) {
+            f32 a = spin * 1.4f + static_cast<f32>(s) * (kTwoPi / 6.0f);
+            Vec3 dir{std::cos(a), (s % 2 == 0) ? 0.25f : -0.25f, std::sin(a)};
+            dir = normalize_or(dir);
+            mesh_add_cylinder(verts, indices, c + dir * 0.28f, c + dir * 0.92f, 0.18f, 0.02f, 6, rgb24(kStarCols[s]), MAT_ORNAMENT_BRASS, 3.8f);
+        }
+        mesh_add_cylinder(verts, indices, c + u * 0.28f, c + u * 0.96f, 0.18f, 0.02f, 6, rgb24(0xFFE838u), MAT_ORNAMENT_BRASS, 4.8f);
     } else {
         // Comic2dBook: Pop-Art Flat 2D Festive Comic Book Pedestal!
         Vec3 c = base_pos + u * (1.05f + std::sin(sim_time * 3.0f) * 0.14f);
@@ -1655,6 +1671,72 @@ void sculpt_disco_ball(
     Vec3 au{0.0f, 1.0f, 0.0f};
     mesh_add_torus_ring(verts, indices, ball_pos, ar, au, r + 0.48f, 0.055f, 18, 5, {1.0f, 0.24f, 0.92f}, MAT_ORNAMENT_BRASS, 4.8f);
     mesh_add_torus_ring(verts, indices, ball_pos, {1, 0, 0}, {0, 0, 1}, r + 0.48f, 0.055f, 18, 5, {0.16f, 0.96f, 1.0f}, MAT_ORNAMENT_BRASS, 4.8f);
+}
+
+void sculpt_pinata(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& anchor_top,
+    const Vec3& pinata_pos,
+    f32 spin_rad,
+    f32 swing_x,
+    f32 swing_z,
+    f32 hit_flash,
+    f32 beat_pulse) {
+    // Glowing golden Posada fiesta rope hanging from sky anchor down to the swinging Star Pinata!
+    if (anchor_top.y > pinata_pos.y + 0.6f) {
+        mesh_add_cylinder(verts, indices, pinata_pos + Vec3{0.0f, 1.15f, 0.0f}, anchor_top, 0.065f, 0.065f, 7,
+                          {1.0f, 0.86f, 0.28f}, MAT_ORNAMENT_BRASS, 2.4f);
+    }
+
+    // Swinging tilted local basis for authentic rope-pendulum physics when whacked!
+    Vec3 up = normalize_or(Vec3{swing_x * 0.45f, 1.0f, swing_z * 0.45f}, {0.0f, 1.0f, 0.0f});
+    Vec3 r0{std::cos(spin_rad), 0.0f, -std::sin(spin_rad)};
+    Vec3 rt = normalize_or(r0 - up * dot(r0, up), {1.0f, 0.0f, 0.0f});
+    Vec3 fw = normalize_or(cross(up, rt), {0.0f, 0.0f, 1.0f});
+
+    // Glittering faceted central Mexican clay-pot / papier-mache sphere!
+    f32 sc  = 1.05f + beat_pulse * 0.08f + hit_flash * 0.14f;
+    f32 em0 = 2.8f + beat_pulse * 1.8f + hit_flash * 4.5f;
+    Vec3 core_c = (hit_flash > 0.25f) ? Vec3{1.0f, 0.98f, 0.82f} : Vec3{1.0f, 0.18f, 0.68f};
+    mesh_add_sphere(verts, indices, pinata_pos, {sc * 0.92f, sc * 0.92f, sc * 0.92f}, 12, 8, core_c, MAT_ORNAMENT_BRASS, em0);
+
+    // 7 Traditional Mexican Posada Star Cones (bright papel-picado rainbow glitter + golden crepe-paper tassels!)
+    static constexpr u32 kConeCols[7] = {
+        0xFFE024u,  // 0: Marigold Gold (Top)
+        0x1EE8FFu,  // 1: Fiesta Turquoise (Bottom)
+        0xFF1C7Eu,  // 2: Rosa Mexicano
+        0x22EE66u,  // 3: Emerald Lime
+        0xFF2828u,  // 4: Posada Crimson
+        0xB832FFu,  // 5: Vibrant Violet
+        0xFF8818u,  // 6: Cempasuchil Orange
+    };
+    const Vec3 dirs[7] = {
+        up,
+        -up,
+        normalize_or(rt * std::cos(0.0f)      + fw * std::sin(0.0f)      + up * 0.18f),
+        normalize_or(rt * std::cos(1.25664f)  + fw * std::sin(1.25664f)  - up * 0.14f),
+        normalize_or(rt * std::cos(2.51327f)  + fw * std::sin(2.51327f)  + up * 0.18f),
+        normalize_or(rt * std::cos(3.76991f)  + fw * std::sin(3.76991f)  - up * 0.14f),
+        normalize_or(rt * std::cos(5.02655f)  + fw * std::sin(5.02655f)  + up * 0.16f),
+    };
+    for (int k = 0; k < 7; ++k) {
+        Vec3 p0 = pinata_pos + dirs[k] * (sc * 0.68f);
+        Vec3 p1 = pinata_pos + dirs[k] * (sc * 1.98f);
+        Vec3 p2 = pinata_pos + dirs[k] * (sc * 2.42f);  // Fluttering metallic glitter streamer tassel!
+        Vec3 cc = rgb24(kConeCols[k]);
+        mesh_add_cylinder(verts, indices, p0, p1, sc * 0.44f, sc * 0.05f, 8, cc, MAT_ORNAMENT_BRASS, 2.6f + hit_flash * 3.0f);
+        mesh_add_cylinder(verts, indices, p1, p2, sc * 0.05f, sc * 0.19f, 6, {1.0f, 0.94f, 0.48f}, MAT_ORNAMENT_BRASS, 4.2f + beat_pulse * 2.0f);
+    }
+
+    // Glittering disco-like rainbow sequin belt + festive outer confetti halo ring!
+    for (int m = 0; m < 10; ++m) {
+        f32 a = static_cast<f32>(m) * (kTwoPi / 10.0f);
+        Vec3 sp = pinata_pos + (rt * std::cos(a) + fw * std::sin(a)) * (sc * 0.98f);
+        mesh_add_sphere(verts, indices, sp, {0.13f, 0.13f, 0.13f}, 5, 4, rgb24(kConeCols[m % 7]), MAT_ORNAMENT_BRASS, 6.2f + beat_pulse * 3.0f);
+    }
+    mesh_add_torus_ring(verts, indices, pinata_pos, rt, fw, sc * 1.45f, 0.06f, 16, 4,
+                        {1.0f, 0.86f, 0.24f}, MAT_ORNAMENT_BRASS, 5.2f + beat_pulse * 2.8f);
 }
 
 Vec3 key_color_rgb(KeyColor kc) {

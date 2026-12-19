@@ -225,23 +225,44 @@ static constexpr u8 kDiscoChords[4][3] = {
     {60,63,67}, {65,68,72}, {60,63,67}, {67,70,74},
 };
 
+// Track 14: Traditional Mexican Posada Pinata Song — "Dale, Dale, Dale!" (Public Domain) — Festive Mariachi Fiesta!
+// "Da-le, da-le, da-le, no pier-das el ti-no / por-que si lo pier-des, pier-des el ca-mi-no /
+//  Ya le dis-te u-na, ya le dis-te dos / ya le dis-te tres y tu tiem-po se a-ca-bo!"
+static constexpr u8 kPinataLead[64] = {
+    79,79, 76,79, 79,76, 79,1,   81,79, 77,76, 74,1,  0,0,
+    77,77, 74,77, 77,74, 77,1,   79,77, 76,74, 72,1,  0,0,
+    76,79, 84,84, 83,81, 79,1,   77,81, 81,79, 77,76, 1,0,
+    74,77, 79,79, 77,76, 74,1,   79,77, 76,74, 72,1,  72,0,
+};
+static constexpr u8 kPinataBass[64] = {
+    48,0, 55,0, 48,0, 55,0,  43,0, 50,0, 43,0, 50,0,
+    43,0, 50,0, 43,0, 50,0,  43,0, 55,0, 48,0, 55,0,
+    48,0, 55,0, 48,0, 52,0,  41,0, 48,0, 41,0, 48,0,
+    43,0, 50,0, 43,0, 50,0,  43,0, 55,0, 48,0, 48,0,
+};
+static constexpr u8 kPinataChords[8][3] = {
+    {60,64,67}, {55,59,62}, {55,59,62}, {60,64,67},
+    {60,64,67}, {65,69,72}, {55,59,62}, {60,64,67},
+};
+
 inline const TrackScore& get_track_score(u8 track_id) {
-    static constexpr TrackScore kScores[13] = {
-        { 9800, 64, TrackStyle::BrassFestive,   0x05u, 0, kL1Lead,    kL1Bass,    kL1Chords    }, // 1: L1 Jingle Bells
-        {10200, 64, TrackStyle::BaroqueStrings, 0x05u, 0, kL2Lead,    kL2Bass,    kL2Chords    }, // 2: L2 Deck the Halls
-        {13500, 64, TrackStyle::MoonlitChoir,   0x01u, 0, kL3Lead,    kL3Bass,    kL3Chords    }, // 3: L3 Silent Night 6DoF
-        {10800, 64, TrackStyle::CelestaFairy,   0x0Au, 0, kL4Lead,    kL4Bass,    kL4Chords    }, // 4: L4 Sugar Plum Fairy
-        { 8400, 64, TrackStyle::BellsOstinato,  0x05u, 0, kL5Lead,    kL5Bass,    kL5Chords    }, // 5: L5 Carol of the Bells 6DoF
-        { 8600, 64, TrackStyle::ClockworkToy,   0x0Fu, 1, kL6Lead,    kL6Bass,    kL6Chords    }, // 6: L6 Clockwork Madness (+1 semi/loop!)
-        {10600, 64, TrackStyle::HeroicTimpani,  0x05u, 0, kL7Lead,    kL7Bass,    kL7Chords    }, // 7: L7 God Rest Ye Merry
-        { 9600, 64, TrackStyle::MoonlitChoir,   0x05u, 0, kL8Lead,    kL8Bass,    kL8Chords    }, // 8: L8 Angels Gloria 6DoF
-        { 9400, 64, TrackStyle::BrassFestive,   0x05u, 0, kL9Lead,    kL9Bass,    kL9Chords    }, // 9: L9 We Wish You Merry
-        { 8800, 64, TrackStyle::HeroicTimpani,  0x0Du, 0, kL10Lead,   kL10Bass,   kL10Chords   }, // 10: L10 Joy to the World Boss
-        {10400, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL2Lead,    kL2Bass,    kL2Chords    }, // 11: Briefing 8-Bit
-        { 9800, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL1Lead,    kL1Bass,    kL1Chords    }, // 12: Ending 8-Bit
-        { 5806, 32, TrackStyle::Disco8BitHiFi,  0x0Fu, 0, kDiscoLead, kDiscoBass, kDiscoChords }, // 13: 124 BPM Disco / Pac-Man
+    static constexpr TrackScore kScores[14] = {
+        { 9800, 64, TrackStyle::BrassFestive,   0x05u, 0, kL1Lead,     kL1Bass,     kL1Chords     }, // 1: L1 Jingle Bells
+        {10200, 64, TrackStyle::BaroqueStrings, 0x05u, 0, kL2Lead,     kL2Bass,     kL2Chords     }, // 2: L2 Deck the Halls
+        {13500, 64, TrackStyle::MoonlitChoir,   0x01u, 0, kL3Lead,     kL3Bass,     kL3Chords     }, // 3: L3 Silent Night 6DoF
+        {10800, 64, TrackStyle::CelestaFairy,   0x0Au, 0, kL4Lead,     kL4Bass,     kL4Chords     }, // 4: L4 Sugar Plum Fairy
+        { 8400, 64, TrackStyle::BellsOstinato,  0x05u, 0, kL5Lead,     kL5Bass,     kL5Chords     }, // 5: L5 Carol of the Bells 6DoF
+        { 8600, 64, TrackStyle::ClockworkToy,   0x0Fu, 1, kL6Lead,     kL6Bass,     kL6Chords     }, // 6: L6 Clockwork Madness (+1 semi/loop!)
+        {10600, 64, TrackStyle::HeroicTimpani,  0x05u, 0, kL7Lead,     kL7Bass,     kL7Chords     }, // 7: L7 God Rest Ye Merry
+        { 9600, 64, TrackStyle::MoonlitChoir,   0x05u, 0, kL8Lead,     kL8Bass,     kL8Chords     }, // 8: L8 Angels Gloria 6DoF
+        { 9400, 64, TrackStyle::BrassFestive,   0x05u, 0, kL9Lead,     kL9Bass,     kL9Chords     }, // 9: L9 We Wish You Merry
+        { 8800, 64, TrackStyle::HeroicTimpani,  0x0Du, 0, kL10Lead,    kL10Bass,    kL10Chords    }, // 10: L10 Joy to the World Boss
+        {10400, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL2Lead,     kL2Bass,     kL2Chords     }, // 11: Briefing 8-Bit
+        { 9800, 64, TrackStyle::RetroChiptune,  0x05u, 0, kL1Lead,     kL1Bass,     kL1Chords     }, // 12: Ending 8-Bit
+        { 5806, 32, TrackStyle::Disco8BitHiFi,  0x0Fu, 0, kDiscoLead,  kDiscoBass,  kDiscoChords  }, // 13: 124 BPM Disco / Pac-Man
+        { 7600, 64, TrackStyle::BrassFestive,   0x0Fu, 0, kPinataLead, kPinataBass, kPinataChords }, // 14: "Dale, Dale, Dale!" Posada Pinata Party!
     };
-    u32 idx = (track_id >= 1u && track_id <= 13u) ? (track_id - 1u) : 0u;
+    u32 idx = (track_id >= 1u && track_id <= 14u) ? (track_id - 1u) : 0u;
     return kScores[idx];
 }
 

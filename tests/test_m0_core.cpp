@@ -331,7 +331,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(a.level_checksum == b.level_checksum);
         CHECK(a.level_index == lv);
         CHECK(a.secrets.size() >= 5u);
-        CHECK(a.special_props.size() == 4u);  // M4 Balanced FX: 1 hidden Elf DJ Club + 3 rotating Mode Props!
+        CHECK(a.special_props.size() == (a.mode == LevelMode::Flight6DoF ? 5u : 6u));  // M4/M10: 1 hidden Elf DJ Club + 3 rotating Mode Props + Pinata Star Switch(es)!
         CHECK(a.targets.size() >= 36u);
         CHECK(a.vertices.size() > 2000u);
         prev_checksums[lv - 1u] = a.level_checksum;
@@ -343,7 +343,7 @@ void test_dashboard_config_menu_and_treat_jar() {
     // 5. Verify M4 Rebalanced Interactive World Situations (8-Bit 11s, Low-Crumb CRT TV, Short Trip 8.5s, Earned Club Disco 14s, Blizzard Snow 12s!)
     GameWorld fxw{};
     fxw.load_level_index(1u, 20261225ULL);
-    CHECK(fxw.level.special_props.size() == 4u);
+    CHECK(fxw.level.special_props.size() == 6u);
     auto find_sp = [&](SpecialPropKind k) -> Vec3 {
         for (const auto& sp : fxw.level.special_props) if (sp.kind == k) return sp.pos;
         return {};
@@ -1058,15 +1058,17 @@ void test_dashboard_config_menu_and_treat_jar() {
         MenuActions mact = mui.handle_menu(apply_ev, cfg, 0.016f);
         CHECK(mact.apply_video_res && mact.save_config_now);
 
-        // 15D: M4 Balanced FX — Every single Mega-Map L1..L10 has STRICTLY 1 Hidden Elf DJ Club + 3 Rotating Mode Props (= 4)!
+        // 15D: M4/M10 Balanced FX — Every Mega-Map L1..L10 has STRICTLY 1 Hidden Elf DJ Club + Rotating Mode Props + Pinata Star Switch(es)!
         for (u32 lv = 1u; lv <= 10u; ++lv) {
             LevelData ld{};
             generate_level_by_index(lv, 20261225ULL, ld);
-            u32 dj_cnt = 0;
+            u32 dj_cnt = 0, pin_cnt = 0;
             for (const auto& sp : ld.special_props) {
-                if (sp.kind == SpecialPropKind::ElfDjBooth) ++dj_cnt;
+                if (sp.kind == SpecialPropKind::ElfDjBooth)       ++dj_cnt;
+                if (sp.kind == SpecialPropKind::PinataStarSwitch) ++pin_cnt;
             }
-            CHECK(dj_cnt == 1u && ld.special_props.size() == 4u);
+            const u32 want_sz = (ld.mode == LevelMode::Flight6DoF) ? 5u : 6u;
+            CHECK(dj_cnt == 1u && pin_cnt >= 1u && ld.special_props.size() == want_sz);
         }
     }
 
@@ -2328,6 +2330,132 @@ void test_m9_audio_visual_cinema_tricks() {
     CHECK(heard_click && w.active_weapon == WeaponSlot::ChristmasFlute);
 }
 
+void test_m10_pinata_party_elevators_and_ammo() {
+    using namespace cd;
+    Config cfg{};
+    UnifiedInput idle{};
+
+    // 1. Verify Mexican Posada "¡Dale, Dale, Dale!" Track 14 + PinataWhack & PinataBurst SFX synthesize audible 48 kHz PCM!
+    SoundEngine eng{};
+    eng.set_volumes(0.95f, 0.90f, 1.0f);
+    std::vector<i16> pcm(8192 * 2);
+    auto peak_of = [&]() -> i32 {
+        i32 pk = 0;
+        for (i16 s : pcm) { i32 a = s < 0 ? -static_cast<i32>(s) : static_cast<i32>(s); if (a > pk) pk = a; }
+        return pk;
+    };
+    eng.set_track(MusicTrack::PinataDaleDale);
+    eng.render_stereo_i16(pcm.data(), 8192);
+    CHECK(peak_of() > 1500);
+
+    eng.set_track(MusicTrack::Silent);
+    eng.play_2d(SfxKind::PinataWhack, 1.0f, 1.0f);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 1000);
+
+    eng.play_2d(SfxKind::PinataBurst, 1.0f, 1.0f);
+    eng.render_stereo_i16(pcm.data(), 4096);
+    CHECK(peak_of() > 1800);
+
+    // 2. Verify Anti-Squish Moving Candy-Cane Elevators (standing directly underneath descending slab NEVER squishes under floor!)
+    GameWorld ew{};
+    ew.load_level_index(1u, 20261225ULL);
+    CHECK(!ew.level.elevators.empty());
+    const auto& el0 = ew.level.elevators[0];
+    ew.fps.reset({el0.base_pos.x, 0.65f, el0.base_pos.z}, 0.0f);
+    for (int i = 0; i < 360; ++i) {
+        ew.step(idle, cfg);
+        CHECK(ew.fps.pos.y >= 0.30f);  // Never squished through floor!
+    }
+
+    // 3. Verify Generous Ammo Economy & Converted-Enemy One-Shot Gift Ammo Drops!
+    GameWorld aw{};
+    aw.load_level_index(9u, 20261225ULL);
+    CHECK(aw.ammo_candy >= 60 && aw.ammo_confetti >= 18 && aw.ammo_grenade >= 10 && aw.ammo_cream >= 5);
+    aw.targets.clear();
+    TargetEntity foe{};
+    foe.kind       = CastKind::CandyCane;
+    foe.max_joy    = 15.0f;
+    foe.base_pos   = aw.fps.eye_position() + aw.fps.camera_rotation().forward() * 6.0f;
+    foe.pos        = foe.base_pos;
+    foe.patrol_amp = 0.0f;
+    aw.targets.push_back(foe);
+    std::size_t pk_before = aw.pickups.size();
+    aw.active_weapon = WeaponSlot::ChristmasFlute;
+    UnifiedInput fire_in{}; fire_in.fire_pulse = true;
+    aw.step(fire_in, cfg);
+    CHECK(aw.targets[0].is_ally && aw.pickups.size() > pk_before && aw.pickups.back().one_shot);
+
+    // 4. Verify Full Mexican Posada Pinata Party Lifecycle (Switch -> Arena Collapse -> Total Truce Crowd -> Burst Loot + 10s Invincibility -> Safe Restore!)
+    GameWorld pw{};
+    pw.load_level_index(1u, 20261225ULL);
+    const std::size_t col_before = pw.active_colliders.size();
+    Vec3 sw_pos{};
+    bool found_sw = false;
+    for (const auto& sp : pw.level.special_props) {
+        if (sp.kind == SpecialPropKind::PinataStarSwitch) { sw_pos = sp.pos; found_sw = true; break; }
+    }
+    CHECK(found_sw);
+
+    // Trigger the Pinata Star Switch by shooting it from 5m away!
+    pw.fps.reset({sw_pos.x, 0.65f, sw_pos.z + 5.0f}, 0.0f);
+    pw.fps.pitch = 0.0f;
+    pw.step(idle, cfg);
+    pw.active_weapon = WeaponSlot::ChristmasFlute;
+    pw.step(fire_in, cfg);
+    CHECK(pw.pinata_phase == PinataPhase::Party && pw.pinata_active());
+    CHECK(pw.active_colliders.size() < col_before);  // Interior arena walls physically collapsed!
+
+    // Place a hostile GigglyElf 8m away and step 90 ticks -> verify Total Truce (0 damage), crowd approaches & whacks Pinata!
+    pw.targets.clear();
+    TargetEntity dancer{};
+    dancer.kind       = CastKind::GigglyElf;
+    dancer.max_joy    = 80.0f;
+    dancer.radius     = 0.85f;
+    dancer.patrol_amp = 4.0f;
+    dancer.base_pos   = {sw_pos.x + 9.0f, 0.65f, sw_pos.z};
+    dancer.pos        = dancer.base_pos;
+    dancer.alerted    = true;
+    pw.targets.push_back(dancer);
+    f32 elf_d0 = length(Vec3{pw.targets[0].pos.x - sw_pos.x, 0.0f, pw.targets[0].pos.z - sw_pos.z});
+    for (int i = 0; i < 120; ++i) pw.step(idle, cfg);
+    f32 elf_d1 = length(Vec3{pw.targets[0].pos.x - sw_pos.x, 0.0f, pw.targets[0].pos.z - sw_pos.z});
+    CHECK(pw.crumb_meter > 99.5f);       // 100% Truce: zero damage!
+    CHECK(elf_d1 < elf_d0 - 2.0f);       // Enemy rushed toward the Pinata to hit it!
+    CHECK(pw.pinata_hp < pw.pinata_max_hp);  // Crowd actively whacked the Pinata!
+
+    // Verify GPU arena-collapse byte packed in flags_pad[3] bits 24..31 + Pinata mesh & Fiesta HUD bar render cleanly!
+    SceneUniforms pu{};
+    pw.fill_scene_uniforms(cfg, pw.curr_cam_pos, pw.curr_cam_rot, 1.777f, true, 0u, pu);
+    CHECK(((pu.flags_pad[3] >> 24u) & 0xFFu) > 200u);
+    std::vector<PbrVertex> dv;
+    std::vector<u32> di;
+    pw.build_dynamic_mesh(pw.curr_cam_pos, pw.curr_cam_rot, dv, di, 1.0f);
+    CHECK(dv.size() > 120u);
+    UiState pui{};
+    std::vector<UiVertex> huv;
+    build_hud_and_menu_ui(pw, cfg, pui, 1.777f, 120.0f, "HDR10", huv);
+    CHECK(huv.size() > 500u);
+
+    // Burst the Pinata -> drops Extra Life (GoldenStarCookie), Ammo & Special Items + grants 10s Invincibility & Recovery!
+    pw.whack_pinata(200.0f, pw.fps.pos, true);
+    CHECK(pw.pinata_phase == PinataPhase::Recover && !pw.pinata_active());
+    CHECK(pw.invincible_timer >= 9.9f && pw.pinata_recover_timer >= 9.9f);
+    bool dropped_life = false, dropped_ammo = false, dropped_special = false;
+    for (const auto& pk : pw.pickups) {
+        if (!pk.one_shot || !pk.active) continue;
+        if (pk.kind == PickupKind::GoldenStarCookie)   dropped_life = true;
+        if (pk.kind == PickupKind::PeppermintCandyJar) dropped_ammo = true;
+        if (pk.kind == PickupKind::SpringBootsBox || pk.kind == PickupKind::SuperHotCocoa || pk.kind == PickupKind::MagnetStarCharm) dropped_special = true;
+    }
+    CHECK(dropped_life && dropped_ammo && dropped_special);
+
+    // Step through 10s recovery -> walls smoothly rise back up & active_colliders fully restored!
+    for (int i = 0; i < 650; ++i) pw.step(idle, cfg);
+    CHECK(pw.pinata_phase == PinataPhase::Idle && pw.pinata_collapse_t < 0.01f);
+    CHECK(pw.active_colliders.size() == col_before);
+}
+
 }  // namespace
 
 int main() {
@@ -2344,6 +2472,7 @@ int main() {
     test_m6_decals_and_visuals();
     test_m8_demoscene_and_atmos_masterpiece();
     test_m9_audio_visual_cinema_tricks();
+    test_m10_pinata_party_elevators_and_ammo();
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

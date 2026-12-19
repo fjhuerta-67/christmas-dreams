@@ -422,6 +422,7 @@ void android_game_thread(AndroidApp* app) {
         }
         if (ui_state.cutscene == CutsceneMode::LevelBriefing || ui_state.cutscene == CutsceneMode::OpeningBackstory) audio.set_track(MusicTrack::Briefing8Bit);
         else if (ui_state.cutscene == CutsceneMode::CartoonEnding || ui_state.cutscene == CutsceneMode::SecretCredits || ui_state.cutscene == CutsceneMode::LevelTally) audio.set_track(MusicTrack::Ending8Bit);
+        else if (world.pinata_active()) audio.set_track(MusicTrack::PinataDaleDale);
         else if (ui_state.cutscene == CutsceneMode::UltraSecretSplash || world.level.is_pacman_secret || world.fx_disco_timer > 0.0f) audio.set_track(MusicTrack::Disco8Bit);
         else audio.set_track_for_level(world.level.level_index);
 

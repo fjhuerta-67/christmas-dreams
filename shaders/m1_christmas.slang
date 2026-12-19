@@ -514,6 +514,32 @@ PbrVsOut pbr_vs(PbrVsIn v) {
     float3 P = v.pos_mat.xyz;
     float3 N = normalize(v.norm_emis.xyz);
 
+    // M10 Mexican Posada Pinata Party: Dramatic Seismic Tremor + Smooth GPU Arena Wall Collapse!
+    // Sinks nearby non-emissive interior walls into the snowfloor while preserving floor, outer fortress,
+    // characters (rough_h < -0.5), glowing pickups & the glittering 7-Point Star Pinata (emissive >= 2.4)!
+    float collapse_t = float((u.flags_pad.w >> 24u) & 0xFFu) / 255.0;
+    if (collapse_t > 0.01 && v.col_rough.w >= -0.5 && v.norm_emis.w < 0.45) {
+        float3 arena_c = u.disco_pos_phase.xyz;
+        if (!is_6dof) {
+            if (P.y > 0.18 && P.y < 7.75) {
+                float d_xz = length(P.xz - arena_c.xz);
+                float mask = 1.0 - smoothstep(23.0, 35.0, d_xz);
+                if (mask > 0.001) {
+                    float shake = sin(collapse_t * PI) * 0.24 * mask;
+                    P.x += sin(u.cam_pos_time.w * 42.0 + P.z * 0.7) * shake;
+                    P.z += cos(u.cam_pos_time.w * 39.0 + P.x * 0.7) * shake;
+                    P.y  = lerp(P.y, -0.22, collapse_t * mask);
+                }
+            }
+        } else {
+            float d3   = length(P - arena_c);
+            float mask = 1.0 - smoothstep(18.0, 30.0, d3);
+            if (mask > 0.001) {
+                P.y -= collapse_t * mask * 22.0;
+            }
+        }
+    }
+
     // 1. Hemisphere Polar Sky Ambient computed smoothly per-vertex!
     float3 g_light = is_6dof
         ? lerp(float3(0.14, 0.24, 0.42), float3(0.38, 0.58, 0.88), N.y * 0.5 + 0.5) * 0.72

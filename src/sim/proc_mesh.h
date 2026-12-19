@@ -145,6 +145,7 @@ enum class SpecialPropKind : u8 {
     NoirFilmReel       = 4,  // Touch -> "1940S HOLIDAY NOIR!" (12s crisp B&W cinema + film grain)
     RetroTvConsole     = 5,  // Touch -> "CLASSIC VINTAGE TV!" (12s playable Trinitron CRT mode)
     Comic2dBook        = 6,  // Touch -> "FLAT 2D COMIC MODE!" (12s flat cel-shaded + Sobel black ink!)
+    PinataStarSwitch   = 7,  // Shoot or Touch -> ARENA COLLAPSE + GLITTERING 7-POINT MEXICAN PINATA PARTY ("DALE, DALE, DALE!")
 };
 
 // Classic Doom-style Holiday Keys (starting from L2: 2-3 Locked Key Doors per level!)
@@ -222,6 +223,18 @@ void sculpt_disco_ball(
     const Vec3& anchor_top,
     const Vec3& ball_pos,
     f32 spin_rad,
+    f32 beat_pulse);
+
+// M10 Glittering 7-Point Mexican Posada Star Pinata lowering on a glowing golden fiesta rope!
+void sculpt_pinata(
+    std::vector<PbrVertex>& verts,
+    std::vector<u32>& indices,
+    const Vec3& anchor_top,
+    const Vec3& pinata_pos,
+    f32 spin_rad,
+    f32 swing_x,
+    f32 swing_z,
+    f32 hit_flash,
     f32 beat_pulse);
 
 void sculpt_pickup(
