@@ -163,7 +163,8 @@ void sculpt_holiday_key(
     std::vector<u32>& indices,
     KeyColor color,
     const Vec3& pos,
-    f32 spin_rad);
+    f32 spin_rad,
+    bool fps_sky_beacon = true);
 
 void sculpt_locked_door(
     std::vector<PbrVertex>& verts,

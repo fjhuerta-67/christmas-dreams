@@ -2864,6 +2864,45 @@ void test_m10_3_doom_combat_and_earthquake() {
             }
         }
     }
+
+    // 7. Physical FpsController Climb to L1 Gold Key on North Keep 2nd Story + Unblocked Keep East Door + Key Sky-Beacon!
+    {
+        GameWorld w{};
+        w.load_level_index(1u, 20261225ULL);
+        w.targets.clear();
+        // Verify Keep East Door at (28, 0.9, -232) is 100% unblocked (player can walk smoothly from x=26 -> x=31 at z=-232!)
+        w.fps.reset({26.0f, 0.60f, -232.0f}, -kPi * 0.5f);  // Facing +X (East)
+        UnifiedInput walk{}; walk.move_fwd = 1.0f;
+        for (int i = 0; i < 45; ++i) w.step(walk, cfg);
+        CHECK(w.fps.pos.x > 29.8f);  // Passed cleanly out of Keep's East Door!
+
+        // Now climb the North Keep East Exterior Stairs from (29.65, -234.5) straight North up to 2nd Story (y>=4.80)!
+        w.fps.reset({29.65f, 0.60f, -234.5f}, 0.0f);  // Facing -Z (North, straight up the stairs!)
+        for (int i = 0; i < 210; ++i) w.step(walk, cfg);
+        CHECK(w.fps.pos.y >= 4.95f);  // Reached 2nd-story landing cleanly with ZERO jumping!
+
+        // Turn West & walk diagonally onto the NE Keep Rooftop Vault -> grabs the Golden Star Key at (14.0, 6.15, -248.0)!
+        f32 dx = 14.0f - w.fps.pos.x;
+        f32 dz = -248.0f - w.fps.pos.z;
+        w.fps.yaw = std::atan2(-dx, -dz);
+        for (int i = 0; i < 160 && !w.has_key(KeyColor::GoldenStar); ++i) w.step(walk, cfg);
+        CHECK(w.has_key(KeyColor::GoldenStar));
+
+        // Verify towering FPS Sky-Beacon renders for uncollected keys & vanishes once collected!
+        GameWorld bw{};
+        bw.load_level_index(1u, 20261225ULL);
+        bw.targets.clear(); bw.pickups.clear(); bw.barrels.clear();
+        bw.level.special_props.clear(); bw.level.teleporters.clear();
+        bw.fps.reset({0.0f, 1.5f, -225.0f}, 0.0f);  // Looking North at Keep 2nd Story
+        bw.curr_cam_pos = bw.fps.eye_position();
+        bw.curr_cam_rot = bw.fps.camera_rotation();
+        std::vector<PbrVertex> kv_before, kv_after;
+        std::vector<u32> ki_before, ki_after;
+        bw.build_dynamic_mesh(bw.curr_cam_pos, bw.curr_cam_rot, kv_before, ki_before);
+        for (std::size_t k = 0; k < bw.key_collected.size(); ++k) bw.key_collected[k] = true;
+        bw.build_dynamic_mesh(bw.curr_cam_pos, bw.curr_cam_rot, kv_after, ki_after);
+        CHECK(kv_before.size() > kv_after.size() + 120u);  // Sky-Beacon spire rendered tall & vanished cleanly on collect!
+    }
 }
 
 }  // namespace

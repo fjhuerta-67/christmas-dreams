@@ -836,7 +836,12 @@ void add_locked_door(LevelData& out, KeyColor color, const Vec3& mn, const Vec3&
 
 void add_key_spawn(LevelData& out, KeyColor color, const Vec3& pos) {
     out.keys.push_back({color, pos});
-    add_light(out, pos + Vec3{0.0f, 1.5f, 0.0f}, 24.0f, key_color_rgb(color), 26.0f);
+    Vec3 kc = key_color_rgb(color);
+    add_light(out, pos + Vec3{0.0f, 1.5f, 0.0f}, 24.0f, kc, 28.0f);
+    if (out.mode == LevelMode::OnFootFPS) {
+        // Rooftop-height color-coded Beacon Glow so the key building's eaves & roof visibly shine Red / Blue / Gold!
+        add_light(out, pos + Vec3{0.0f, 6.8f, 0.0f}, 36.0f, kc, 36.0f);
+    }
 }
 
 void add_exit_candy_gate(LevelData& out, const Vec3& base, const Vec3& glow_col) {
@@ -1139,10 +1144,10 @@ void add_wolfenstein_room_grid(
         // Waist-high (1.16m) sniper window parapets framing the 2nd-story deck!
         add_solid_box(out, {x0, ry1, z0}, {x1, ry1 + 1.16f, z0 + 0.55f}, trim_c, trim_m, 0.0f, false);
         add_solid_box(out, {x0, ry1, z1 - 0.55f}, {x1, ry1 + 1.16f, z1}, trim_c, trim_m, 0.0f, false);
-        // Silky 16-step exterior stairs on the East flank + Candy-Cane Outer Handrail & Top-End Backstop Guardrail!
+        // Silky 16-step exterior stairs on the North-East flank (starts cleanly NORTH of center East doorway -> NEVER blocks East door!)
         const Vec3 rc{0.96f, 0.96f, 0.98f};
         f32 sx = x1 + 1.65f;
-        f32 z_lo = z1 - 1.6f, z_hi = z0 + 4.2f;
+        f32 z_lo = mid_z - 3.8f, z_hi = z0 + 3.6f;
         add_stairs(out, sx, z_lo, z_hi, 1.55f, y0, ry1, 16, trim_c, trim_m);
         add_solid_box(out, {x1 + 0.05f, ry0, z0}, {sx + 1.55f, ry1, z_hi + 0.1f}, trim_c, trim_m, 0.0f, false);
         for (int s = 0; s < 4; ++s) {
@@ -1360,14 +1365,14 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     // L1 Classic Doom 3-Key Succession Chain (NO open-air speedrun to exit!):
     //   1) West Frozen Igloo Highlands (D4) -> RED KEY -> unlocks East Arch into 16-House Maze (D5)
     //   2) Deep NE Maze House (D5)          -> BLUE KEY -> unlocks North Arch into North Keep (D6)
-    //   3) North Keep NE Barracks (D6)      -> GOLD KEY -> unlocks Belltower Arch (D7) & Sealed Exit Sanctum!
+    //   3) North Keep 2nd-Story Crown (D6)  -> GOLD KEY -> climb Keep stairs/elevator -> unlocks Belltower Arch (D7) & Exit Sanctum!
     add_tease_grate_window(out,  44.0f, 0.0f, -132.0f, 5.8f, 4.2f, false, key_color_rgb(KeyColor::PeppermintRed), col_icing);
     add_tease_grate_window(out, -20.0f, 0.0f, -192.0f, 5.8f, 4.2f, true,  key_color_rgb(KeyColor::GlacierBlue),   col_icing);
     add_key_spawn(out, KeyColor::PeppermintRed, {-140.0f, 1.35f, -142.0f});
     add_locked_door(out, KeyColor::PeppermintRed, {43.1f, 0.0f, -164.0f}, {44.9f, 7.8f, -140.0f}, 8.0f);
     add_key_spawn(out, KeyColor::GlacierBlue,   { 137.5f, 1.35f, -182.0f});
     add_locked_door(out, KeyColor::GlacierBlue,   {-12.0f, 0.0f, -192.9f}, {12.0f, 7.8f, -191.1f}, 8.0f);
-    add_key_spawn(out, KeyColor::GoldenStar,    {  37.0f, 1.35f, -246.0f});
+    add_key_spawn(out, KeyColor::GoldenStar,    {  14.0f, 6.15f, -248.0f});
     add_locked_door(out, KeyColor::GoldenStar,    {-12.0f, 0.0f, -272.9f}, {12.0f, 7.8f, -271.1f}, 8.0f);
 
     // Sealed Roofed Belltower Exit Sanctum (Gold-Locked + Guarded by Captain Elf Warden & CandyCane Escorts!)
@@ -1563,7 +1568,7 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     out.pickups.push_back({PickupKind::PeppermintCandyJar,  {   0.0f, 1.10f, -304.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,       { -21.5f, 1.15f,  -18.0f}});
     out.pickups.push_back({PickupKind::BubbleJetpack,       { 137.5f, 1.15f, -182.0f}});
-    out.pickups.push_back({PickupKind::BubbleJetpack,       { -34.0f, 1.15f, -246.0f}});
+    out.pickups.push_back({PickupKind::BubbleJetpack,       { -37.0f, 1.15f, -246.0f}});
     // Rewarding Upper-Level & Rooftop Bonus Power-Ups (well worth climbing every guarded staircase!)
     out.pickups.push_back({PickupKind::FrostShieldBell,     { -21.5f, 5.85f,   15.0f}});  // SW Sniper Roof: +60 Frost Shield!
     out.pickups.push_back({PickupKind::RapidFireCandyClock, {  21.5f, 5.85f,   15.0f}});  // SE Sniper Roof: 12s Rapid-Fire!
@@ -1576,7 +1581,7 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     add_secret(out, {-146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::UltimateTreatJar, "FAR-WEST IGLOO GROTTO!");
     add_secret(out, {-146.0f, 0.00f, -116.0f}, 6.0f, PickupKind::SuperHotCocoa,    "SOUTHWEST GLACIER ALCOVE!");
     add_secret(out, { 146.0f, 0.00f, -188.0f}, 6.0f, PickupKind::PeppermintCandyJar, "CANDY FOREST SECRET STASH!");
-    add_secret(out, { -34.0f, 4.80f, -246.0f}, 4.5f, PickupKind::UltimateTreatJar, "BARRACKS SNIPER ROOFTOP LOFT!");
+    add_secret(out, { -37.0f, 4.80f, -246.0f}, 4.5f, PickupKind::UltimateTreatJar, "BARRACKS SNIPER ROOFTOP LOFT!");
 
     // M4 Balanced Special FX + M10 Posada Pinata Star Switch (Shoot or Touch -> Arena Collapse + "Dale, Dale, Dale!" Pinata Party!)
     static constexpr SpecialRec kL1Specials[] = {

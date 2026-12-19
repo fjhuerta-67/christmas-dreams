@@ -4146,14 +4146,16 @@ void GameWorld::build_dynamic_mesh(
         }
     }
 
-    // 1D. Spinning Ornate 3D Holiday Keys & Physically Sliding Locked Holiday Doors!
+    // 1D. Spinning Ornate 3D Holiday Keys (with Towering Color-Coded Sky-Beacon Spires!) & Physically Sliding Locked Doors!
+    const bool fps_key_spire = (level.mode == LevelMode::OnFootFPS);
     for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
         if (key_collected[k]) continue;
         f32 dist = 0.0f;
-        if (!in_view(level.keys[k].pos, 1.8f, 145.0f, dist)) continue;
-        ScopedMeshLod lod(dist >= 28.0f);
+        Vec3 cull_c = fps_key_spire ? (level.keys[k].pos + Vec3{0.0f, 5.0f, 0.0f}) : level.keys[k].pos;
+        if (!in_view(cull_c, fps_key_spire ? 13.0f : 3.2f, 240.0f, dist)) continue;
+        ScopedMeshLod lod(dist >= 48.0f);
         f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
-        sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f);
+        sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f, fps_key_spire);
     }
     for (std::size_t d = 0; world_collapse_t() < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] >= 0.99f) continue;

@@ -1762,23 +1762,45 @@ void sculpt_holiday_key(
     std::vector<u32>& indices,
     KeyColor color,
     const Vec3& pos,
-    f32 spin_rad) {
+    f32 spin_rad,
+    bool fps_sky_beacon) {
     Vec3 col = key_color_rgb(color);
     Vec3 r{std::cos(spin_rad), 0.0f, -std::sin(spin_rad)};
     Vec3 f{std::sin(spin_rad), 0.0f,  std::cos(spin_rad)};
     Vec3 u{0.0f, 1.0f, 0.0f};
     Vec3 b = -f;
+    f32 pulse = 0.5f + 0.5f * std::sin(spin_rad * 2.4f);
 
-    // Towering vertical beacon pillar ring + glowing ground halo so Keys catch your eye across rooms & ledges!
-    mesh_add_torus_ring(verts, indices, pos - u * 0.65f, {1, 0, 0}, {0, 0, 1}, 0.95f, 0.08f, 16, 5, col, MAT_ORNAMENT_BRASS, 5.2f);
-    mesh_add_torus_ring(verts, indices, pos, r, u, 1.05f, 0.05f, 16, 5, col, MAT_ORNAMENT_BRASS, 4.4f);
+    // Glowing ground halo + rotating key frame so Keys pop immediately at close range!
+    mesh_add_torus_ring(verts, indices, pos - u * 0.65f, {1, 0, 0}, {0, 0, 1}, 0.95f, 0.08f, 16, 5, col, MAT_ORNAMENT_BRASS, 5.4f);
+    mesh_add_torus_ring(verts, indices, pos, r, u, 1.08f, 0.055f, 16, 5, col, MAT_ORNAMENT_BRASS, 4.8f);
 
     // Ornate giant 3D Christmas Skeleton Key (bow ring + gleaming shaft + twin holiday teeth + crown jewel!)
-    mesh_add_torus_ring(verts, indices, pos + u * 0.42f, r, u, 0.36f, 0.09f, 14, 6, col, MAT_ORNAMENT_BRASS, 3.4f);
-    mesh_add_cylinder(verts, indices, pos + u * 0.06f, pos - u * 0.68f, 0.09f, 0.09f, 10, col, MAT_ORNAMENT_BRASS, 3.0f);
-    mesh_add_oriented_box(verts, indices, pos - u * 0.42f + r * 0.22f, r, u, b, {0.22f, 0.07f, 0.07f}, col, MAT_ORNAMENT_BRASS, 3.6f);
-    mesh_add_oriented_box(verts, indices, pos - u * 0.60f + r * 0.26f, r, u, b, {0.26f, 0.08f, 0.07f}, col, MAT_ORNAMENT_BRASS, 3.6f);
-    mesh_add_sphere(verts, indices, pos + u * 0.42f, {0.14f, 0.14f, 0.14f}, 8, 6, {1.0f, 0.98f, 0.90f}, MAT_ORNAMENT_BRASS, 6.2f);
+    mesh_add_torus_ring(verts, indices, pos + u * 0.42f, r, u, 0.36f, 0.09f, 14, 6, col, MAT_ORNAMENT_BRASS, 3.6f);
+    mesh_add_cylinder(verts, indices, pos + u * 0.06f, pos - u * 0.68f, 0.09f, 0.09f, 10, col, MAT_ORNAMENT_BRASS, 3.2f);
+    mesh_add_oriented_box(verts, indices, pos - u * 0.42f + r * 0.22f, r, u, b, {0.22f, 0.07f, 0.07f}, col, MAT_ORNAMENT_BRASS, 3.8f);
+    mesh_add_oriented_box(verts, indices, pos - u * 0.60f + r * 0.26f, r, u, b, {0.26f, 0.08f, 0.07f}, col, MAT_ORNAMENT_BRASS, 3.8f);
+    mesh_add_sphere(verts, indices, pos + u * 0.42f, {0.15f, 0.15f, 0.15f}, 8, 6, {1.0f, 0.98f, 0.90f}, MAT_ORNAMENT_BRASS, 6.5f);
+
+    if (fps_sky_beacon) {
+        // Towering Color-Coded Key Sky-Beacon Spire (+12.5m above key -> rises ~8m above every 4.8m house/igloo roof!)
+        // Vanishes automatically the instant the key is collected -> unmistakable district landmark with zero automap spoilers!
+        Vec3 spire_top = pos + Vec3{0.0f, 12.2f, 0.0f};
+        mesh_add_cylinder(verts, indices, pos + Vec3{0.0f, 0.8f, 0.0f}, spire_top,
+                          0.13f + pulse * 0.04f, 0.06f, 8, col, MAT_ORNAMENT_BRASS, 5.2f + pulse * 2.4f);
+        // Twin rotating rooftop-clearing halo rings so the key house/rooftop is visible across the entire district!
+        mesh_add_torus_ring(verts, indices, pos + Vec3{0.0f, 5.8f, 0.0f}, {1, 0, 0}, {0, 0, 1},
+                            1.45f + pulse * 0.18f, 0.09f, 14, 4, col, MAT_ORNAMENT_BRASS, 6.0f + pulse * 2.0f);
+        mesh_add_torus_ring(verts, indices, pos + Vec3{0.0f, 9.2f, 0.0f}, r, u,
+                            1.15f, 0.08f, 14, 4, col, MAT_ORNAMENT_BRASS, 6.2f + pulse * 2.2f);
+        // Glowing Rotating Crown Diamond Star atop the beacon!
+        mesh_add_sphere(verts, indices, spire_top + Vec3{0.0f, 0.45f, 0.0f}, {0.58f + pulse * 0.14f, 0.82f + pulse * 0.16f, 0.58f + pulse * 0.14f},
+                        8, 5, col, MAT_ORNAMENT_BRASS, 7.8f + pulse * 2.8f, -2.0f);
+    } else {
+        // 6DoF Crystal Tunnel Radiant 3-Axis Beacon Cage (visible down long 3D flight shafts without poking through ceilings!)
+        mesh_add_torus_ring(verts, indices, pos, f, u, 2.05f + pulse * 0.18f, 0.085f, 14, 4, col, MAT_ORNAMENT_BRASS, 6.2f + pulse * 2.2f);
+        mesh_add_torus_ring(verts, indices, pos, {1, 0, 0}, {0, 0, 1}, 2.05f, 0.075f, 14, 4, col, MAT_ORNAMENT_BRASS, 5.6f);
+    }
 }
 
 void sculpt_locked_door(
