@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.10" date="2026-12-20">
+      <description>
+        <p>Fixed missing Pac-Man (L11) maze walls when entering during an active Pinata Party, cleared residual FX/buff timers on L11 entry, suppressed the bogus Santa boss bar/audio in Pac-Man, kept top banners/meters clear of the open automap, completed a 5-seed x 10-level key-reachability audit (preserving collected keys on Pac-Man return), added CPU/GPU/shader/audio optimizations with auto-growing dynamic buffers, and added a built-in 60-second benchmark mode in Config.</p>
+      </description>
+    </release>
     <release version="1.0.9" date="2026-12-20">
       <description>
         <p>Full 10-level 3D key-reachability audit (all 27 keys and 10 exits verified): removed the East Balcony teleporter trap blocking the L6/L7/L9/L10 Golden Key skybridge path, moved L1's D5 maze teleporter clear of the 16-house maze, stretched Central Hall balcony stairs to a smooth 12m run, cleared L2 Coliseum and L7 Cathedral columns out of the skybridge, and locked continuous FpsController + 6DoF 3D voxel checks into CI.</p>

@@ -203,8 +203,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>1.0.9</string>
-            <key>CFBundleShortVersionString</key><string>1.0.9</string>
+            <key>CFBundleVersion</key><string>1.0.10</string>
+            <key>CFBundleShortVersionString</key><string>1.0.10</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -438,7 +438,10 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (v1.0.9 — Full 10-Level 3D Key-Reachability Audit: All 27 Keys & 10 Exits Verified!):**
+          **Highlights (v1.0.10 — Pac-Man Walls Fix, 5-Seed Key Audit, Performance Optimizations & 60s Benchmark):**
+          * **Ultra-Secret Pac-Man (\`L11\`) & HUD Fixes:** Fixed missing maze walls when entering Pac-Man during an active Piñata Party (resets Piñata state before rebuilding colliders and guards Piñata/Earthquake inside \`L11\`), cleared residual FX/buff timers on entry, restored the player's prior automap toggle and one-per-level Piñata flag on return, removed the bogus Santa boss bar/audio for the Pac-Man Santa chaser, fitted top banners/meters clear of the open automap, and updated the splash subtitle.
+          * **5-Seed × 10-Level Key-Reachability Audit (\`50/50\` Replay Pass!):** Flushed the themed FPS skybridge at \`y = 4.40 m\`, repositioned \`tp1\`/\`tp2\`, moved L9's secret portal off the Gold Key, tuned L1's D6 jump pad, offset Piñata switches off walls/centerlines, preserved collected keys when returning from Pac-Man to the same map/seed, and added permanent 5-seed input-only replays (\`tests/campaign_routes.h\`).
+          * **Performance Optimizations & Built-In 60-Second Benchmark:** Added a spatial grid for contact AO, trig caches and batched grid indices, XZ broadphase LOS/movement checks, \`StaticMeshBatches\` frustum culling with auto-growing dynamic/UI buffers (Vulkan & Metal), shader and audio caches, plus a single-player **8. Run Benchmark : 60S** mode in \`Esc → Config\` (6 scenes, avg FPS, 1% low, worst frame, spikes \`> 33.3 ms\`, per-second bar chart).
           * **Every Key & Exit Verified Across All 10 Levels (`37/37` 3D Reachability Pass!):** Fixed **every remaining key-route blocker** found by a true 3D multi-floor + 6DoF flight audit: moved the **East Balcony Teleporter Pad** out of the main Skybridge walkway on `L2/L4/L6/L7/L9/L10` (was zapping players back to the West Highlands while walking to the Golden Key!) & moved L1's D5 maze teleporter out of the 16-house maze, widened the Central Hall Balcony stairs (`8 m` → silky `12 m` run), removed the **L2 Coliseum & L7 Cathedral columns** that clipped into the `z = -24..-18` Skybridge, and locked continuous physical `FpsController` + 6DoF 3D voxel reachability checks permanently into CI!
           * **Level 1 Golden Key Physically Unblocked + Key Sky-Beacons (v1.0.7–v1.0.8):** Removed the rogue pine tree blocking L1's Keep stairs, opened 4 interconnected arched doorways across all 4 quadrants of every 2-story Keep's upper floor, unblocked all Candy-Cane Elevators across `L1–L10`, and added dynamic `+12.5 m` Red / Blue / Gold Key Sky-Beacons (+ 3-axis 6DoF cages) that vanish automatically on pickup!
           * **Magnitude 9.5 Seismic Earthquake Easter Egg + *Doom* Chain-Reaction Holiday Barrels (v1.0.6):** Shootable Red-and-Gold Firecracker Barrels (`0.14s` staggered chain reactions) + 2 hidden Armored Seismic TNT Kegs per level (detonated by **Confetti Grenade `[4]`** or **Whipped Cream BFG `[5]`** -> 14s Whole-World Earthquake with key grabs enabled!), **Monster Infighting**, **Doom Pain-Chance Flinch**, **Confetti Rocket-Jumping**, **Swirling Teleporters + Telefrags**, and **Option 1B One-Shot Ultra-Cool Specials**!
