@@ -1601,7 +1601,8 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     out.jump_pads.push_back({{ 15.2f, 0.0f,  -18.0f}, 2.0f, 16.8f, { 2.2f, 0.0f, 0.0f}});
     out.jump_pads.push_back({{  0.0f, 0.0f, -118.0f}, 2.2f, 17.5f, { 0.0f, 0.0f,-2.0f}});
     out.jump_pads.push_back({{-98.0f, 0.0f, -162.0f}, 2.2f, 17.8f, { 0.0f, 0.0f, 0.0f}});
-    out.jump_pads.push_back({{ 30.8f, 0.0f, -206.0f}, 2.1f, 17.4f, {-3.2f, 0.0f, 0.0f}});  // Direct boost onto North Keep 2nd Story!
+    // Leave the east stair approach clear, and carry a neutral launch past the roof edge at x=28.
+    out.jump_pads.push_back({{ 35.0f, 0.0f, -205.0f}, 2.0f, 19.2f, {-7.5f, 0.0f, 0.0f}});
 
     out.elevators.push_back({{-26.8f, 0.0f, -164.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.85f, 0.0f});  // Cleanly outside D3 Keep West edge!
     out.elevators.push_back({{-30.8f, 0.0f, -206.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.90f, 1.5f});  // Cleanly outside D6 Keep West edge (clear of side house!)
@@ -1803,13 +1804,13 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_solid_box(out, {-44.0f, 3.6f, -30.0f}, {-32.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_solid_box(out, { 32.0f, 3.6f, -30.0f}, { 44.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_stairs(out,  38.0f, 42.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
-    // Overhead skybridge linking East Balcony to West Balcony!
-    add_solid_box(out, {-32.0f, 4.0f, -24.0f}, {32.0f, 4.5f, -18.0f}, trim_c, trim_m, 0.0f, true);
+    // Overhead skybridge linking East Balcony to West Balcony (100% flush at y=4.40m -> zero trip lip!)
+    add_solid_box(out, {-32.0f, 3.85f, -24.0f}, {32.0f, 4.40f, -18.0f}, trim_c, trim_m, 0.0f, true);
     if (three_keys) {
         // 3-Key Progression (L6, L7, L9, L10): East Balcony -> Unlock BLUE Skybridge Door -> Grab GOLDEN STAR KEY!
-        add_solid_box(out, {-12.0f, 4.5f, -25.0f}, { 12.0f, 10.5f, -24.0f}, wall_c, wall_m, 0.0f, false);
-        add_solid_box(out, {-12.0f, 4.5f, -18.0f}, { 12.0f, 10.5f, -17.0f}, wall_c, wall_m, 0.0f, false);
-        add_locked_door(out, KeyColor::GlacierBlue, {-1.0f, 4.5f, -24.0f}, {1.0f, 10.2f, -18.0f}, 6.0f);
+        add_solid_box(out, {-12.0f, 4.40f, -25.0f}, { 12.0f, 10.5f, -24.0f}, wall_c, wall_m, 0.0f, false);
+        add_solid_box(out, {-12.0f, 4.40f, -18.0f}, { 12.0f, 10.5f, -17.0f}, wall_c, wall_m, 0.0f, false);
+        add_locked_door(out, KeyColor::GlacierBlue, {-1.0f, 4.40f, -24.0f}, {1.0f, 10.2f, -18.0f}, 6.0f);
         add_key_spawn(out, KeyColor::GoldenStar, {-38.0f, 5.8f, -21.0f});
     } else {
         add_stairs(out, -38.0f, 42.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
@@ -2110,7 +2111,8 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     add_secret(out, {-156.0f, 0.0f,  -36.0f}, 6.0f, PickupKind::GoldenStarCookie, "FAR-WEST GLACIER VAULT (1-UP!)");
     add_secret(out, {-156.0f, 0.0f,   36.0f}, 6.0f, PickupKind::SuperHotCocoa,    "SOUTHWEST HIGHLANDS GROTTO!");
     add_secret(out, { 156.0f, 0.0f,   36.0f}, 6.0f, PickupKind::UltimateTreatJar, "FAR-EAST MAZE TREAT ALCOVE!");
-    add_secret(out, { -38.0f, 4.4f,  -24.0f}, 4.5f, tier_heavy,                   "UPPER BALCONY SECRET STASH!");
+    // On L9 this stash opens the bonus maze. Keep it off the Gold Key at z = -21.
+    add_secret(out, {-38.0f, 4.4f, lvl == 9u ? -8.0f : -24.0f}, 4.5f, tier_heavy, "UPPER BALCONY SECRET STASH!");
     add_secret(out, { -34.0f, 4.8f, -156.0f}, 4.5f, PickupKind::UltimateTreatJar, "CITADEL GUARDHOUSE ROOFTOP!");
 
     // M4 Balanced Reality-Bending FX: Strictly 1 Hidden Elf DJ Club Room + 3 Rotating Mode Props per Level!
@@ -2138,8 +2140,10 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         {static_cast<u8>(m1), 120.0f, 0.0f,   10.5f, 2.5f, 14.0f},
         {static_cast<u8>(m2), -34.0f, 0.0f,  -84.0f, 2.5f, 14.0f},
         {static_cast<u8>(SpecialPropKind::ElfDjBooth), dj_pos.x, dj_pos.y, dj_pos.z, 3.4f, dj_anchor},
-        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  0.0f, 0.0f,   32.0f, 2.8f, 14.5f},  // Central Arena Pinata Party!
-        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  0.0f, 0.0f, -104.0f, 2.8f, 14.5f},  // North Citadel Pinata Party!
+        // Keep the optional parties off the centerline: it runs through the factory entrance
+        // and through solid partitions in the toy labyrinth and north citadel.
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  5.0f, 0.0f,   31.0f, 2.8f, 14.5f},
+        {static_cast<u8>(SpecialPropKind::PinataStarSwitch),  8.0f, 0.0f, -104.0f, 2.8f, 14.5f},
     };
     add_specials_fps(out, kLvlFx, 6);
 
@@ -2191,7 +2195,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
 
     {
         TeleporterSpawn tp1{};
-        tp1.src_pos = {-12.0f, 0.0f,  96.0f};
+        tp1.src_pos = {-14.0f, 0.0f, 105.0f};  // Beside the foyer, off the westbound route to Red.
         tp1.dst_pos = {-21.0f, 4.80f, 63.5f};  // Straight onto SW Guardhouse Sniper Rooftop!
         tp1.dst_yaw = 0.0f;
         tp1.two_way = true;
@@ -2199,8 +2203,8 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         out.teleporters.push_back(tp1);
 
         TeleporterSpawn tp2{};
-        tp2.src_pos = {-98.0f, 0.0f,  18.0f};
-        tp2.dst_pos = { 41.2f, 4.40f, 20.0f};  // Tucked cleanly on SE Balcony corner (one-way -> never blocks Skybridge walkway!)
+        tp2.src_pos = {-138.0f, 0.0f,  32.0f};  // Tucked cleanly in SW Glacier alcove (never interrupts Red Key road!)
+        tp2.dst_pos = {  38.0f, 4.40f, 28.0f};  // South landing of East Balcony (clear of L2 3rd-story stairs & Skybridge!)
         tp2.dst_yaw = 0.0f;
         tp2.two_way = false;
         std::snprintf(tp2.label, sizeof(tp2.label), "EAST BALCONY OVERLOOK");
@@ -2623,14 +2627,23 @@ void bake_vertex_contact_ao(LevelData& out) {
     constexpr f32 kAoRadSq  = kAoRadius * kAoRadius;
     constexpr u32 kTasks    = 8u;
 
-    // Pre-filter invisible sky-cap colliders (min.y > 7.5m on FPS maps) so Mega-Map Contact AO stays <60ms!
-    std::vector<Aabb> ao_boxes;
-    ao_boxes.reserve(bcount);
+    // Only test nearby geometry. Expand boxes by the exact sampling radius and
+    // keep insertion order, so even the early-out sums match the full scan.
+    constexpr int kSide = 32;
+    auto cell = [](f32 x) {
+        return clamp_val(static_cast<int>(std::floor(x / 16.0f)) + kSide / 2, 0, kSide - 1);
+    };
+    // Align the bins with the campaign's longer northward axis (z = -346..128).
+    auto row = [&](f32 z) { return cell(z + 112.0f); };
+    std::vector<std::vector<const Aabb*>> nearby(kSide * kSide);
     for (const auto& b : out.colliders) {
         if (is_fps && b.min.y > 7.5f) continue;
-        ao_boxes.push_back(b);
+        for (int z = row(b.min.z - kAoRadius); z <= row(b.max.z + kAoRadius); ++z) {
+            for (int x = cell(b.min.x - kAoRadius); x <= cell(b.max.x + kAoRadius); ++x) {
+                nearby[z * kSide + x].push_back(&b);
+            }
+        }
     }
-    const std::size_t acount = ao_boxes.size();
 
     parallel_for(kTasks, [&](u32 t) {
         std::size_t i0 = (vcount * t) / kTasks;
@@ -2651,8 +2664,8 @@ void bake_vertex_contact_ao(LevelData& out) {
             }
 
             // Analytic AABB proximity contact AO (floor shadows + interior maze/doorway crease occlusion!)
-            for (std::size_t bi = 0; bi < acount; ++bi) {
-                const Aabb& b = ao_boxes[bi];
+            for (const Aabb* box : nearby[row(Q.z) * kSide + cell(Q.x)]) {
+                const Aabb& b = *box;
                 if (Q.x < b.min.x - kAoRadius || Q.x > b.max.x + kAoRadius ||
                     Q.y < b.min.y - kAoRadius || Q.y > b.max.y + kAoRadius ||
                     Q.z < b.min.z - kAoRadius || Q.z > b.max.z + kAoRadius) {

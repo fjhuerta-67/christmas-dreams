@@ -7,6 +7,8 @@
 
 namespace cd {
 
+struct Benchmark;
+
 enum class MenuPage : u8 {
     Main       = 0,
     Controls   = 1,
@@ -40,6 +42,7 @@ struct LevelTallyData {
 struct MenuActions {
     bool resume_game           = false;
     bool quit_game             = false;
+    bool start_benchmark       = false;
     bool toggle_mode           = false;
     bool load_level_now        = false;
     u32  target_level          = 0;      // 1..10 when load_level_now == true
@@ -115,5 +118,11 @@ void build_hud_and_menu_ui(
     std::vector<UiVertex>& out_verts,
     const char* audio_label = nullptr,
     const char* pad_label = nullptr);
+
+// Replaces the gameplay HUD and menu while a benchmark is running or showing results.
+void build_benchmark_ui(
+    const Benchmark& run, const Config& cfg, f32 aspect,
+    const char* gpu, const char* output, const char* sound,
+    std::vector<UiVertex>& verts);
 
 }  // namespace cd

@@ -1,4 +1,5 @@
 #include "ui/hud_menu.h"
+#include "game/benchmark.h"
 
 #include <cmath>
 #include <cstdio>
@@ -331,7 +332,7 @@ KeyCode* bind_slot_ptr(Config& cfg, i32 slot) {
 }
 
 i32 page_item_count(MenuPage p) {
-    if (p == MenuPage::Main) return 11;
+    if (p == MenuPage::Main) return 12;
     if (p == MenuPage::Controls) return 19;
     if (p == MenuPage::PartyMatch) return 14;
     return 20;  // Advanced: 4 Sound + 5 Video + 9 Quality/Filter/AA/SSAA/C64/Flare/FOV/Cap/Cam + Apply + Back
@@ -1385,7 +1386,7 @@ void draw_ultra_secret_splash(UiBuilder& ui, const UiState& ui_state) {
     ui.text_centered_fit(0.50f, 0.086f, 0.78f, 0.038f, "YOU FOUND THE ULTRA SECRET LEVEL!",
                          1.0f, 0.86f + 0.14f * bp, 0.20f + 0.65f * (1.0f - bp));
     ui.text_centered_fit(0.50f, 0.142f, 0.74f, 0.020f,
-                         "PSYCHEDELIC 3D PAC-MAN CANDY MAZE - EAT ALL CANDY & TICKLE CHASERS!",
+                         "PSYCHEDELIC 3D PAC-MAN CANDY MAZE - EAT ALL CANDY & DODGE 4 CHASERS!",
                          0.28f, 1.00f, 0.92f);
 
     // 2. Authentic 13x15 8-Bit Pixel-Art Dancing Gingerbread Man (2 Disco Groove Frames!)
@@ -2132,6 +2133,7 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         last_hover_mx = ev.mouse_x_01;
         last_hover_my = ev.mouse_y_01;
     }
+    bool clicked_row = false;
     if ((mouse_moved || ev.mouse_click) &&
         ev.mouse_x_01 >= 0.18f && ev.mouse_x_01 <= 0.82f &&
         ev.mouse_y_01 >= 0.215f && ev.mouse_y_01 <= 0.83f) {
@@ -2139,6 +2141,7 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
         i32 hit = static_cast<i32>((ev.mouse_y_01 - 0.215f) / row_h);
         if (hit >= 0 && hit < count) {
             cursor = hit;
+            clicked_row = ev.mouse_click;
         }
     }
 
@@ -2214,11 +2217,13 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
                 typing_field = 4;
                 edit_buf[0]  = '\0';
             }
-        } else if (cursor == 9 && activate) {
+        } else if (cursor == 9 && (ev.nav_enter || clicked_row)) {
+            act.start_benchmark = true;
+        } else if (cursor == 10 && activate) {
             act.save_config_now = true;
             std::snprintf(status_msg, sizeof(status_msg), "CONFIG.INI SAVED!");
             saved_flash = 2.0f;
-        } else if (cursor == 10 && activate) {
+        } else if (cursor == 11 && activate) {
             act.quit_game = true;
         }
     } else if (page == MenuPage::PartyMatch) {
@@ -2421,6 +2426,95 @@ MenuActions UiState::handle_menu(const MenuEvents& ev, Config& cfg, f32 dt) {
     return act;
 }
 
+void build_benchmark_ui(
+    const Benchmark& run, const Config& cfg, f32 aspect,
+    const char* gpu, const char* output, const char* sound,
+    std::vector<UiVertex>& verts) {
+    verts.clear();
+    UiBuilder ui{verts, max_val(aspect, 0.5f)};
+    char buf[192];
+
+    if (!run.finished()) {
+        // Leave the scene unobstructed below a single strip. Each segment is one chapter.
+        ui.quad(0.015f, 0.018f, 0.774f, 0.071f, 0.02f, 0.05f, 0.13f, 0.87f);
+        ui.text_centered_fit(0.094f, 0.038f, 0.14f, 0.022f, run.warming_up() ? "WARMING UP" : "BENCHMARK",
+                             1.0f, 0.83f, 0.28f);
+        const u32 chapter = run.chapter();
+        std::snprintf(buf, sizeof(buf), "%u/6  %s", chapter + 1, Benchmark::chapter_name(chapter));
+        ui.text_fit(0.185f, 0.038f, 0.30f, 0.022f, buf, 0.94f, 0.98f, 1.0f);
+        const f32 elapsed = static_cast<f32>(run.elapsed());
+        std::snprintf(buf, sizeof(buf), "%02u/60S", static_cast<u32>(elapsed));
+        ui.text_centered_fit(0.55f, 0.039f, 0.105f, 0.020f, buf, 0.80f, 0.91f, 1.0f);
+        std::snprintf(buf, sizeof(buf), "%.1f FPS", run.live_fps());
+        ui.text_centered_fit(0.697f, 0.035f, 0.16f, 0.028f, buf, 0.36f, 1.0f, 0.79f);
+        for (u32 i = 0; i < 6; ++i) {
+            const f32 x = 0.015f + 0.129f * i;
+            const f32 fill = clamp_val(elapsed / 10.0f - i, 0.0f, 1.0f);
+            ui.quad(x, 0.081f, 0.126f, 0.008f, 0.25f, 0.33f, 0.46f, 1.0f);
+            ui.quad(x, 0.081f, 0.126f * fill, 0.008f, 1.0f, 0.82f, 0.24f, 1.0f);
+        }
+        ui.box_framed(0.805f, 0.018f, 0.18f, 0.071f, 0.002f, 1.0f, 0.76f, 0.28f, 1.0f, 0.51f, 0.06f, 0.12f, 0.98f);
+        ui.text_centered_fit(0.895f, 0.043f, 0.16f, 0.021f, "STOP [ESC/B]", 1.0f, 0.96f, 0.86f);
+        return;
+    }
+
+    const auto& stats = run.stats;
+    ui.quad(0, 0, 1, 1, 0.02f, 0.04f, 0.10f, 0.66f);
+    ui.box_framed(0.09f, 0.046f, 0.82f, 0.908f, 0.005f, 0.98f, 0.78f, 0.23f, 1.0f, 0.035f, 0.07f, 0.15f, 1.0f);
+    ui.quad(0.09f, 0.046f, 0.82f, 0.11f, 0.55f, 0.045f, 0.12f, 1.0f);
+    ui.quad(0.09f, 0.156f, 0.82f, 0.004f, 0.98f, 0.78f, 0.23f, 1.0f);
+    draw_cartoon_ginger(ui, 0.15f, 0.111f, 0.084f, 0, false, false, true, false, true);
+    draw_cartoon_santa(ui, 0.85f, 0.111f, 0.095f, 0, true);
+    ui.text_script_centered_fit(0.50f, 0.078f, 0.60f, 0.041f, "Christmas Dreams - Benchmark", 1.0f, 0.93f, 0.70f);
+
+    // Align values on a common baseline, with the average taking the spotlight.
+    auto metric = [&](f32 x, f32 w, f32 h, const char* label, f32 r, f32 g, f32 b) {
+        ui.text_centered_fit(x, 0.276f - h, w, h, buf, r, g, b);
+        ui.text_centered_fit(x, 0.300f, w, 0.021f, label, 0.83f, 0.91f, 1.0f);
+    };
+    std::snprintf(buf, sizeof(buf), "%.1f", stats.average_fps);
+    metric(0.230f, 0.230f, 0.080f, "AVERAGE FPS", 1.0f, 0.82f, 0.25f);
+    std::snprintf(buf, sizeof(buf), "%.1f", stats.low_fps);
+    metric(0.440f, 0.155f, 0.052f, "1% LOW FPS", 0.36f, 1.0f, 0.79f);
+    std::snprintf(buf, sizeof(buf), "%.2f", stats.worst_ms);
+    metric(0.620f, 0.155f, 0.052f, "WORST MS", 0.94f, 0.98f, 1.0f);
+    std::snprintf(buf, sizeof(buf), "%u", stats.spikes);
+    metric(0.800f, 0.165f, 0.052f, "SPIKES >33.33MS", 1.0f, 0.47f, 0.50f);
+
+    // One bar per second, scaled to the measured peak and grouped above each scene's FPS.
+    ui.quad(0.09f, 0.354f, 0.82f, 0.278f, 0.065f, 0.13f, 0.235f, 1.0f);
+    std::snprintf(buf, sizeof(buf), "WORST FRAME PER SECOND   [0 - %.2f MS]", stats.worst_ms);
+    ui.text_fit(0.116f, 0.375f, 0.47f, 0.018f, buf, 0.78f, 0.89f, 1.0f);
+    std::snprintf(buf, sizeof(buf), "%u FRAMES / 60S", stats.frames);
+    ui.text_centered_fit(0.756f, 0.375f, 0.25f, 0.018f, buf, 0.78f, 0.89f, 1.0f);
+    for (u32 i = 0; i < 6; ++i) {
+        const f32 x = 0.116f + 0.128f * i;
+        for (u32 j = 0; j < 10; ++j) {
+            const f32 ms = stats.peaks_ms[10 * i + j];
+            const f32 h = 0.097f * ms / max_val(stats.worst_ms, 0.001f);
+            const bool spike = ms > BenchmarkStats::kSpikeMs;
+            ui.quad(x + 0.003f + j * 0.0124f, 0.514f - h, 0.0105f, h,
+                    spike ? 1.0f : 0.24f, spike ? 0.47f : 0.91f, spike ? 0.50f : 0.86f, 1.0f);
+        }
+        ui.text_centered_fit(x + 0.064f, 0.535f, 0.12f, 0.017f, Benchmark::chapter_name(i), 0.90f, 0.96f, 1.0f);
+        std::snprintf(buf, sizeof(buf), "%.1f FPS", stats.scene_fps(i));
+        ui.text_centered_fit(x + 0.064f, 0.576f, 0.12f, 0.023f, buf, 1.0f, 0.85f, 0.34f);
+    }
+
+    char cap[32] = "CAP OFF";
+    if (cfg.fps_cap) std::snprintf(cap, sizeof(cap), "CAP %u / SYNC", cfg.fps_cap);
+    std::snprintf(buf, sizeof(buf), "%uX%u   SCALE %u%%   %s   %s   %s", cfg.window_width, cfg.window_height,
+                  cfg.render_scale_pct, graphics_quality_label(cfg.graphics_quality), cap, output ? output : "");
+    ui.text_centered_fit(0.50f, 0.663f, 0.77f, 0.021f, buf, 0.96f, 0.98f, 1.0f);
+    ui.text_centered_fit(0.50f, 0.711f, 0.77f, 0.020f, gpu, 0.69f, 0.88f, 1.0f);
+    ui.text_centered_fit(0.50f, 0.755f, 0.77f, 0.019f, sound, 0.69f, 0.88f, 1.0f);
+
+    ui.box_framed(0.16f, 0.815f, 0.32f, 0.105f, 0.003f, 0.32f, 1.0f, 0.72f, 1.0f, 0.04f, 0.34f, 0.24f, 1.0f);
+    ui.box_framed(0.52f, 0.815f, 0.32f, 0.105f, 0.003f, 1.0f, 0.80f, 0.24f, 1.0f, 0.48f, 0.055f, 0.13f, 1.0f);
+    ui.text_centered_fit(0.32f, 0.854f, 0.295f, 0.027f, "RUN AGAIN [ENTER/A]", 1.0f, 0.98f, 0.90f);
+    ui.text_centered_fit(0.68f, 0.854f, 0.295f, 0.027f, "MENU [ESC/B]", 1.0f, 0.98f, 0.90f);
+}
+
 void build_hud_and_menu_ui(
     const GameWorld& world,
     const Config& cfg,
@@ -2576,78 +2670,88 @@ void build_hud_and_menu_ui(
     }
 
     // ==================== 2. FLOATING EVENT BANNER, BOSS BAR & ACTIVE BUFF BARS ====================
+    // Keep top banners and meters clear of the score box (x <= 0.249) and open automap (x >= 0.695).
+    const bool map_up    = world.automap_open && !ui_state.menu_open;
+    const f32  top_cx    = map_up ? 0.472f : 0.50f;
+    const f32  top_max_w = map_up ? 0.422f : 0.84f;
     if (world.party.role != PartyRole::Off && world.party.banner_timer > 0.0f && world.party.status_banner[0]) {
         f32 alpha = clamp_val(world.party.banner_timer, 0.0f, 1.0f);
-        f32 bw = clamp_val(ui.text_width(world.party.status_banner, 0.022f) + 0.06f, 0.36f, 0.84f);
-        ui.box_framed(0.5f - bw * 0.5f, 0.072f, bw, 0.048f, 0.003f,
+        f32 bw = clamp_val(ui.text_width(world.party.status_banner, 0.022f) + 0.06f, 0.36f, top_max_w);
+        ui.box_framed(top_cx - bw * 0.5f, 0.072f, bw, 0.048f, 0.003f,
                       0.26f, 0.96f, 1.00f, alpha, 0.05f, 0.14f, 0.28f, alpha * 0.92f);
-        ui.text_centered_fit(0.5f, 0.085f, bw - 0.03f, 0.021f, world.party.status_banner, 0.96f, 1.00f, 0.86f, alpha);
+        ui.text_centered_fit(top_cx, 0.085f, bw - 0.03f, 0.021f, world.party.status_banner, 0.96f, 1.00f, 0.86f, alpha);
     } else if (world.pickup_banner_timer > 0.0f && world.pickup_banner[0]) {
         f32 alpha = clamp_val(world.pickup_banner_timer, 0.0f, 1.0f);
-        f32 bw = max_val(0.36f, ui.text_width(world.pickup_banner, 0.027f) + 0.06f);
-        ui.box_framed(0.5f - bw * 0.5f, 0.082f, bw, 0.058f, 0.003f,
+        f32 bw = clamp_val(ui.text_width(world.pickup_banner, 0.027f) + 0.06f, 0.36f, top_max_w);
+        ui.box_framed(top_cx - bw * 0.5f, 0.082f, bw, 0.058f, 0.003f,
                       1.0f, 0.82f, 0.22f, alpha, 0.48f, 0.05f, 0.12f, alpha * 0.90f);
-        ui.text_script_centered(0.5f, 0.095f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, true);
+        ui.text_script_centered_fit(top_cx, 0.095f, bw - 0.03f, 0.027f, world.pickup_banner, 1.0f, 0.96f, 0.80f, alpha, !map_up);
     }
 
     // M10.1 Festive Whole-World Mexican Posada Pinata Party Meter (Party -> Loot Grab -> 5s Invincible Return!)
     if (world.pinata_phase != PinataPhase::Idle && !ui_state.menu_open) {
-        f32 by = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        f32 by    = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        f32 bar_w = min_val(0.60f, top_max_w);
+        f32 bx    = top_cx - bar_w * 0.5f;
         if (world.pinata_phase == PinataPhase::Party) {
             f32 hp_r = clamp_val(world.pinata_hp / max_val(world.pinata_max_hp, 1.0f), 0.0f, 1.0f);
             f32 pulse = 0.5f + 0.5f * std::sin(world.sim_time * 12.0f);
-            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+            ui.box_framed(bx, by, bar_w, 0.060f, 0.0040f,
                           1.00f, 0.24f + 0.62f * pulse, 0.72f, 0.98f,
                           0.14f, 0.02f, 0.10f, 0.90f);
-            ui.quad(0.207f, by + 0.030f, 0.586f * hp_r, 0.023f,
+            ui.quad(bx + 0.007f, by + 0.030f, (bar_w - 0.014f) * hp_r, 0.023f,
                     1.00f, 0.20f + 0.65f * (1.0f - hp_r), 0.18f + 0.74f * hp_r, 0.96f);
             std::snprintf(buf, sizeof(buf), "DALE, DALE, DALE! SMASH THE PINATA! (%.0f%%) - ALL DANCING!", hp_r * 100.0f);
-            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.95f, 0.42f);
+            ui.text_centered_fit(top_cx, by + 0.007f, bar_w - 0.02f, 0.017f, buf, 1.00f, 0.95f, 0.42f);
         } else if (world.pinata_phase == PinataPhase::Loot) {
             f32 lt_r = clamp_val(world.pinata_loot_timer / 9.0f, 0.0f, 1.0f);
-            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+            ui.box_framed(bx, by, bar_w, 0.060f, 0.0040f,
                           1.00f, 0.86f, 0.18f, 0.98f,
                           0.14f, 0.08f, 0.02f, 0.90f);
-            ui.quad(0.207f, by + 0.030f, 0.586f * lt_r, 0.023f, 0.22f, 0.98f, 0.54f, 0.96f);
+            ui.quad(bx + 0.007f, by + 0.030f, (bar_w - 0.014f) * lt_r, 0.023f, 0.22f, 0.98f, 0.54f, 0.96f);
             std::snprintf(buf, sizeof(buf), "PINATA BROKE! PICK UP ALL POWER-UPS & CANDY! (%.1FS)", world.pinata_loot_timer);
-            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.96f, 0.68f);
+            ui.text_centered_fit(top_cx, by + 0.007f, bar_w - 0.02f, 0.017f, buf, 1.00f, 0.96f, 0.68f);
         } else {
             f32 rec_r = clamp_val(world.pinata_recover_timer / 5.0f, 0.0f, 1.0f);
-            ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+            ui.box_framed(bx, by, bar_w, 0.060f, 0.0040f,
                           0.20f, 0.98f, 0.88f, 0.98f,
                           0.04f, 0.10f, 0.14f, 0.90f);
-            ui.quad(0.207f, by + 0.030f, 0.586f * rec_r, 0.023f, 1.00f, 0.84f, 0.18f, 0.95f);
+            ui.quad(bx + 0.007f, by + 0.030f, (bar_w - 0.014f) * rec_r, 0.023f, 1.00f, 0.84f, 0.18f, 0.95f);
             std::snprintf(buf, sizeof(buf), "INVINCIBLE %.1FS! ENEMIES & WORLD RETURNING!", world.pinata_recover_timer);
-            ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 0.68f, 1.00f, 0.94f);
+            ui.text_centered_fit(top_cx, by + 0.007f, bar_w - 0.02f, 0.017f, buf, 0.68f, 1.00f, 0.94f);
         }
     }
 
     // M10.3 Magnitude 9.5 Seismic Earthquake Meter (shows live countdown while every wall in the world is dropped!)
     if (world.quake_timer > 0.0f && world.pinata_phase == PinataPhase::Idle && !ui_state.menu_open) {
-        f32 by = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
-        f32 qr = clamp_val(world.quake_timer / 14.0f, 0.0f, 1.0f);
+        f32 by    = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        f32 bar_w = min_val(0.60f, top_max_w);
+        f32 bx    = top_cx - bar_w * 0.5f;
+        f32 qr    = clamp_val(world.quake_timer / 14.0f, 0.0f, 1.0f);
         f32 pulse = 0.5f + 0.5f * std::sin(world.sim_time * 16.0f);
-        ui.box_framed(0.20f, by, 0.60f, 0.060f, 0.0040f,
+        ui.box_framed(bx, by, bar_w, 0.060f, 0.0040f,
                       1.00f, 0.42f + 0.42f * pulse, 0.10f, 0.98f,
                       0.14f, 0.04f, 0.02f, 0.90f);
-        ui.quad(0.207f, by + 0.030f, 0.586f * qr, 0.023f,
+        ui.quad(bx + 0.007f, by + 0.030f, (bar_w - 0.014f) * qr, 0.023f,
                 1.00f, 0.24f + 0.56f * qr, 0.10f, 0.96f);
         std::snprintf(buf, sizeof(buf),
                       (world.quake_timer > 1.6f) ? "MAGNITUDE 9.5 EARTHQUAKE! WALLS DROPPED! (%.1FS)"
                                                  : "AFTERSHOCK! WORLD WALLS RISING BACK UP! (%.1FS)",
                       world.quake_timer);
-        ui.text_centered(0.50f, by + 0.007f, 0.017f, buf, 1.00f, 0.94f, 0.48f);
+        ui.text_centered_fit(top_cx, by + 0.007f, bar_w - 0.02f, 0.017f, buf, 1.00f, 0.94f, 0.48f);
     }
 
     // Dramatic Top-Screen Boss Life/Joy Meter for L2 Giant Pterodactyl & L10 3-Phase Santa Final Boss!
     if (const TargetEntity* boss = world.active_boss(); boss != nullptr && !ui_state.menu_open && world.pinata_phase == PinataPhase::Idle && world.quake_timer <= 0.0f) {
-        f32 rem = clamp_val(1.0f - (boss->joy / max_val(boss->max_joy, 1.0f)), 0.0f, 1.0f);
-        f32 by  = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
-        ui.box_framed(0.24f, by, 0.52f, 0.056f, 0.0035f, 1.0f, 0.82f, 0.22f, 0.96f, 0.07f, 0.03f, 0.08f, 0.88f);
+        f32 rem   = clamp_val(1.0f - (boss->joy / max_val(boss->max_joy, 1.0f)), 0.0f, 1.0f);
+        f32 by    = (world.pickup_banner_timer > 0.0f) ? 0.150f : 0.074f;
+        f32 bar_w = min_val(0.52f, top_max_w);
+        f32 bx    = top_cx - bar_w * 0.5f;
+        ui.box_framed(bx, by, bar_w, 0.056f, 0.0035f, 1.0f, 0.82f, 0.22f, 0.96f, 0.07f, 0.03f, 0.08f, 0.88f);
         f32 br = (rem > 0.50f) ? 0.98f : (rem > 0.25f ? 1.00f : 0.28f);
         f32 bg = (rem > 0.50f) ? 0.12f : (rem > 0.25f ? 0.68f : 0.96f);
         f32 bb = (rem > 0.50f) ? 0.18f : (rem > 0.25f ? 0.12f : 0.36f);
-        ui.quad(0.246f, by + 0.028f, 0.508f * rem, 0.022f, br, bg, bb, 0.95f);
+        ui.quad(bx + 0.006f, by + 0.028f, (bar_w - 0.012f) * rem, 0.022f, br, bg, bb, 0.95f);
         if (boss->kind == CastKind::Pterodactyl) {
             std::snprintf(buf, sizeof(buf), "GIANT PTERODACTYL (BOSS) - %.0f%% LEFT", rem * 100.0f);
         } else if (boss->kind == CastKind::NutcrackerMech) {
@@ -2657,7 +2761,7 @@ void build_hud_and_menu_ui(
         } else {
             std::snprintf(buf, sizeof(buf), "SANTA CLAUS [PHASE %u/3] - %.0f%% LEFT", boss->boss_phase, rem * 100.0f);
         }
-        ui.text_centered(0.50f, by + 0.006f, 0.017f, buf, 1.0f, 0.94f, 0.72f);
+        ui.text_centered_fit(top_cx, by + 0.006f, bar_w - 0.02f, 0.017f, buf, 1.0f, 0.94f, 0.72f);
     }
 
     // M5 Crisp High-DPI Center-Screen Hit-Marker ('X') & Live Joy Streak Badge!
@@ -3276,8 +3380,9 @@ void build_hud_and_menu_ui(
             std::snprintf(rows[8], sizeof(rows[8]), "7. DEV MODE         : [ %s ]",
                           cfg.dev_mode_unlocked ? "UNLOCKED! (ALL 10 LEVELS)" : "LOCKED (ENTER PASSWORD)");
         }
-        std::snprintf(rows[9],  sizeof(rows[9]),  "SAVE SETTINGS TO CONFIG.INI");
-        std::snprintf(rows[10], sizeof(rows[10]), "QUIT TO DESKTOP");
+        std::snprintf(rows[9],  sizeof(rows[9]),  "8. RUN BENCHMARK    : 60S");
+        std::snprintf(rows[10], sizeof(rows[10]), "SAVE SETTINGS TO CONFIG.INI");
+        std::snprintf(rows[11], sizeof(rows[11]), "QUIT TO DESKTOP");
     } else if (ui_state.page == MenuPage::PartyMatch) {
         std::snprintf(rows[0],  sizeof(rows[0]),  "PARTYMATCH MODE     : < %s >",
                       cfg.dm_mode == DeathmatchMode::TimedJoyTag ? "TIMED JOY-TAG (DEFAULT)" : "LAST SERIOUS COOKIE");

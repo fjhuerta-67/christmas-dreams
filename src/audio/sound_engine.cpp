@@ -1,6 +1,7 @@
 #include "audio/sound_engine.h"
 #include "audio/music_scores.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,18 @@ namespace {
 
 inline f32 midi_to_hz(f32 midi) {
     return 440.0f * std::pow(2.0f, (midi - 69.0f) * (1.0f / 12.0f));
+}
+
+// The score uses integer MIDI pitches. Build the 512-byte table once, outside the audio callback.
+const auto kNoteFrequencies = [] {
+    std::array<f32, 128> hz{};
+    for (u32 i = 0; i < hz.size(); ++i) hz[i] = midi_to_hz(static_cast<f32>(i));
+    return hz;
+}();
+
+inline f32 note_hz(i32 note) {
+    if (static_cast<u32>(note) < kNoteFrequencies.size()) return kNoteFrequencies[note];
+    return midi_to_hz(static_cast<f32>(note));  // Preserve out-of-range transpositions.
 }
 
 // Band-limited PolyBLEP residual for silky, alias-free sparkling treble up to 20 kHz!
@@ -65,15 +78,26 @@ inline f32 fast_white_noise(u32& state) {
 }
 
 // 2-pole resonant bandpass resonator for expressive Pixar-style Formant Voices & Giggly Elves!
-inline f32 step_formant(f32 x, f32 freq_hz, f32 bw_hz, f32& y1, f32& y2) {
+struct FormantCoeffs {
+    f32 g, c, r2;
+
+    f32 step(f32 x, f32& y1, f32& y2) const {
+        f32 y = g * x + c * y1 - r2 * y2;
+        y2 = y1;
+        y1 = y;
+        return y;
+    }
+};
+
+inline FormantCoeffs formant_coeffs(f32 freq_hz, f32 bw_hz) {
     constexpr f32 kInvSr = 1.0f / 48000.0f;
     f32 r  = std::exp(-kPi * clamp_val(bw_hz, 40.0f, 1800.0f) * kInvSr);
     f32 c  = 2.0f * r * std::cos(kTwoPi * clamp_val(freq_hz, 90.0f, 12000.0f) * kInvSr);
-    f32 g  = (1.0f - r) * 1.4f;
-    f32 y  = g * x + c * y1 - (r * r) * y2;
-    y2 = y1;
-    y1 = y;
-    return y;
+    return {(1.0f - r) * 1.4f, c, r * r};
+}
+
+inline f32 step_formant(f32 x, f32 freq_hz, f32 bw_hz, f32& y1, f32& y2) {
+    return formant_coeffs(freq_hz, bw_hz).step(x, y1, y2);
 }
 
 // Compute listener-relative 3D coordinates (+X right, +Y up, -Z forward — matching OpenGL & Windows Atmos!),
@@ -113,6 +137,31 @@ SpatialCoords eval_spatial(const ListenerPose& lis, const Vec3& src_pos, const V
     f32 v_rel = dot(lis.vel - src_vel, dir);  // Positive when approaching!
     sc.doppler = clamp_val(343.0f / max_val(343.0f - v_rel, 120.0f), 0.72f, 1.38f);
     return sc;
+}
+
+// Direction is fixed for a render block; only the ear delays' contents and filter states evolve per sample.
+struct HrtfPan {
+    f32 delay_l, delay_r;
+    f32 shadow_l, shadow_r;
+    f32 gain_l, gain_r;
+    f32 el_boost;
+    FormantCoeffs pinna;
+};
+
+HrtfPan compute_hrtf(f32 az, f32 el) {
+    // Woodworth ITD, contralateral head shadow and analytical pinna elevation/front-back cues.
+    const f32 pan = std::sin(az);
+    const f32 itd_sec = (0.0875f / 343.0f) * (pan + az * 0.65f) * std::cos(el);
+    const f32 delay = clamp_val(itd_sec * static_cast<f32>(SoundEngine::kSampleRate), -30.0f, 30.0f);
+    const f32 back_damp = (std::cos(az) < 0.0f) ? 0.82f : 1.0f;
+    return {
+        max_val(0.0f, delay), max_val(0.0f, -delay),
+        clamp_val(1.0f - max_val(0.0f,  pan) * 0.72f, 0.22f, 1.0f),
+        clamp_val(1.0f - max_val(0.0f, -pan) * 0.72f, 0.22f, 1.0f),
+        clamp_val(0.76f - pan * 0.44f, 0.24f, 1.12f) * back_damp,
+        clamp_val(0.76f + pan * 0.44f, 0.24f, 1.12f) * back_damp,
+        el * 0.32f, formant_coeffs(8200.0f + el * 2400.0f, 1600.0f),
+    };
 }
 
 // Compute 7.1.4 Spherical VBAP speaker weights (FL, FR, FC, LFE, BL, BR, SL, SR, TFL, TFR, TBL, TBR)!
@@ -579,7 +628,7 @@ void SoundEngine::step_music_sample(
     // 1. LEAD INSTRUMENT (Amiga-style smooth portamento glides + delayed 5.5 Hz vibrato + orchestral timbres!)
     f32 ch_lead = 0.0f;
     if (lead_note >= 24u) {
-        f32 target_hz = midi_to_hz(static_cast<f32>(lead_note + transpose));
+        f32 target_hz = note_hz(lead_note + transpose);
         if (lead_hz_cur_ < 20.0f || std::fabs(target_hz - lead_hz_cur_) > target_hz * 0.75f) {
             lead_hz_cur_ = target_hz;
         } else {
@@ -649,7 +698,7 @@ void SoundEngine::step_music_sample(
     const bool sid_arp = (sc.style == TrackStyle::RetroChiptune || sc.style == TrackStyle::Disco8BitHiFi || bit8_env_ > 0.35f);
     u32 arp_div = sid_arp ? 960u : (sc.step_samples / 2u);  // 48000 / 960 = exact 50 Hz PAL C64 SID frame rate!
     u32 arp_idx = static_cast<u32>((sample_idx / max_val(arp_div, 480u)) % 3u);
-    f32 arp_hz  = midi_to_hz(static_cast<f32>(cur_chord_[arp_idx]) + (sc.style == TrackStyle::MoonlitChoir ? 12.0f : 0.0f));
+    f32 arp_hz  = note_hz(cur_chord_[arp_idx] + (sc.style == TrackStyle::MoonlitChoir ? 12 : 0));
     f32 arp_dt  = arp_hz * kInvSr;
     arp_ph_ += arp_dt; if (arp_ph_ >= 1.0f) arp_ph_ -= 1.0f;
     arp_mod_ph_ += arp_dt * 3.0f; if (arp_mod_ph_ >= 1.0f) arp_mod_ph_ -= 1.0f;
@@ -667,7 +716,7 @@ void SoundEngine::step_music_sample(
     f32 ch_pad_l = 0.0f, ch_pad_r = 0.0f;
     if (sc.style != TrackStyle::RetroChiptune) {
         for (int k = 0; k < 3; ++k) {
-            f32 phz = midi_to_hz(static_cast<f32>(cur_chord_[k]) - 12.0f) * (1.0f + static_cast<f32>(k - 1) * 0.002f);
+            f32 phz = note_hz(cur_chord_[k] - 12) * (1.0f + static_cast<f32>(k - 1) * 0.002f);
             pad_ph_[k] += phz * kInvSr;
             if (pad_ph_[k] >= 1.0f) pad_ph_[k] -= 1.0f;
             f32 ps = std::sin(kTwoPi * pad_ph_[k]) * 0.048f;
@@ -681,7 +730,7 @@ void SoundEngine::step_music_sample(
     u8 bass_note = sc.bass[step];
     f32 ch_bass = 0.0f, ch_sub = 0.0f;
     if (bass_note >= 24u) {
-        f32 bhz = midi_to_hz(static_cast<f32>(bass_note + transpose));
+        f32 bhz = note_hz(bass_note + transpose);
         f32 bdt = bhz * kInvSr;
         bass_ph_ += bdt; if (bass_ph_ >= 1.0f) bass_ph_ -= 1.0f;
         sub_ph_  += bdt * 0.5f; if (sub_ph_ >= 1.0f) sub_ph_ -= 1.0f;  // True sub-octave (36-65 Hz!)
@@ -1532,18 +1581,31 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
 
     // Precompute per-voice spatial parameters & integrate flying emitter velocity for live 3D Doppler flybys!
     const f32 block_dt = static_cast<f32>(frame_count) * (1.0f / static_cast<f32>(kSampleRate));
-    SpatialCoords v_sc[kMaxVoices]{};
-    f32           v_vbap[kMaxVoices][12]{};
+    const bool use_hrtf = (num_channels == 2u) && (mode == SpatialAudioMode::HrtfHeadphones || mode == SpatialAudioMode::Spherical);
+    SpatialCoords v_sc[kMaxVoices];
+    // Each block uses just one layout. Share the speaker scratch space with the HRTF coefficients.
+    union VoicePan {
+        f32 gains[12]{};
+        HrtfPan hrtf;
+    };
+    VoicePan v_pan[kMaxVoices];
+    u32 voice_end = 0;  // Voices can expire mid-block, but only drain_events() can add them.
     for (u32 i = 0; i < kMaxVoices; ++i) {
-        if (!voices_[i].active || voices_[i].is_2d) continue;
+        if (!voices_[i].active) continue;
+        voice_end = i + 1u;
+        if (voices_[i].is_2d) continue;
         v_sc[i] = eval_spatial(lis, voices_[i].pos, voices_[i].vel);
         voices_[i].pos += voices_[i].vel * block_dt;
         if (num_channels >= 6u) {
-            compute_vbap_714(v_sc[i].az, v_sc[i].el, v_vbap[i]);
+            compute_vbap_714(v_sc[i].az, v_sc[i].el, v_pan[i].gains);
+        } else if (use_hrtf) {
+            v_pan[i].hrtf = compute_hrtf(v_sc[i].az, v_sc[i].el);
+        } else {
+            const f32 pan = std::sin(v_sc[i].az);
+            v_pan[i].gains[0] = std::sqrt(clamp_val(0.5f * (1.0f - pan), 0.05f, 1.0f));
+            v_pan[i].gains[1] = std::sqrt(clamp_val(0.5f * (1.0f + pan), 0.05f, 1.0f));
         }
     }
-
-    const bool use_hrtf = (num_channels == 2u) && (mode == SpatialAudioMode::HrtfHeadphones || mode == SpatialAudioMode::Spherical);
 
     for (u32 f = 0; f < frame_count; ++f) {
         f32 ch[12]{};
@@ -1569,7 +1631,7 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
 
         // 2. 48 Active 3D Spherical / Open-HRTF SFX & Formant Voice Channels!
         if (sfx_v > 0.001f) {
-            for (u32 i = 0; i < kMaxVoices; ++i) {
+            for (u32 i = 0; i < voice_end; ++i) {
                 Voice& v = voices_[i];
                 if (!v.active) continue;
                 f32 sub_send = 0.0f;
@@ -1587,18 +1649,12 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
                     ch[3] += sub_send * sfx_v * sc.atten;
 
                     if (num_channels >= 6u) {
-                        for (int k = 0; k < 12; ++k) ch[k] += att * v_vbap[i][k];
+                        for (int k = 0; k < 12; ++k) ch[k] += att * v_pan[i].gains[k];
                         rev_in_l += att * (0.28f + 0.18f * v.occlusion);
                         rev_in_r += att * (0.28f + 0.18f * v.occlusion);
                     } else if (use_hrtf) {
-                        // True Open-HRTF Binaural Spatializer:
-                        // Woodworth ITD (fractional delay) + ILD Head-Shadow + Pinna Elevation/Back-Hemisphere EQ!
+                        const HrtfPan& h = v_pan[i].hrtf;
                         v.itd_ring[v.itd_wr & 63u] = att;
-                        f32 sin_az = std::sin(sc.az);
-                        f32 itd_sec = (0.0875f / 343.0f) * (sin_az + sc.az * 0.65f) * std::cos(sc.el);
-                        f32 itd_samp = clamp_val(itd_sec * static_cast<f32>(kSampleRate), -30.0f, 30.0f);
-                        f32 d_l = max_val(0.0f,  itd_samp);
-                        f32 d_r = max_val(0.0f, -itd_samp);
 
                         auto tap = [&](f32 delay) -> f32 {
                             u32 i0 = static_cast<u32>(delay);
@@ -1607,35 +1663,23 @@ void SoundEngine::render_interleaved_f32(f32* out_interleaved, u32 frame_count, 
                             f32 b = v.itd_ring[(v.itd_wr - i0 - 1u) & 63u];
                             return a + (b - a) * frac;
                         };
-                        f32 sl = tap(d_l);
-                        f32 sr = tap(d_r);
+                        f32 sl = tap(h.delay_l);
+                        f32 sr = tap(h.delay_r);
                         ++v.itd_wr;
 
-                        // ILD head shadow low-pass on contralateral ear
-                        f32 shadow_l = clamp_val(1.0f - max_val(0.0f,  sin_az) * 0.72f, 0.22f, 1.0f);
-                        f32 shadow_r = clamp_val(1.0f - max_val(0.0f, -sin_az) * 0.72f, 0.22f, 1.0f);
-                        v.hrtf_l_lp += shadow_l * (sl - v.hrtf_l_lp);
-                        v.hrtf_r_lp += shadow_r * (sr - v.hrtf_r_lp);
-
-                        // Analytical Pinna Elevation & Front/Back cue (6.5–11.5 kHz spectral shaping!)
-                        f32 pinna_f = 8200.0f + sc.el * 2400.0f;
-                        f32 pinna   = step_formant((sl + sr) * 0.5f, pinna_f, 1600.0f, v.pinna_z1, v.pinna_z2);
-                        f32 back_damp = (std::cos(sc.az) < 0.0f) ? 0.82f : 1.0f;
-                        f32 el_boost  = sc.el * 0.32f;
-
-                        f32 gl = clamp_val(0.76f - sin_az * 0.44f, 0.24f, 1.12f) * back_damp;
-                        f32 gr = clamp_val(0.76f + sin_az * 0.44f, 0.24f, 1.12f) * back_damp;
-                        f32 ear_l = v.hrtf_l_lp * gl + pinna * el_boost * gl;
-                        f32 ear_r = v.hrtf_r_lp * gr + pinna * el_boost * gr;
+                        v.hrtf_l_lp += h.shadow_l * (sl - v.hrtf_l_lp);
+                        v.hrtf_r_lp += h.shadow_r * (sr - v.hrtf_r_lp);
+                        f32 pinna = h.pinna.step((sl + sr) * 0.5f, v.pinna_z1, v.pinna_z2);
+                        f32 ear_l = v.hrtf_l_lp * h.gain_l + pinna * h.el_boost * h.gain_l;
+                        f32 ear_r = v.hrtf_r_lp * h.gain_r + pinna * h.el_boost * h.gain_r;
                         ch[0] += ear_l;
                         ch[1] += ear_r;
                         rev_in_l += ear_l * 0.25f;
                         rev_in_r += ear_r * 0.25f;
                     } else {
                         // Clean wide 2.0 Stereo or Mono speaker pan!
-                        f32 pan = std::sin(sc.az);
-                        ch[0] += att * std::sqrt(clamp_val(0.5f * (1.0f - pan), 0.05f, 1.0f));
-                        ch[1] += att * std::sqrt(clamp_val(0.5f * (1.0f + pan), 0.05f, 1.0f));
+                        ch[0] += att * v_pan[i].gains[0];
+                        ch[1] += att * v_pan[i].gains[1];
                         rev_in_l += att * 0.20f;
                         rev_in_r += att * 0.20f;
                     }
@@ -1736,14 +1780,17 @@ u32 SoundEngine::render_atmos_planar(
     // Assign up to max_objects active 3D voices to discrete live Dolby Atmos Dynamic Objects!
     const u32 obj_cap = min_val(max_objects, kMaxAtmosObjects);
     i32 voice_to_obj[kMaxVoices];
-    SpatialCoords v_sc[kMaxVoices]{};
+    SpatialCoords v_sc[kMaxVoices];
+    f32 v_pan[kMaxVoices][12];
+    u32 voice_end = 0;
     u32 obj_used = 0;
     for (u32 i = 0; i < obj_cap; ++i) obj_meta[i] = {0.0f, 0.0f, -1.0f, 0.0f, false};
 
     const f32 block_dt = static_cast<f32>(frame_count) * (1.0f / static_cast<f32>(kSampleRate));
     for (u32 i = 0; i < kMaxVoices; ++i) {
-        voice_to_obj[i] = -1;
-        if (!voices_[i].active || voices_[i].is_2d) continue;
+        if (!voices_[i].active) continue;
+        voice_end = i + 1u;
+        if (voices_[i].is_2d) continue;
         v_sc[i] = eval_spatial(lis, voices_[i].pos, voices_[i].vel);
         voices_[i].pos += voices_[i].vel * block_dt;
         if (obj_used < obj_cap) {
@@ -1754,6 +1801,10 @@ u32 SoundEngine::render_atmos_planar(
             f32 s = mapped_d / d;
             obj_meta[obj_used] = {v_sc[i].lx * s, v_sc[i].ly * s, v_sc[i].lz_neg_fwd * s, 1.0f, true};
             ++obj_used;
+        } else {
+            // Voices beyond the object budget use the same bed pan for the entire block.
+            voice_to_obj[i] = -1;
+            compute_vbap_714(v_sc[i].az, v_sc[i].el, v_pan[i]);
         }
     }
 
@@ -1777,7 +1828,7 @@ u32 SoundEngine::render_atmos_planar(
 
         f32 rev_in_l = ml * 0.25f, rev_in_r = mr * 0.25f;
 
-        for (u32 i = 0; i < kMaxVoices; ++i) {
+        for (u32 i = 0; i < voice_end; ++i) {
             Voice& v = voices_[i];
             if (!v.active) continue;
             f32 sub_send = 0.0f;
@@ -1793,9 +1844,7 @@ u32 SoundEngine::render_atmos_planar(
                     u32 oid = static_cast<u32>(voice_to_obj[i]);
                     obj_bufs[oid * frame_count + f] = clamp_val(att * 0.90f, -0.95f, 0.95f);
                 } else {
-                    f32 g[12];
-                    compute_vbap_714(v_sc[i].az, v_sc[i].el, g);
-                    for (int k = 0; k < 12; ++k) ch[k] += att * g[k];
+                    for (int k = 0; k < 12; ++k) ch[k] += att * v_pan[i][k];
                 }
                 rev_in_l += att * (0.26f + 0.18f * v.occlusion);
                 rev_in_r += att * (0.26f + 0.18f * v.occlusion);

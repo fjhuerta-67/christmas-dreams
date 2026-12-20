@@ -4,6 +4,7 @@
 #include "core/config.h"
 #include "core/math.h"
 #include "gfx/gpu_types.h"
+#include "gfx/mesh_batches.h"
 #include "platform/platform.h"
 #include "gfx/vk_loader.h"
 
@@ -17,6 +18,7 @@ struct GpuBuffer {
 };
 
 struct RendererVk {
+    static constexpr bool flip_y = true;
     static constexpr u32 kMaxFramesInFlight = 2;
 
     VkApi            vk{};
@@ -88,7 +90,7 @@ struct RendererVk {
 
     GpuBuffer static_vb{};
     GpuBuffer static_ib{};
-    u32       static_index_count = 0;
+    StaticMeshBatches static_batches;
 
     GpuBuffer dyn_vb[kMaxFramesInFlight]{};
     GpuBuffer dyn_ib[kMaxFramesInFlight]{};
@@ -105,7 +107,8 @@ struct RendererVk {
         const SceneUniforms& uniforms,
         const std::vector<PbrVertex>& dyn_verts,
         const std::vector<u32>& dyn_indices,
-        const std::vector<UiVertex>& ui_verts);
+        const std::vector<UiVertex>& ui_verts,
+        bool* submitted = nullptr);  // False for skipped frames or swapchain rebuilds.
 
     const char* output_mode_label() const;
 

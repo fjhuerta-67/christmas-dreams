@@ -238,6 +238,7 @@ struct GameWorld {
     bool pac_woke_up            = false;  // Caught by one of the 4 Pac-Land chasers -> wake right back up to campaign!
     f32  pac_victory_timer      = 0.0f;
     bool pac_return_requested   = false;
+    bool pac_prev_automap       = false;
     i32  tickle_chaser_idx      = -1;     // >= 0 when a chaser caught you -> MASH to tickle!
     f32  tickle_progress        = 0.0f;   // 0..100% laugh meter
     f32  tickle_timer           = 0.0f;   // 4.5s countdown to tickle them!
@@ -427,6 +428,7 @@ struct GameWorld {
     AudioAtmosphere compute_audio_atmosphere(bool active_gameplay = true, bool menu_open = false) const;
     AcousticBiome   compute_acoustic_biome(f32* out_indoor = nullptr) const;
     void rebuild_active_colliders();
+    void reset_pinata_state();
     void reset_automap_fog();
     void reveal_automap_around(f32 wx, f32 wz, f32 radius);
     bool is_automap_explored(f32 wx, f32 wz) const;

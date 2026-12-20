@@ -85,8 +85,13 @@ bool enemy_has_los(const Vec3& a, const Vec3& b, const std::vector<Aabb>& cols) 
     f32 dist = length(d);
     if (dist < 0.25f) return true;
     Vec3 dir = d * (1.0f / dist);
+    // Skip distant walls before the slab divisions. Include a small margin so
+    // rays grazing a boundary still use the exact intersection test.
+    const f32 x0 = min_val(a.x, b.x) - 0.001f, x1 = max_val(a.x, b.x) + 0.001f;
+    const f32 z0 = min_val(a.z, b.z) - 0.001f, z1 = max_val(a.z, b.z) + 0.001f;
     f32 t = 0.0f;
     for (const auto& box : cols) {
+        if (box.max.x < x0 || box.min.x > x1 || box.max.z < z0 || box.min.z > z1) continue;
         if (box.max.y - box.min.y < 1.35f) continue;  // Low steps/hills never block sightlines
         if (ray_vs_aabb(a, dir, dist - 0.4f, box, t)) return false;
     }
@@ -98,6 +103,9 @@ bool move_enemy_solid(Vec3& pos, f32 radius, const Vec3& delta, const std::vecto
     pos += delta;
     bool hit_wall = false;
     for (const auto& box : cols) {
+        // Use the current position, since a preceding contact may have moved it.
+        if (pos.x + radius < box.min.x || pos.x - radius > box.max.x ||
+            pos.z + radius < box.min.z || pos.z - radius > box.max.z) continue;
         if (!is_3d && (box.max.y <= pos.y - 0.15f || box.min.y >= pos.y + 1.45f)) continue;
         Vec3 n{};
         if (push_sphere_out_of_aabb(pos, radius, box, n)) {
@@ -125,8 +133,36 @@ void GameWorld::load_level(LevelMode mode, u64 seed) {
     load_level_index(mode == LevelMode::Flight6DoF ? 3u : 1u, seed, PickupRuleMode::All7Standard);
 }
 
+void GameWorld::reset_pinata_state() {
+    pinata_phase              = PinataPhase::Idle;
+    pinata_drop_t             = 0.0f;
+    pinata_collapse_t         = 0.0f;
+    pinata_hp                 = 100.0f;
+    pinata_max_hp             = 100.0f;
+    pinata_swing_x            = pinata_swing_z = pinata_swing_vx = pinata_swing_vz = 0.0f;
+    pinata_spin_angle         = 0.0f;
+    pinata_spin_vel           = 2.4f;
+    pinata_jolt_y             = 0.0f;
+    pinata_hit_flash          = 0.0f;
+    pinata_loot_timer         = 0.0f;
+    pinata_loot_elapsed       = 0.0f;
+    pinata_recover_timer      = 0.0f;
+    pinata_crowd_hit_cd       = 0.0f;
+    pinata_bump_cd            = 0.0f;
+    pinata_colliders_restored = true;
+}
+
 void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rules) {
+    // The bonus maze keeps the key mask (and one-per-level pinata flag) but has
+    // none of those entities itself. Only restore them on the trip back to the
+    // same map, never on a restart.
+    const bool was_pacman = level.is_pacman_secret;
+    const bool returning = was_pacman && pac_return_requested &&
+                           pac_return_level == level_1_to_10 && party.role == PartyRole::Off;
+    const u64 previous_seed = level.seed;
     generate_level_by_index(level_1_to_10, seed, level, rules);
+    const bool same_return = returning && previous_seed == level.seed;
+    if (was_pacman) automap_open = same_return ? pac_prev_automap : false;
 
     fps.reset(level.spawn_pos, 0.0f);
     dof6.reset(level.spawn_pos, level.spawn_rot);
@@ -205,8 +241,11 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     secret_found.assign(level.secrets.size(), false);
     special_cooldown.assign(level.special_props.size(), 0.0f);
-    keys_owned_mask = 0;
-    key_collected.assign(level.keys.size(), false);
+    if (!same_return) keys_owned_mask = 0;
+    key_collected.resize(level.keys.size());
+    for (std::size_t k = 0; k < level.keys.size(); ++k) {
+        key_collected[k] = has_key(level.keys[k].color);
+    }
     door_unlocked.assign(level.locked_doors.size(), false);
     door_open_t.assign(level.locked_doors.size(), 0.0f);
     elev_y.clear();
@@ -307,23 +346,8 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     }
     low_crumb_tv_alert  = false;
     ambush_spike_timer  = 0.0f;
-    pinata_phase              = PinataPhase::Idle;
-    pinata_drop_t             = 0.0f;
-    pinata_collapse_t         = 0.0f;
-    pinata_hp                 = 100.0f;
-    pinata_max_hp             = 100.0f;
-    pinata_swing_x            = pinata_swing_z = pinata_swing_vx = pinata_swing_vz = 0.0f;
-    pinata_spin_angle         = 0.0f;
-    pinata_spin_vel           = 2.4f;
-    pinata_jolt_y             = 0.0f;
-    pinata_hit_flash          = 0.0f;
-    pinata_loot_timer         = 0.0f;
-    pinata_loot_elapsed       = 0.0f;
-    pinata_recover_timer      = 0.0f;
-    pinata_crowd_hit_cd       = 0.0f;
-    pinata_bump_cd            = 0.0f;
-    pinata_colliders_restored = true;
-    pinata_used_in_level      = false;
+    reset_pinata_state();
+    if (!same_return) pinata_used_in_level = false;
     nibble_cooldown     = 0.0f;
     last_nibble_time    = -99.0f;
     last_nibble_source  = -1;
@@ -358,6 +382,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
 }
 
 void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
+    if (!level.is_pacman_secret) pac_prev_automap = automap_open;
     pac_return_level = clamp_val(from_level_1_to_10, 1u, 10u);
     generate_pacman_secret_level(pac_return_level, seed, level);
 
@@ -403,6 +428,7 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     crack_hp.clear();
     crack_broken.clear();
     barrels.clear();
+    reset_pinata_state();  // Clear any active Pinata collapse BEFORE rebuilding maze colliders (step() skips Pinata timers in L11)!
     quake_timer              = 0.0f;
     quake_collapse_t         = 0.0f;
     quake_shake              = 0.0f;
@@ -418,17 +444,38 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     hitmarker_timer = 0.0f;
     streak_count    = 0u;
     streak_timer    = 0.0f;
+    blast_kick      = 0.0f;
+    speed_warp      = 0.0f;
     rebuild_active_colliders();
     reset_automap_fog();
 
     crumb_meter            = 100.0f;
     invincible_timer       = 2.2f;  // 2.2s head-start out of spawn!
     super_cocoa_timer      = 0.0f;
-    fx_halluc_timer        = 0.0f;  // Clean neon Pac-Land arcade clarity (no disorienting wavy warp!)
+    rapid_fire_timer       = 0.0f;
+    spring_boots_timer     = 0.0f;
+    magnet_star_timer      = 0.0f;
+    has_jetpack            = false;
+    last_pulse             = {};
+    scope_has_target       = false;
+    nibble_cooldown        = 0.0f;
+    last_nibble_source     = -1;
+    low_crumb_tv_alert     = false;
+    fx_8bit_timer          = 0.0f;
+    fx_crt_test_timer      = 0.0f;
+    fx_halluc_timer        = 0.0f;  // Clean neon Pac-Land arcade clarity (no residual warp/fog/FX!)
     fx_disco_timer         = 0.0f;
+    fx_snow_timer          = 0.0f;
+    fx_noir_timer          = 0.0f;
+    fx_2d_timer            = 0.0f;
+    blizzard_wind_cd       = 0.0f;
     disco_drop_t           = 0.0f;
     eaten_phase            = EatenPhase::Alive;
     eaten_timer            = 0.0f;
+    rebake_requested       = false;
+    map_piece_collected    = false;
+    exit_gate_reached      = false;
+    campaign_victory       = false;
     ultra_secret_triggered = false;
     pac_victory            = false;
     pac_woke_up            = false;
@@ -3347,7 +3394,7 @@ void GameWorld::detonate_barrel(std::size_t idx) {
 }
 
 void GameWorld::start_earthquake(const Vec3& epicenter) {
-    if (pinata_phase != PinataPhase::Idle) return;  // Don't interrupt an active Pinata Fiesta!
+    if (level.is_pacman_secret || pinata_phase != PinataPhase::Idle) return;  // Never collapse Pac-Land or interrupt a Pinata Fiesta!
     quake_timer              = 14.0f;
     quake_collapse_t         = max_val(quake_collapse_t, 0.08f);
     quake_shake              = 1.0f;
@@ -3411,7 +3458,7 @@ void GameWorld::spawn_loot_drop(PickupKind kind, const Vec3& pos, bool is_pinata
 }
 
 void GameWorld::start_pinata_party(const Vec3& center, f32 anchor_y) {
-    if (pinata_used_in_level) return;  // Strictly 1 unforgettable Pinata Party per level!
+    if (level.is_pacman_secret || pinata_used_in_level) return;  // Never trigger inside Pac-Land; strictly 1 Pinata Party per level!
     pinata_used_in_level = true;
     // If a Seismic Earthquake was active, hand whole-world collapse cleanly over to the Pinata Fiesta!
     quake_timer              = 0.0f;
@@ -3618,6 +3665,7 @@ char GameWorld::compute_level_rank(f32* out_par_sec) const {
 }
 
 const TargetEntity* GameWorld::active_boss() const {
+    if (level.is_pacman_secret) return nullptr;  // Santa is one of the 4 Pac-Land chasers, not a boss encounter.
     for (const auto& t : targets) {
         if (is_boss_cast(t.kind) && !t.is_ally) {
             return &t;
@@ -4643,7 +4691,7 @@ AudioAtmosphere GameWorld::compute_audio_atmosphere(bool active_gameplay, bool m
         f32 dist = length(d);
 
         // Active Bosses (L2 Pterodactyl, L5 Nutcracker Mech, L8 Queen Frost-Owl, L10 3-Phase Santa Claus!)
-        if (is_boss_cast(t.kind)) {
+        if (!level.is_pacman_secret && is_boss_cast(t.kind)) {
             if (dist < 68.0f) {
                 f32 prox = clamp_val(1.0f - (dist - 14.0f) / 54.0f, 0.35f, 1.0f);
                 f32 ph_b = (t.kind == CastKind::SantaBoss)

@@ -22,6 +22,14 @@
 * **Sealed Exit Sanctums, Key Succession Chains, Dev Mode & 6-Scene Cartoon Ending:** Roofed Sealed Exit Sanctums on every FPS level (`L1–L10`), progressive level unlocks (plus password-protected **Dev Mode** in `Esc → Main Menu`), **Gingerbread Man Flying on Santa's Reindeer** finale scene, and **"Special Thanks to: Arturo Garza"**!
 * **10 Distinct Mega-Maps + Ultra-Secret Pac-Man Candy Mazes:** 7 multi-story Doom/Wolfenstein/Duke-3D FPS strongholds (`L1, L2, L4, L6, L7, L9, L10`) + 3 pure-6DoF *Descent* 3D tunnel networks (`L3, L5, L8`, zero auto-level default!) + 7 Reality-Bending Visual+Audio FX modes (`F4`) + adaptive 40–60 Hz Home-Theater Atmos!
 
+### 60-second benchmark
+
+Open **Config** (`Esc`, controller `Start`, or the top-right touch control) and choose **8. Run Benchmark** in single-player. A separate game world plays six ten-second scenes: Snow Patrol, Candy Crossfire, Disco Fever, Piñata Party, Ice Mine Run and Barrel Roll. The two map uploads and one second of warm-up per map are excluded from the timed run. Your campaign stays paused. The benchmark does not unlock levels, save scores or send results anywhere.
+
+The results screen shows average FPS, FPS per scene, **1% low** (the reciprocal of the mean duration of the slowest 1% of frames, rounded up to whole frames), the longest frame and the number of frames longer than 1/30 second. Each graph bar is the worst frame in one second. Measurements use real time between frame submissions for presentation, not GPU-only time. For comparisons, keep resolution, render scale, quality, frame cap, audio mode and device power settings the same. Display sync may limit the reported rate.
+
+Use **Enter / A** to run again or **Esc / B** to return to Config. Touch or click the on-screen buttons for the same actions. **Stop** or **Esc / B** cancels a running test. Resize the window before starting, not during a run.
+
 ### Controls (Keyboard/Mouse + Universal PC / Mac / Steam Deck / Android Gamepad & Touch)
 | Action | Keyboard / Mouse | Xbox / PS5 / Switch / Steam Deck / Android Pad |
 | :--- | :--- | :--- |

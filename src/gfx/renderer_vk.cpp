@@ -345,13 +345,13 @@ bool RendererVk::init(const PlatformWindow& win, const Config& cfg) {
         if (vk.CreateSemaphore(device, &smci, nullptr, &render_done[i]) != VK_SUCCESS) return fail("vkCreateSemaphore failed.");
         if (vk.CreateFence(device, &fci, nullptr, &in_flight[i]) != VK_SUCCESS) return fail("vkCreateFence failed.");
 
-        if (!create_buffer(4 * 1024 * 1024, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        if (!create_buffer(kInitialDynamicVertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                            dyn_vb[i], true)) return fail("Failed creating dynamic VB.");
-        if (!create_buffer(1 * 1024 * 1024, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        if (!create_buffer(kInitialDynamicIndexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                            dyn_ib[i], true)) return fail("Failed creating dynamic IB.");
-        if (!create_buffer(6 * 1024 * 1024, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        if (!create_buffer(kInitialUiBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                            ui_vb[i], true)) return fail("Failed creating 2D UI VB.");
         if (!create_buffer(sizeof(SceneUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -1058,7 +1058,7 @@ bool RendererVk::create_pipelines() {
 
 bool RendererVk::upload_static_level(const std::vector<PbrVertex>& verts, const std::vector<u32>& indices) {
     vk.DeviceWaitIdle(device);
-    static_index_count = static_cast<u32>(indices.size());
+    static_batches.build(verts, indices);
     VkDeviceSize vb_sz = verts.size() * sizeof(PbrVertex);
     VkDeviceSize ib_sz = indices.size() * sizeof(u32);
     if (!create_buffer(vb_sz, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -1078,7 +1078,9 @@ bool RendererVk::draw_frame(
     const SceneUniforms& uniforms,
     const std::vector<PbrVertex>& dyn_verts,
     const std::vector<u32>& dyn_indices,
-    const std::vector<UiVertex>& ui_verts) {
+    const std::vector<UiVertex>& ui_verts,
+    bool* submitted) {
+    if (submitted) *submitted = false;
     if (win.width == 0 || win.height == 0) return true;
 
     const u32 scale_pct = clamp_val(cfg.render_scale_pct, 75u, 200u);
@@ -1096,7 +1098,29 @@ bool RendererVk::draw_frame(
         update_descriptors();
     }
 
-    vk.WaitForFences(device, 1, &in_flight[frame_idx], VK_TRUE, UINT64_MAX);
+    if (vk.WaitForFences(device, 1, &in_flight[frame_idx], VK_TRUE, UINT64_MAX) != VK_SUCCESS) return false;
+
+    // This frame slot is idle. Grow before acquiring an image so allocation
+    // failure cannot leave an acquired image or an unsignalled frame fence.
+    auto ensure = [&](GpuBuffer& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage) {
+        if (bytes <= buffer.size) return true;
+        GpuBuffer larger{};
+        if (!create_buffer(max_val(bytes, buffer.size * 2), usage,
+                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                           larger, true)) {
+            destroy_buffer(larger);
+            return false;
+        }
+        destroy_buffer(buffer);
+        buffer = larger;
+        return true;
+    };
+    const auto vsz = dyn_verts.size() * sizeof(PbrVertex);
+    const auto isz = dyn_indices.size() * sizeof(u32);
+    const auto usz = ui_verts.size() * sizeof(UiVertex);
+    if (!ensure(dyn_vb[frame_idx], vsz, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
+        !ensure(dyn_ib[frame_idx], isz, VK_BUFFER_USAGE_INDEX_BUFFER_BIT) ||
+        !ensure(ui_vb[frame_idx], usz, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return false;
 
     u32 img_idx = 0;
     VkResult acq = vk.AcquireNextImageKHR(device, swapchain, UINT64_MAX, img_avail[frame_idx], VK_NULL_HANDLE, &img_idx);
@@ -1113,19 +1137,11 @@ bool RendererVk::draw_frame(
     u_frame.flags_pad[0] = (u_frame.flags_pad[0] & ~(3u << 1u)) | ((output_mode & 3u) << 1u);
     std::memcpy(ubo_buf[frame_idx].map, &u_frame, sizeof(SceneUniforms));
 
-    u32 dyn_icount = 0;
-    u32 ui_vcount  = 0;
-    {
-        VkDeviceSize vsz = min_val(static_cast<VkDeviceSize>(dyn_verts.size() * sizeof(PbrVertex)), dyn_vb[frame_idx].size);
-        VkDeviceSize isz = min_val(static_cast<VkDeviceSize>(dyn_indices.size() * sizeof(u32)), dyn_ib[frame_idx].size);
-        if (vsz > 0) std::memcpy(dyn_vb[frame_idx].map, dyn_verts.data(), static_cast<std::size_t>(vsz));
-        if (isz > 0) std::memcpy(dyn_ib[frame_idx].map, dyn_indices.data(), static_cast<std::size_t>(isz));
-        dyn_icount = static_cast<u32>(isz / sizeof(u32));
-
-        VkDeviceSize usz = min_val(static_cast<VkDeviceSize>(ui_verts.size() * sizeof(UiVertex)), ui_vb[frame_idx].size);
-        if (usz > 0) std::memcpy(ui_vb[frame_idx].map, ui_verts.data(), static_cast<std::size_t>(usz));
-        ui_vcount = static_cast<u32>(usz / sizeof(UiVertex));
-    }
+    const u32 dyn_icount = static_cast<u32>(dyn_indices.size());
+    const u32 ui_vcount = static_cast<u32>(ui_verts.size());
+    if (vsz) std::memcpy(dyn_vb[frame_idx].map, dyn_verts.data(), vsz);
+    if (isz) std::memcpy(dyn_ib[frame_idx].map, dyn_indices.data(), isz);
+    if (usz) std::memcpy(ui_vb[frame_idx].map, ui_verts.data(), usz);
 
     VkCommandBuffer cmd = cmd_bufs[frame_idx];
     vk.ResetCommandBuffer(cmd, 0);
@@ -1159,10 +1175,12 @@ bool RendererVk::draw_frame(
         // 1A: Draw Opaque 3D PBR World FIRST (writes Reverse-Z depth > 0.0 -> populates Hi-Z!)
         vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pbr_pipeline);
         VkDeviceSize zero = 0;
-        if (static_index_count > 0 && static_vb.buf && static_ib.buf) {
+        if (static_vb.buf && static_ib.buf) {
             vk.CmdBindVertexBuffers(cmd, 0, 1, &static_vb.buf, &zero);
             vk.CmdBindIndexBuffer(cmd, static_ib.buf, 0, VK_INDEX_TYPE_UINT32);
-            vk.CmdDrawIndexed(cmd, static_index_count, 1, 0, 0, 0);
+            static_batches.draw_visible(u_frame, [&](u32 first, u32 count) {
+                vk.CmdDrawIndexed(cmd, count, 1, first, 0, 0);
+            });
         }
         if (dyn_icount > 0) {
             vk.CmdBindVertexBuffers(cmd, 0, 1, &dyn_vb[frame_idx].buf, &zero);
@@ -1224,6 +1242,7 @@ bool RendererVk::draw_frame(
     pi.pSwapchains        = &swapchain;
     pi.pImageIndices      = &img_idx;
     VkResult pres = vk.QueuePresentKHR(graphics_queue, &pi);
+    if (submitted) *submitted = (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR);
     if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) {
         vk.DeviceWaitIdle(device);
         destroy_swapchain_and_targets();

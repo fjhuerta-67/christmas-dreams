@@ -24,6 +24,7 @@ add_library(cd_core STATIC
     src/net/net_socket.cpp
     src/net/partymatch.cpp
     src/game/world.cpp
+    src/game/benchmark.cpp
     src/ui/hud_menu.cpp
 )
 target_include_directories(cd_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

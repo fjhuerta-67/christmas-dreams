@@ -9,6 +9,7 @@
 namespace cd {
 
 struct RendererMetal {
+    static constexpr bool flip_y = false;
     void* impl            = nullptr;
     u32   output_mode     = 0;  // 0=SDR sRGB, 2=HDR-EDR Extended Linear
     char  gpu_name[128]   = {};
@@ -24,7 +25,8 @@ struct RendererMetal {
         const SceneUniforms& uniforms,
         const std::vector<PbrVertex>& dyn_verts,
         const std::vector<u32>& dyn_indices,
-        const std::vector<UiVertex>& ui_verts);
+        const std::vector<UiVertex>& ui_verts,
+        bool* submitted = nullptr);  // False when there is no drawable.
 
     const char* output_mode_label() const;
 };

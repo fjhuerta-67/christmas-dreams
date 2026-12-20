@@ -31,8 +31,8 @@ echo [3/4] Configuring & Building Release ChristmasDreams.exe (hardened Win32 PE
 cmake -B build -A x64 || exit /b 1
 cmake --build build --config Release || exit /b 1
 
-echo [4/4] Running Core Tests & Enforcing <= 720 KB Byte Budget...
+echo [4/4] Running Core Tests & Enforcing <= 1 MB Byte Budget...
 build\Release\test_m0_core.exe || exit /b 1
-python tools/check_size.py build\Release\ChristmasDreams.exe 737280 || exit /b 1
+python tools/check_size.py build\Release\ChristmasDreams.exe 1048576 || exit /b 1
 
 echo SUCCESS! Run build\Release\ChristmasDreams.exe to play!

@@ -15,6 +15,7 @@
 #include "gfx/renderer_vk.h"
 #include "net/dedicated_server.h"
 #include "platform/platform.h"
+#include "platform/benchmark_frame.h"
 #include "ui/hud_menu.h"
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
@@ -66,6 +67,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
     PlatformInputState pin{};
     UiState ui_state{};
+    Benchmark benchmark{};
     SoundEngine audio{};
     SpatialAudioMode active_audio_mode = cfg.spatial_mode;
     audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
@@ -128,6 +130,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     while (!win.should_close) {
         platform_poll_events(win, pin);
         if (pin.req_quit) break;
+        if (benchmark.active()) {
+            benchmark_frame(benchmark, world, cfg, ui_state, pin.menu_ev, win, renderer, audio, dyn_verts, dyn_indices, ui_verts);
+            prev_t = platform_time_sec();
+            continue;
+        }
         if (pin.req_toggle_fullscreen) {
             cfg.fullscreen = !win.fullscreen;
             platform_set_fullscreen(win, cfg.fullscreen);
@@ -177,6 +184,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
             // Handle Interactive Config Menu (Esc / F10)!
             bool was_open = ui_state.menu_open;
             MenuActions mact = ui_state.handle_menu(pin.menu_ev, cfg, static_cast<f32>(dt));
+            if (mact.start_benchmark) {
+                launch_benchmark(benchmark, world, ui_state);
+                continue;
+            }
             if (ui_state.menu_open && !was_open) {
                 platform_set_mouse_lock(win, pin, false);
             }

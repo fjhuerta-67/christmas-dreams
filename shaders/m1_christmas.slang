@@ -31,10 +31,17 @@ struct SceneUniforms {
 
 // ==================== SKY NOISE PRIMITIVES (SKYBOX ONLY — NEVER IN PBR FRAGMENT!) ====================
 
-float hash31(float3 p) {
-    p = frac(p * 0.1031);
+float3 hash31_seed(float3 p) {
+    return frac(p * 0.1031);
+}
+
+float hash31_mix(float3 p) {
     p += dot(p, p.yzx + 33.33);
     return frac((p.x + p.y) * p.z);
+}
+
+float hash31(float3 p) {
+    return hash31_mix(hash31_seed(p));
 }
 
 float noise3(float3 p) {
@@ -42,14 +49,18 @@ float noise3(float3 p) {
     float3 f = frac(p);
     f = f * f * (3.0 - 2.0 * f);
 
-    float n000 = hash31(i + float3(0, 0, 0));
-    float n100 = hash31(i + float3(1, 0, 0));
-    float n010 = hash31(i + float3(0, 1, 0));
-    float n110 = hash31(i + float3(1, 1, 0));
-    float n001 = hash31(i + float3(0, 0, 1));
-    float n101 = hash31(i + float3(1, 0, 1));
-    float n011 = hash31(i + float3(0, 1, 1));
-    float n111 = hash31(i + float3(1, 1, 1));
+    // Each axis has just two lattice coordinates. Share their scaled fractions
+    // across all eight corners without changing the hash or interpolation.
+    float3 lo = hash31_seed(i);
+    float3 hi = hash31_seed(i + 1.0);
+    float n000 = hash31_mix(lo);
+    float n100 = hash31_mix(float3(hi.x, lo.yz));
+    float n010 = hash31_mix(float3(lo.x, hi.y, lo.z));
+    float n110 = hash31_mix(float3(hi.xy, lo.z));
+    float n001 = hash31_mix(float3(lo.xy, hi.z));
+    float n101 = hash31_mix(float3(hi.x, lo.y, hi.z));
+    float n011 = hash31_mix(float3(lo.x, hi.yz));
+    float n111 = hash31_mix(hi);
 
     float nx00 = lerp(n000, n100, f.x);
     float nx10 = lerp(n010, n110, f.x);
@@ -219,14 +230,15 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         if (y > 0.01 && !fast_refl) {
             // Polar Aurora Curtains warped by subtle VIC-II FLD / Tech-Tech!
             float3 aur = float3(0.0, 0.0, 0.0);
+            float2 base_uv = float2(cos(az_d), sin(az_d)) * (sqrt(max(1.0 - y_d * y_d, 0.0)) / (max(y_d, 0.02) + 0.18));
+            float alt_fade = smoothstep(0.02, 0.22, y) * smoothstep(0.95, 0.26, y);
             for (int layer = 0; layer < 2; ++layer) {
                 float fl = float(layer);
-                float2 uv = float2(cos(az_d), sin(az_d)) * (sqrt(max(1.0 - y_d * y_d, 0.0)) / (max(y_d, 0.02) + 0.18)) * (0.44 + fl * 0.16);
+                float2 uv = base_uv * (0.44 + fl * 0.16);
                 float wave = sin(uv.x * 2.1 + sim_time * (0.35 + fl * 0.12) + fl * 2.1) * 0.65;
                 float n = fbm2(float3(uv.x * 1.4, uv.y * 1.4 + wave, sim_time * 0.10 + fl * 3.1));
                 float curtain = smoothstep(0.34, 0.78, n);
                 float ribbon  = exp(-abs(uv.y + wave - (fl - 0.5) * 1.2) * 1.35);
-                float alt_fade = smoothstep(0.02, 0.22, y) * smoothstep(0.95, 0.26, y);
 
                 float3 c_low  = (lvl == 4u) ? float3(1.0, 0.55, 0.22) : ((lvl == 9u) ? float3(1.0, 0.18, 0.75) : float3(0.05, 0.98, 0.88));
                 float3 c_mid  = (lvl == 10u) ? float3(1.0, 0.82, 0.24) : float3(0.10, 0.58, 1.00);
@@ -299,7 +311,9 @@ float3 eval_sky(float3 rd, bool is_6dof, float sim_time, bool fast_refl) {
         float ang = acos(clamp(cos_a, -1.0, 1.0));
 
         float moon_disk = smoothstep(0.048, 0.041, ang);
-        float maria = fast_refl ? 0.9 : (0.80 + 0.20 * fbm2(d * 24.0));
+        // The two noise octaves affect only the disk, not the corona or halo.
+        float maria = 0.9;
+        if (!fast_refl && moon_disk > 0.0) maria = 0.80 + 0.20 * fbm2(d * 24.0);
         float3 moon_col = float3(1.10, 1.20, 1.35) * moon_disk * maria * 4.8;
 
         float corona = exp(-ang * 10.5) * 0.85 + exp(-ang * 2.8) * 0.16;
@@ -368,16 +382,18 @@ float4 sky_fs(SkyVsOut i) : SV_Target0 {
 
 // ==================== 1-PASS EXACT ANALYTIC RAY-VS-AABB RAYTRACER ====================
 
-// Fast slab ray-box test: returns hit distance t > 0.12 (NEVER self-intersects if ray starts inside box!).
-float ray_aabb_hit(float3 ro, float3 inv_rd, float3 c, float3 h) {
+// Fold the padded self-test and slab tests into one mask, avoiding divergent
+// branches per box. Strictly closer hits preserve the first material on ties.
+float ray_aabb_nearest(float3 ro, float3 inv_rd, float3 c, float3 h, float self_pad, float best_t) {
+    bool self_hit = all(abs(ro - c) <= h + self_pad);
     float3 t0 = (c - h - ro) * inv_rd;
     float3 t1 = (c + h - ro) * inv_rd;
     float3 tmin = min(t0, t1);
     float3 tmax = max(t0, t1);
     float t_enter = max(max(tmin.x, tmin.y), tmin.z);
     float t_exit  = min(min(tmax.x, tmax.y), tmax.z);
-    if (t_enter <= 0.12 || t_exit < t_enter) return -1.0;
-    return t_enter;
+    bool closer = all(bool4(!self_hit, t_enter > 0.12, !(t_exit < t_enter), t_enter < best_t));
+    return select(closer, t_enter, best_t);
 }
 
 float3 safe_inv_rd(float3 rd) {
@@ -417,38 +433,29 @@ float trace_shadow_fast(float3 ro, float3 rd) {
     uint count = min(u.counts.y, 24u);
     if (count == 0u) return 1.0;
     float3 inv_rd = safe_inv_rd(rd);
-    float best_t = 44.0;
-    bool hit = false;
+    const float max_t = 44.0;
+    float best_t = max_t;
     for (uint i = 0u; i < count; ++i) {
         float3 c = u.sdf_center_mat[i].xyz;
         float3 h = u.sdf_halfext_pad[i].xyz;
-        // Skip any occluder box whose padded hull contains ro (zero self-shadow acne!).
-        if (all(abs(ro - c) <= h + float3(0.18, 0.18, 0.18))) continue;
-        float t = ray_aabb_hit(ro, inv_rd, c, h);
-        if (t > 0.0 && t < best_t) {
-            best_t = t;
-            hit = true;
-        }
+        best_t = ray_aabb_nearest(ro, inv_rd, c, h, 0.18, best_t);
     }
-    return hit ? lerp(0.32, 0.62, saturate(best_t / 22.0)) : 1.0;
+    return best_t < max_t ? lerp(0.32, 0.62, saturate(best_t / 22.0)) : 1.0;
 }
 
 float3 trace_reflection_fast(float3 ro, float3 rd, bool is_6dof, float sim_time) {
     uint count = min(u.counts.y, 24u);
     float3 inv_rd = safe_inv_rd(rd);
     float best_t = 48.0;
-    uint hit_mat = 255u;
+    float hit_mat_id = 255.0;
     for (uint i = 0u; i < count; ++i) {
         float3 c = u.sdf_center_mat[i].xyz;
         float3 h = u.sdf_halfext_pad[i].xyz;
-        // Skip self-box so curved igloos & boxes NEVER flash on/off from self-intersection!
-        if (all(abs(ro - c) <= h + float3(0.35, 0.35, 0.35))) continue;
-        float t = ray_aabb_hit(ro, inv_rd, c, h);
-        if (t > 0.0 && t < best_t) {
-            best_t = t;
-            hit_mat = uint(u.sdf_center_mat[i].w + 0.5);
-        }
+        float t = ray_aabb_nearest(ro, inv_rd, c, h, 0.35, best_t);
+        hit_mat_id = select(t < best_t, u.sdf_center_mat[i].w, hit_mat_id);
+        best_t = t;
     }
+    uint hit_mat = uint(hit_mat_id + 0.5);
     float3 sky = eval_sky_fast(rd, is_6dof, sim_time);
     if (hit_mat == 255u) {
         return sky;

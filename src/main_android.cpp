@@ -22,6 +22,7 @@
 #include "game/world.h"
 #include "gfx/renderer_vk.h"
 #include "platform/platform.h"
+#include "platform/benchmark_frame.h"
 #include "ui/hud_menu.h"
 
 namespace cd {
@@ -197,6 +198,7 @@ void android_game_thread(AndroidApp* app) {
     PlatformWindow win{};
     PlatformInputState pin{};
     UiState ui_state{};
+    Benchmark benchmark{};
     SoundEngine audio{};
     audio.set_volumes(cfg.vol_master, cfg.vol_music, cfg.vol_sfx);
     audio.start(cfg.spatial_mode);
@@ -239,6 +241,7 @@ void android_game_thread(AndroidApp* app) {
             }
             process_android_input(app, cur_queue, win, pin);
             if (app->win_changed) {
+                if (benchmark.active()) benchmark.stop();  // New surfaces reload the campaign below.
                 if (renderer_ready) {
                     renderer.shutdown();
                     renderer_ready = false;
@@ -261,11 +264,20 @@ void android_game_thread(AndroidApp* app) {
         }
 
         if (!renderer_ready || app->paused.load(std::memory_order_relaxed)) {
+            if (benchmark.active()) {
+                benchmark.stop();
+                world.party_level_dirty = true;  // Re-upload the paused campaign on resume.
+            }
             usleep(16000u);
             prev_t = platform_time_sec();
             continue;
         }
 
+        if (benchmark.active()) {
+            benchmark_frame(benchmark, world, cfg, ui_state, pin.menu_ev, win, renderer, audio, dyn_verts, dyn_indices, ui_verts);
+            prev_t = platform_time_sec();
+            continue;
+        }
         f64 now = platform_time_sec();
         f64 dt  = clamp_val(now - prev_t, 0.0, 0.1);
         prev_t  = now;
@@ -299,6 +311,10 @@ void android_game_thread(AndroidApp* app) {
             }
         } else {
             MenuActions mact = ui_state.handle_menu(pin.menu_ev, cfg, static_cast<f32>(dt));
+            if (mact.start_benchmark) {
+                launch_benchmark(benchmark, world, ui_state);
+                continue;
+            }
             if (mact.quit_game) { app->quit.store(true); break; }
             if (mact.save_config_now) save_config(cfg_path, cfg);
             if (mact.open_secret_credits) ui_state.start_secret_credits();

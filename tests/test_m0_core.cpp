@@ -3,13 +3,16 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "campaign_routes.h"
 #include "audio/music_scores.h"
 #include "audio/sound_engine.h"
 #include "core/config.h"
 #include "core/lz_unpack.h"
 #include "core/math.h"
 #include "core/rng.h"
+#include "game/benchmark.h"
 #include "game/world.h"
+#include "gfx/mesh_batches.h"
 #include "gfx/proc_tex.h"
 #include "net/bitstream.h"
 #include "net/net_socket.h"
@@ -51,6 +54,117 @@ void test_math_and_quaternions() {
     CHECK(std::fabs(ndc_near - 1.0f) < 1e-4f);
     CHECK(ndc_far > 0.0f && ndc_far < 0.001f);
     CHECK(ndc_near > ndc_far);
+}
+
+void test_static_batch_visibility() {
+    using namespace cd;
+    // Two front-facing batches, one behind the eye, then a partial batch
+    // crossing both side planes. No vertex of that last triangle is onscreen.
+    std::vector<PbrVertex> v(6);
+    v[0].pz = v[1].pz = v[2].pz = -10;
+    v[0].px = -30; v[1].px = 30; v[2].py = 30;
+    v[3] = v[0]; v[4] = v[1]; v[5] = v[2];
+    v[3].pz = v[4].pz = v[5].pz = 20;
+    constexpr u32 batch = 512 * 3;
+    std::vector<u32> indices;
+    for (u32 i = 0; i < 3 * batch + 3; ++i) {
+        indices.push_back(i % 3 + ((i >= 2 * batch && i < 3 * batch) ? 3 : 0));
+    }
+    StaticMeshBatches batches;
+    batches.build(v, indices);
+    for (bool vk : {false, true}) {
+        SceneUniforms frame{};
+        frame.view_proj = vk ? Mat4::perspective_vk_reverse_z(60, 1.0f, 0.08f)
+                             : Mat4::perspective_metal_reverse_z(60, 1.0f, 0.08f);
+        std::vector<u32> ranges;
+        auto record = [&](u32 start, u32 count) { ranges.push_back(start); ranges.push_back(count); };
+        batches.draw_visible(frame, record);
+        CHECK(ranges == std::vector<u32>({0, 2 * batch, 3 * batch, 3}));
+        ranges.clear();
+        frame.flags_pad[3] = 128u << 24;  // Mid-collapse: the vertex shader moves these bounds.
+        batches.draw_visible(frame, record);
+        CHECK(ranges == std::vector<u32>({0, 3 * batch + 3}));
+    }
+    batches.build({}, {});
+    batches.draw_visible({}, [](u32, u32) { CHECK(false); });
+}
+
+void test_benchmark() {
+    using namespace cd;
+    BenchmarkStats stats{};
+    // 101 samples: ceil(1%) is two. A 200 ms hitch must survive the gameplay dt cap.
+    for (int i = 0; i < 99; ++i) stats.record(0.010, 0);
+    stats.record(0.050, 10.0);
+    stats.record(0.200, 59.9);
+    stats.finish();
+    CHECK(stats.frames == 101 && stats.spikes == 2);
+    CHECK(std::fabs(stats.average_fps - 101.0 / 1.24) < 0.001);
+    CHECK(std::fabs(stats.low_fps - 8.0f) < 0.001f);
+    CHECK(stats.worst_ms == 200 && stats.peaks_ms[59] == 200 && stats.peaks_ms[10] == 50);
+    CHECK(stats.scene_fps(1) == 20 && stats.scene_fps(2) == 0);
+    BenchmarkStats boundary{};
+    boundary.record((500.0 + 1.0 / 30.0) - 500.0, 0);
+    CHECK(boundary.spikes == 0);
+    boundary.record(0.03334, 0);
+    CHECK(boundary.spikes == 1);
+
+    Config cfg{};
+    UiState ui{};
+    ui.menu_open = true;
+    MenuEvents click{};
+    click.mouse_click = true;
+    click.mouse_x_01 = 0.5f;
+    click.mouse_y_01 = 0.69f;
+    const auto action = ui.handle_menu(click, cfg, 0.01f);
+    CHECK(action.start_benchmark && ui.menu_open && !action.quit_game && !action.save_config_now);
+    click.mouse_y_01 = 0.95f;
+    CHECK(!ui.handle_menu(click, cfg, 0.01f).start_benchmark);
+
+    GameWorld campaign{};
+    campaign.load_level_index(1u, 42u);
+    campaign.score = 1250;
+    campaign.lives = 2;
+    campaign.keys_owned_mask = 1;
+    campaign.key_collected[0] = true;
+    const Vec3 start = campaign.fps.pos;
+    Benchmark b{};
+    campaign.party.role = PartyRole::Host;
+    CHECK(!b.start(campaign) && !b.active());
+    campaign.party.role = PartyRole::Off;
+    CHECK(b.start(campaign) && b.warming_up());
+    // Two maps, two independent warm-ups. A five-second upload gap counts for neither.
+    int uploads = 0;
+    f64 now = 10.0;
+    bool snow = false, exploded = false, disco = false, party = false, loot = false, rolled = false;
+    for (int i = 0; i < 3600; ++i) {
+        if (b.needs_upload()) {
+            ++uploads;
+            now += 5.0;
+            b.presented(now);
+            b.presented(now += 1.0);
+            CHECK(!b.warming_up() && b.stats.frames == static_cast<u32>(i));
+        }
+        const auto& w = b.world();
+        snow |= w.fx_snow_timer > 0;
+        exploded |= w.barrels_exploded >= 2 && b.chapter() == 1;
+        disco |= w.fx_disco_timer > 0;
+        party |= w.pinata_phase == PinataPhase::Party;
+        loot |= w.pinata_phase == PinataPhase::Loot;
+        rolled |= b.chapter() == 5 && w.curr_cam_rot.up().y < -0.8f;
+        b.world().pending_sfx.clear();
+        b.presented(now += 1.0 / 60.0);
+    }
+    CHECK(snow && exploded && disco && party && loot && rolled);
+    CHECK(uploads == 2 && b.finished() && b.stats.frames == 3600 && b.stats.spikes == 0);
+    CHECK(std::fabs(b.stats.average_fps - 60) < 0.01f && std::fabs(b.stats.low_fps - 60) < 0.01f);
+    for (u32 i = 0; i < 6; ++i) CHECK(std::fabs(b.stats.scene_fps(i) - 60) < 0.01f);
+    b.presented(now + 1.0);
+    CHECK(b.stats.frames == 3600);
+    CHECK(b.start(campaign) && b.stats.frames == 0 && b.elapsed() == 0.0);
+    b.stop();
+    CHECK(!b.active() && campaign.score == 1250 && campaign.lives == 2);
+    CHECK(campaign.keys_owned_mask == 1 && campaign.key_collected[0] && campaign.tick_count == 0);
+    CHECK(campaign.level.seed == 42 && campaign.level.level_index == 1 && length(campaign.fps.pos - start) == 0);
 }
 
 void test_config_roundtrip() {
@@ -1189,9 +1303,17 @@ void test_dashboard_config_menu_and_treat_jar() {
             LevelData ld{};
             generate_level_by_index(lv, 20261225ULL, ld);
             CHECK(ld.has_ultra_secret_portal);
+            // Neither the 3.4 m portal nor its 8.5 m flight equivalent may overlap a pickup.
+            const bool flying = ld.mode == LevelMode::Flight6DoF;
+            for (const auto& key : ld.keys) {
+                CHECK(length(key.pos - ld.ultra_secret_portal_pos) > (flying ? 8.5f + 6.0f : 3.4f + 2.6f));
+            }
         }
         GameWorld pw{};
         pw.load_level_index(1u, 20261225ULL);
+        pw.fps.reset({-140.0f, 1.35f, -142.0f}, 0.0f);
+        pw.step(idle, cfg);
+        CHECK(pw.has_key(KeyColor::PeppermintRed));
         pw.fps.reset(pw.level.ultra_secret_portal_pos, 0.0f);
         pw.step(idle, cfg);
         CHECK(pw.ultra_secret_triggered && pw.score >= 1500u);
@@ -1221,7 +1343,14 @@ void test_dashboard_config_menu_and_treat_jar() {
 
         // Caught by one of the 4 chasers (without Power-Candy) -> wakes right up from Trip to Pac-Land (no life lost!)
         GameWorld pw_wake{};
-        pw_wake.load_pacman_secret_level(1u, 20261225ULL);
+        pw_wake.load_level_index(9u, 20261225ULL);
+        pw_wake.fps.reset({-38.0f, 4.951f, -21.0f}, 0.0f);
+        pw_wake.step(idle, cfg);
+        CHECK(pw_wake.has_key(KeyColor::GoldenStar) && !pw_wake.ultra_secret_triggered);
+        pw_wake.fps.reset(pw_wake.level.ultra_secret_portal_pos, 0.0f);
+        pw_wake.step(idle, cfg);
+        CHECK(pw_wake.ultra_secret_triggered);
+        pw_wake.load_pacman_secret_level(9u, 20261225ULL);
         i32 lives_before_wake = pw_wake.lives;
         pw_wake.invincible_timer  = 0.0f;
         pw_wake.super_cocoa_timer = 0.0f;
@@ -1230,6 +1359,11 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(pw_wake.pac_woke_up && pw_wake.lives == lives_before_wake && pw_wake.tickle_chaser_idx == -1);
         for (int i = 0; i < 120; ++i) pw_wake.step(idle, cfg);
         CHECK(pw_wake.pac_return_requested);
+        pw_wake.load_level_index(pw_wake.pac_return_level, 20261225ULL);
+        CHECK(pw_wake.keys_owned_mask == 4u && pw_wake.key_collected.size() == 3u &&
+              !pw_wake.key_collected[0] && !pw_wake.key_collected[1] && pw_wake.key_collected[2]);
+        pw_wake.load_level_index(9u, 20261225ULL);  // A fresh restart must clear the key.
+        CHECK(pw_wake.keys_owned_mask == 0u && pw_wake.key_collected.size() == 3u && !pw_wake.key_collected[2]);
 
         // Eat final remaining candy -> Victory (+5000 pts, +2 lives, pac_return_requested)!
         for (std::size_t k = 0; k + 1u < pw.pac_candies.size(); ++k) pw.pac_candies[k].active = false;
@@ -1240,6 +1374,62 @@ void test_dashboard_config_menu_and_treat_jar() {
         CHECK(pw.pac_victory && pw.lives == min_val(9, lives_before_win + 2) && pw.score >= score_before_win + 5000u);
         for (int i = 0; i < 170; ++i) pw.step(idle, cfg);
         CHECK(pw.pac_return_requested);
+        pw.load_level_index(pw.pac_return_level, 20261225ULL);
+        CHECK(pw.keys_owned_mask == 1u && !pw.key_collected.empty() && pw.key_collected.front());
+        CHECK(!pw.automap_open);  // Leaving Pac-Land restores the prior automap state (was closed on L1).
+
+        // Entering Pac-Land during any Pinata phase (Party/Loot/Recover), Earthquake, or active FX must keep all
+        // 57 maze walls intact & solid, clear residual FX/collapse/boss state, and restore automap/pinata_used on return.
+        for (int entry = 0; entry < 5; ++entry) {
+            GameWorld mp{};
+            mp.load_level_index(1u, 20261225ULL);
+            mp.invincible_timer = 30.0f;
+            mp.automap_open = (entry == 4);
+            if (entry == 0) {
+                mp.start_pinata_party(mp.fps.pos, 14.5f);
+                for (int i = 0; i < 60; ++i) mp.step(idle, cfg);
+            } else if (entry == 1) {
+                mp.start_pinata_party(mp.fps.pos, 14.5f);
+                mp.pinata_hp = 1.0f;
+                mp.whack_pinata(50.0f, mp.fps.pos, true);
+                for (int i = 0; i < 30; ++i) mp.step(idle, cfg);
+            } else if (entry == 2) {
+                mp.start_pinata_party(mp.fps.pos, 14.5f);
+                mp.pinata_hp = 1.0f;
+                mp.whack_pinata(50.0f, mp.fps.pos, true);
+                for (int i = 0; i < 600 && mp.pinata_phase == PinataPhase::Loot; ++i) mp.step(idle, cfg);
+                CHECK(mp.pinata_phase == PinataPhase::Recover && mp.world_collapse_t() > 0.5f);
+            } else if (entry == 3) {
+                mp.start_earthquake(mp.fps.pos);
+                for (int i = 0; i < 60; ++i) mp.step(idle, cfg);
+            } else {
+                mp.fx_8bit_timer = mp.fx_crt_test_timer = mp.fx_halluc_timer = mp.fx_disco_timer = 10.0f;
+                mp.fx_snow_timer = mp.fx_noir_timer = mp.fx_2d_timer = 10.0f;
+            }
+            const bool used_pinata = mp.pinata_used_in_level;
+            const bool prev_map = mp.automap_open;
+            mp.load_pacman_secret_level(1u, 20261225ULL);
+            mp.start_pinata_party(mp.fps.pos, 14.5f);  // Must be a no-op inside Pac-Land.
+            mp.start_earthquake(mp.fps.pos);           // Must be a no-op inside Pac-Land.
+            std::size_t wall_cols = 0u;
+            for (const auto& b : mp.active_colliders) {
+                if (b.max.y > 0.25f && b.min.y < 10.0f) ++wall_cols;
+            }
+            CHECK(wall_cols == 57u && mp.pinata_phase == PinataPhase::Idle && mp.pinata_colliders_restored);
+            CHECK(mp.world_collapse_t() == 0.0f && mp.active_boss() == nullptr);
+            CHECK(mp.compute_audio_atmosphere(true, false).boss == 0.0f);
+            CHECK(mp.fx_8bit_timer == 0.0f && mp.fx_crt_test_timer == 0.0f && mp.fx_snow_timer == 0.0f &&
+                  mp.fx_noir_timer == 0.0f && mp.fx_2d_timer == 0.0f);
+            UnifiedInput back_in{};
+            back_in.move_fwd = -1.0f;
+            for (int i = 0; i < 120 && !mp.pac_woke_up; ++i) mp.step(back_in, cfg);
+            CHECK(mp.fps.pos.z < 10.5f);  // South maze wall physically stops player at ~9.91m.
+            mp.pac_return_requested = true;
+            mp.load_level_index(1u, 20261225ULL);
+            CHECK(mp.pinata_used_in_level == used_pinata && mp.automap_open == prev_map);
+            mp.load_level_index(1u, 20261225ULL);  // Fresh reload resets one-per-level pinata flag.
+            CHECK(!mp.pinata_used_in_level);
+        }
 
         // 16D: Arcade Score System (Enemy Combo Multiplier, Party Stations +500, Secrets +1000, Speed + No-Death Clear Bonus!)
         GameWorld scw{};
@@ -1327,6 +1517,15 @@ void test_dashboard_config_menu_and_treat_jar() {
         SoundEngine::AtmosObjectOut obj_meta[8]{};
         u32 nobj = atm.render_atmos_planar(bed_ptrs, obj_bufs.data(), obj_meta, 8u, 512u);
         CHECK(nobj == 1u && obj_meta[0].active && obj_meta[0].y > 1.5f);
+
+        // When the object budget disappears mid-voice, the same overhead sound
+        // must continue on the height speakers rather than being dropped.
+        CHECK(atm.render_atmos_planar(bed_ptrs, nullptr, nullptr, 0u, 512u) == 0u);
+        f32 height_energy = 0;
+        for (int ch = 8; ch < 12; ++ch) {
+            for (int f = 0; f < 512; ++f) height_energy += bed_ptrs[ch][f] * bed_ptrs[ch][f];
+        }
+        CHECK(std::isfinite(height_energy) && height_energy > 0.001f);
 
         // 17D: True 6DoF Quaternion Open-HRTF Binaural Ear Localization (Right Ear -> flips to Left Ear when Inverted!)
         auto measure_hrtf_lr = [&](const Quat& listener_rot, f32& out_l, f32& out_r) {
@@ -2889,6 +3088,14 @@ void test_m10_3_doom_combat_and_earthquake() {
         for (int i = 0; i < 160 && !w.has_key(KeyColor::GoldenStar); ++i) w.step(walk, cfg);
         CHECK(w.has_key(KeyColor::GoldenStar));
 
+        // Even a neutral launch on the optional pad must carry the player over the roof edge.
+        const auto& pad = w.level.jump_pads.back();
+        w.fps.reset(pad.pos + Vec3{0.0f, w.fps.radius, 0.0f}, 0.0f);
+        w.step({}, cfg);
+        CHECK(w.jump_pad_cd > 0.0f);
+        for (int i = 0; i < 130 && !w.fps.grounded; ++i) w.step({}, cfg);
+        CHECK(w.fps.grounded && w.fps.pos.y > 5.3f && w.fps.pos.x < 28.0f);
+
         // Route B: Starting on SW 2nd-story quadrant (-14, 5.4, -216), walk straight East -> North through open interior doors to Gold Key!
         GameWorld w2{};
         w2.load_level_index(1u, 20261225ULL);
@@ -3022,6 +3229,8 @@ void test_m10_3_doom_combat_and_earthquake() {
 
 int main() {
     test_math_and_quaternions();
+    test_static_batch_visibility();
+    test_benchmark();
     test_config_roundtrip();
     test_level_determinism_and_separation();
     test_fps_movement_and_collision();
@@ -3036,6 +3245,11 @@ int main() {
     test_m9_audio_visual_cinema_tricks();
     test_m10_pinata_party_elevators_and_ammo();
     test_m10_3_doom_combat_and_earthquake();
+
+    // Continuous play from spawn, including the upper floors that a ground-only search skips.
+    for (cd::u64 seed : {20261225ULL, 1225ULL, 42ULL, 999999ULL, 0xDEADBEEFULL}) {
+        for (cd::u32 lv = 1; lv <= 10; ++lv) CHECK(campaign_test::replay(lv, seed));
+    }
 
     if (g_failed == 0) {
         std::printf("ALL CHRISTMAS DREAMS M1 CORE TESTS PASSED!\n");

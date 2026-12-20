@@ -10,6 +10,7 @@
 #include "gfx/m1_shaders_metal.h"  // Auto-generated LZ4-HC packed Metal MSL from shaders/m1_christmas.slang
 #include "gfx/proc_tex.h"
 #include "gfx/renderer_metal.h"
+#include "gfx/mesh_batches.h"
 
 namespace cd {
 
@@ -46,7 +47,7 @@ struct MetalImpl {
 
     id<MTLBuffer> static_vb = nil;
     id<MTLBuffer> static_ib = nil;
-    u32           static_ic = 0;
+    StaticMeshBatches static_batches;
 
     id<MTLBuffer> dyn_vb[kMaxFramesInFlight] = {};
     id<MTLBuffer> dyn_ib[kMaxFramesInFlight] = {};
@@ -282,9 +283,9 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
 
     m->inflight_sem = dispatch_semaphore_create(kMaxFramesInFlight);
     for (u32 i = 0; i < kMaxFramesInFlight; ++i) {
-        m->dyn_vb[i] = [m->device newBufferWithLength:4 * 1024 * 1024 options:MTLResourceStorageModeShared];
-        m->dyn_ib[i] = [m->device newBufferWithLength:1 * 1024 * 1024 options:MTLResourceStorageModeShared];
-        m->ui_vb[i]  = [m->device newBufferWithLength:6 * 1024 * 1024 options:MTLResourceStorageModeShared];
+        m->dyn_vb[i] = [m->device newBufferWithLength:kInitialDynamicVertexBytes options:MTLResourceStorageModeShared];
+        m->dyn_ib[i] = [m->device newBufferWithLength:kInitialDynamicIndexBytes options:MTLResourceStorageModeShared];
+        m->ui_vb[i]  = [m->device newBufferWithLength:kInitialUiBytes options:MTLResourceStorageModeShared];
     }
 
     // Multi-threaded startup procedural PBR Texture2DArray baking (8 seamless 128x128 layers x 8 Toksvig mips!).
@@ -327,7 +328,7 @@ bool RendererMetal::init(const PlatformWindow& win, const Config& cfg) {
 bool RendererMetal::upload_static_level(const std::vector<PbrVertex>& verts, const std::vector<u32>& indices) {
     auto* m = static_cast<MetalImpl*>(impl);
     if (!m) return false;
-    m->static_ic = static_cast<u32>(indices.size());
+    m->static_batches.build(verts, indices);
     if (!verts.empty()) {
         m->static_vb = [m->device newBufferWithBytes:verts.data()
                                               length:verts.size() * sizeof(PbrVertex)
@@ -347,7 +348,9 @@ bool RendererMetal::draw_frame(
     const SceneUniforms& uniforms,
     const std::vector<PbrVertex>& dyn_verts,
     const std::vector<u32>& dyn_indices,
-    const std::vector<UiVertex>& ui_verts) {
+    const std::vector<UiVertex>& ui_verts,
+    bool* submitted) {
+    if (submitted) *submitted = false;
     auto* m = static_cast<MetalImpl*>(impl);
     if (!m || win.width == 0 || win.height == 0) return true;
 
@@ -380,19 +383,25 @@ bool RendererMetal::draw_frame(
         ensure_render_targets(m, rt_w, rt_h);
 
         u32 fi = m->frame_idx;
-        u32 dyn_icount = 0;
-        u32 ui_vcount  = 0;
-        {
-            std::size_t vsz = min_val(dyn_verts.size() * sizeof(PbrVertex), static_cast<std::size_t>(m->dyn_vb[fi].length));
-            std::size_t isz = min_val(dyn_indices.size() * sizeof(u32), static_cast<std::size_t>(m->dyn_ib[fi].length));
-            if (vsz > 0) std::memcpy(m->dyn_vb[fi].contents, dyn_verts.data(), vsz);
-            if (isz > 0) std::memcpy(m->dyn_ib[fi].contents, dyn_indices.data(), isz);
-            dyn_icount = static_cast<u32>(isz / sizeof(u32));
-
-            std::size_t usz = min_val(ui_verts.size() * sizeof(UiVertex), static_cast<std::size_t>(m->ui_vb[fi].length));
-            if (usz > 0) std::memcpy(m->ui_vb[fi].contents, ui_verts.data(), usz);
-            ui_vcount = static_cast<u32>(usz / sizeof(UiVertex));
+        // Never truncate a busy frame: the party loot can exceed the normal index budget.
+        auto upload = [&](id<MTLBuffer> __strong& buf, const void* data, NSUInteger bytes) {
+            if (bytes > buf.length) {
+                NSUInteger capacity = max_val(bytes, buf.length * 2);
+                id<MTLBuffer> larger = [m->device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+                if (!larger) return false;
+                buf = larger;
+            }
+            if (bytes) std::memcpy(buf.contents, data, bytes);
+            return true;
+        };
+        if (!upload(m->dyn_vb[fi], dyn_verts.data(), dyn_verts.size() * sizeof(PbrVertex)) ||
+            !upload(m->dyn_ib[fi], dyn_indices.data(), dyn_indices.size() * sizeof(u32)) ||
+            !upload(m->ui_vb[fi], ui_verts.data(), ui_verts.size() * sizeof(UiVertex))) {
+            dispatch_semaphore_signal(m->inflight_sem);
+            return false;
         }
+        const u32 dyn_icount = static_cast<u32>(dyn_indices.size());
+        const u32 ui_vcount = static_cast<u32>(ui_verts.size());
 
         id<MTLCommandBuffer> cmd = [m->queue commandBuffer];
         dispatch_semaphore_t sem = m->inflight_sem;
@@ -426,13 +435,15 @@ bool RendererMetal::draw_frame(
             [enc setFragmentTexture:m->proc_nrm_tex    atIndex:kM1MetalPbrNormalTexIndex];
             [enc setFragmentSamplerState:m->pbr_samplers[sf] atIndex:kM1MetalPbrSamplerIndex];
 
-            if (m->static_ic > 0 && m->static_vb && m->static_ib) {
+            if (m->static_vb && m->static_ib) {
                 [enc setVertexBuffer:m->static_vb offset:0 atIndex:kM1MetalVertBufIndex];
-                [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                indexCount:m->static_ic
-                                 indexType:MTLIndexTypeUInt32
-                               indexBuffer:m->static_ib
-                         indexBufferOffset:0];
+                m->static_batches.draw_visible(u_frame, [&](u32 first, u32 count) {
+                    [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                                    indexCount:count
+                                     indexType:MTLIndexTypeUInt32
+                                   indexBuffer:m->static_ib
+                             indexBufferOffset:first * sizeof(u32)];
+                });
             }
             if (dyn_icount > 0) {
                 [enc setVertexBuffer:m->dyn_vb[fi] offset:0 atIndex:kM1MetalVertBufIndex];
@@ -478,6 +489,7 @@ bool RendererMetal::draw_frame(
 
         [cmd presentDrawable:drawable];
         [cmd commit];
+        if (submitted) *submitted = true;
 
         m->frame_idx = (m->frame_idx + 1) % kMaxFramesInFlight;
     }

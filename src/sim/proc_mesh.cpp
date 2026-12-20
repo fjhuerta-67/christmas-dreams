@@ -7,6 +7,51 @@ namespace cd {
 namespace {
 thread_local bool g_mesh_lod_coarse = false;
 
+// All instances of a tessellation share their angles, including the seam.
+// Build once in memory (not in the binary), then share read-only across workers.
+struct CirclePoint { f32 c, s; };
+CirclePoint circle_point(int step, int segments) {
+    const f32 angle = (static_cast<f32>(step) / segments) * kTwoPi;
+    return {std::cos(angle), std::sin(angle)};
+}
+
+struct Circle {
+    static constexpr int kMax = 32;
+    struct Table {
+        CirclePoint points[kMax + 1][kMax + 1]{};
+        Table() {
+            for (int n = 1; n <= kMax; ++n) {
+                for (int i = 0; i <= n; ++i) points[n][i] = circle_point(i, n);
+            }
+        }
+    };
+    int segments;
+    const CirclePoint* row;
+    explicit Circle(int n) : segments(n) {
+        static const Table cache;
+        row = (n > 0 && n <= kMax) ? cache.points[n] : nullptr;
+    }
+    CirclePoint operator[](int i) const { return row ? row[i] : circle_point(i, segments); }
+};
+
+// Emit an entire grid in one vector growth, preserving winding and index order.
+void grid_indices(std::vector<u32>& indices, u32 base, int rows, int cols, bool reverse) {
+    if (rows <= 0 || cols <= 0) return;
+    const std::size_t start = indices.size();
+    indices.resize(start + static_cast<std::size_t>(rows) * cols * 6);
+    u32* dst = indices.data() + start;
+    const u32 stride = static_cast<u32>(cols + 1);
+    const u32 first = reverse ? stride : 1u, second = reverse ? 1u : stride;
+    const u32 third = reverse ? stride : stride + 1, fourth = reverse ? stride + 1 : stride;
+    for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < cols; ++x) {
+            const u32 a = base + y * stride + x;
+            *dst++ = a;     *dst++ = a + first; *dst++ = a + second;
+            *dst++ = a + 1; *dst++ = a + third; *dst++ = a + fourth;
+        }
+    }
+}
+
 // Compact 28-byte data-driven 3D primitive descriptor in local (right, up, fwd) basis.
 // a/b in cm (0.01m), r0/r1 in mm (0.001m), rgb as 0xRRGGBB -> ~6x smaller than inline 10-arg calls!
 struct SculptPart {
@@ -157,32 +202,18 @@ void mesh_add_sphere(
     }
     u32 base = static_cast<u32>(verts.size());
     f32 m = static_cast<f32>(mat);
+    const Circle longitude(segs_lon), latitude(2 * segs_lat);
     for (int iy = 0; iy <= segs_lat; ++iy) {
-        f32 v = static_cast<f32>(iy) / static_cast<f32>(segs_lat);
-        f32 phi = v * kPi;
-        f32 sp = std::sin(phi), cp = std::cos(phi);
+        const auto [cp, sp] = latitude[iy];
         for (int ix = 0; ix <= segs_lon; ++ix) {
-            f32 u = static_cast<f32>(ix) / static_cast<f32>(segs_lon);
-            f32 theta = u * kTwoPi;
-            f32 st = std::sin(theta), ct = std::cos(theta);
+            const auto [ct, st] = longitude[ix];
             Vec3 unit{sp * ct, cp, sp * st};
             Vec3 p{center.x + unit.x * radii.x, center.y + unit.y * radii.y, center.z + unit.z * radii.z};
             Vec3 n = normalize_or({unit.x / max_val(radii.x, 1e-4f), unit.y / max_val(radii.y, 1e-4f), unit.z / max_val(radii.z, 1e-4f)});
             verts.push_back({p.x, p.y, p.z, m, n.x, n.y, n.z, emissive, c.x, c.y, c.z, rough_hint});
         }
     }
-    int stride = segs_lon + 1;
-    for (int iy = 0; iy < segs_lat; ++iy) {
-        for (int ix = 0; ix < segs_lon; ++ix) {
-            u32 a = base + static_cast<u32>(iy * stride + ix);
-            u32 b = a + static_cast<u32>(stride);
-            u32 d = a + 1;
-            u32 e = b + 1;
-            // Outward CCW winding
-            indices.push_back(a); indices.push_back(d); indices.push_back(b);
-            indices.push_back(d); indices.push_back(e); indices.push_back(b);
-        }
-    }
+    grid_indices(indices, base, segs_lat, segs_lon, false);
 }
 
 void mesh_add_cylinder(
@@ -208,9 +239,9 @@ void mesh_add_cylinder(
     f32 m = static_cast<f32>(mat);
 
     u32 base = static_cast<u32>(verts.size());
+    const Circle circle(segs);
     for (int i = 0; i <= segs; ++i) {
-        f32 ang = (static_cast<f32>(i) / static_cast<f32>(segs)) * kTwoPi;
-        f32 ca = std::cos(ang), sa = std::sin(ang);
+        const auto [ca, sa] = circle[i];
         Vec3 radial = tx * ca + tz * sa;
         Vec3 n = normalize_or(radial + up * ((r0 - r1) / max_val(h, 0.01f)));
         Vec3 v0 = p0 + radial * r0;
@@ -233,9 +264,8 @@ void mesh_add_cylinder(
         Vec3 dn = -up;
         verts.push_back({p0.x, p0.y, p0.z, m, dn.x, dn.y, dn.z, emissive, c.x, c.y, c.z, rough_hint});
         for (int i = 0; i <= segs; ++i) {
-            f32 ang = (static_cast<f32>(i) / static_cast<f32>(segs)) * kTwoPi;
-            Vec3 v = p0 + (tx * std::cos(ang) + tz * std::sin(ang)) * r0;
-            verts.push_back({v.x, v.y, v.z, m, dn.x, dn.y, dn.z, emissive, c.x, c.y, c.z, rough_hint});
+            const auto& v = verts[base + 2 * i];
+            verts.push_back({v.px, v.py, v.pz, m, dn.x, dn.y, dn.z, emissive, c.x, c.y, c.z, rough_hint});
         }
         for (int i = 0; i < segs; ++i) {
             indices.push_back(cidx);
@@ -247,9 +277,8 @@ void mesh_add_cylinder(
         u32 cidx = static_cast<u32>(verts.size());
         verts.push_back({p1.x, p1.y, p1.z, m, up.x, up.y, up.z, emissive, c.x, c.y, c.z, rough_hint});
         for (int i = 0; i <= segs; ++i) {
-            f32 ang = (static_cast<f32>(i) / static_cast<f32>(segs)) * kTwoPi;
-            Vec3 v = p1 + (tx * std::cos(ang) + tz * std::sin(ang)) * r1;
-            verts.push_back({v.x, v.y, v.z, m, up.x, up.y, up.z, emissive, c.x, c.y, c.z, rough_hint});
+            const auto& v = verts[base + 2 * i + 1];
+            verts.push_back({v.px, v.py, v.pz, m, up.x, up.y, up.z, emissive, c.x, c.y, c.z, rough_hint});
         }
         for (int i = 0; i < segs; ++i) {
             indices.push_back(cidx);
@@ -279,29 +308,19 @@ void mesh_add_torus_ring(
     Vec3 axis_n = normalize_or(cross(axis_r, axis_u));
     f32 m = static_cast<f32>(mat);
     u32 base = static_cast<u32>(verts.size());
+    const Circle major(major_segs), minor(minor_segs);
     for (int i = 0; i <= major_segs; ++i) {
-        f32 u = (static_cast<f32>(i) / static_cast<f32>(major_segs)) * kTwoPi;
-        f32 cu = std::cos(u), su = std::sin(u);
+        const auto [cu, su] = major[i];
         Vec3 rad = axis_r * cu + axis_u * su;
         Vec3 ring_c = center + rad * major_r;
         for (int j = 0; j <= minor_segs; ++j) {
-            f32 v = (static_cast<f32>(j) / static_cast<f32>(minor_segs)) * kTwoPi;
-            Vec3 n = normalize_or(rad * std::cos(v) + axis_n * std::sin(v));
+            const auto [cv, sv] = minor[j];
+            Vec3 n = normalize_or(rad * cv + axis_n * sv);
             Vec3 p = ring_c + n * minor_r;
             verts.push_back({p.x, p.y, p.z, m, n.x, n.y, n.z, emissive, c.x, c.y, c.z, 0.0f});
         }
     }
-    int stride = minor_segs + 1;
-    for (int i = 0; i < major_segs; ++i) {
-        for (int j = 0; j < minor_segs; ++j) {
-            u32 a = base + static_cast<u32>(i * stride + j);
-            u32 b = a + static_cast<u32>(stride);
-            u32 d = a + 1;
-            u32 e = b + 1;
-            indices.push_back(a); indices.push_back(b); indices.push_back(d);
-            indices.push_back(d); indices.push_back(b); indices.push_back(e);
-        }
-    }
+    grid_indices(indices, base, major_segs, minor_segs, true);
 }
 
 namespace {
