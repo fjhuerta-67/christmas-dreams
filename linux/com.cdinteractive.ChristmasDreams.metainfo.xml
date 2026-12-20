@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.11" date="2026-12-20">
+      <description>
+        <p>Converted allies no longer shoot AllySparkle bolts (they celebrate and follow gently instead), and in-flight hostile projectiles from a newly converted enemy are immediately cleared and hidden. Classic Doom-style cross-species infighting between unconverted enemies remains active.</p>
+      </description>
+    </release>
     <release version="1.0.10" date="2026-12-20">
       <description>
         <p>Fixed missing Pac-Man (L11) maze walls when entering during an active Pinata Party, cleared residual FX/buff timers on L11 entry, suppressed the bogus Santa boss bar/audio in Pac-Man, kept top banners/meters clear of the open automap, completed a 5-seed x 10-level key-reachability audit (preserving collected keys on Pac-Man return), added CPU/GPU/shader/audio optimizations with auto-growing dynamic buffers, and added a built-in 60-second benchmark mode in Config.</p>

@@ -348,6 +348,36 @@ void test_friendship_conversion_and_rare_bleep() {
     CHECK(w.targets[0].is_ally);
     CHECK(w.allies_count() == 1);
 
+    // Converted allies must stop shooting and their in-flight hostile shots must clear cleanly.
+    {
+        GameWorld aw{};
+        aw.load_level_index(1u, 20261225ULL);
+        aw.targets.resize(2u);
+        aw.targets[0].kind            = CastKind::GigglyElf;
+        aw.targets[0].is_ally         = true;
+        aw.targets[0].ai_state        = EnemyAiState::AllyFollow;
+        aw.targets[0].patrol_amp      = 4.0f;
+        aw.targets[0].attack_cooldown = 0.0f;
+        aw.targets[0].pos             = aw.fps.pos + Vec3{2.0f, 0.0f, -6.0f};
+        aw.targets[0].base_pos        = aw.targets[0].pos;
+        aw.targets[1].kind            = CastKind::CandyCane;
+        aw.targets[1].is_ally         = false;
+        aw.targets[1].patrol_amp      = 0.0f;  // Stationary unconverted foe within 10m of the ally.
+        aw.targets[1].joy             = 0.0f;
+        aw.targets[1].pos             = aw.targets[0].pos + Vec3{0.0f, 0.0f, -10.0f};
+        aw.targets[1].base_pos        = aw.targets[1].pos;
+        aw.projectiles.clear();
+        // Inject a hostile shot still in flight from the newly converted ally aimed straight at the player.
+        aw.projectiles.push_back({ProjectileKind::Snowball, aw.fps.eye_position() + Vec3{0.0f, 0.0f, -0.4f},
+                                  {0.0f, 0.0f, 18.0f}, 0.30f, 15.0f, 2.0f, 0, CastKind::GigglyElf, false});
+        const f32 crumbs_before = aw.crumb_meter;
+        UnifiedInput idle{};
+        for (int i = 0; i < 300; ++i) aw.step(idle, cfg);
+        CHECK(aw.projectiles.empty());
+        CHECK(aw.crumb_meter == crumbs_before);
+        CHECK(aw.targets[1].joy == 0.0f && !aw.targets[1].is_ally);
+    }
+
     // Verify rare discreet "F—(BLEEEP!)" triggers once on double-nibble in same spot, never spammed!
     CHECK(!w.record_nibble(7, 15.0f));  // First nibble: polite!
     CHECK(w.record_nibble(7, 15.0f));   // Second nibble <2s from same attacker -> "F—(BLEEEP!)"!

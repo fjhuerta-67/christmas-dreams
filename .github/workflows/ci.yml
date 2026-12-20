@@ -203,8 +203,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>1.0.10</string>
-            <key>CFBundleShortVersionString</key><string>1.0.10</string>
+            <key>CFBundleVersion</key><string>1.0.11</string>
+            <key>CFBundleShortVersionString</key><string>1.0.11</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -438,7 +438,8 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (v1.0.10 — Pac-Man Walls Fix, 5-Seed Key Audit, Performance Optimizations & 60s Benchmark):**
+          **Highlights (v1.0.11 — Converted Allies No Longer Shoot):**
+          * **Peaceful Converted Allies:** Befriended enemies now celebrate and follow gently without firing \`AllySparkle\` bolts (so bolts no longer zip past you from behind or wake dormant guards/hit barrels). Any in-flight hostile projectiles from a newly converted enemy are also immediately cleared and hidden, while classic *Doom*-style cross-species infighting between unconverted enemies remains active.
           * **Ultra-Secret Pac-Man (\`L11\`) & HUD Fixes:** Fixed missing maze walls when entering Pac-Man during an active Piñata Party (resets Piñata state before rebuilding colliders and guards Piñata/Earthquake inside \`L11\`), cleared residual FX/buff timers on entry, restored the player's prior automap toggle and one-per-level Piñata flag on return, removed the bogus Santa boss bar/audio for the Pac-Man Santa chaser, fitted top banners/meters clear of the open automap, and updated the splash subtitle.
           * **5-Seed × 10-Level Key-Reachability Audit (\`50/50\` Replay Pass!):** Flushed the themed FPS skybridge at \`y = 4.40 m\`, repositioned \`tp1\`/\`tp2\`, moved L9's secret portal off the Gold Key, tuned L1's D6 jump pad, offset Piñata switches off walls/centerlines, preserved collected keys when returning from Pac-Man to the same map/seed, and added permanent 5-seed input-only replays (\`tests/campaign_routes.h\`).
           * **Performance Optimizations & Built-In 60-Second Benchmark:** Added a spatial grid for contact AO, trig caches and batched grid indices, XZ broadphase LOS/movement checks, \`StaticMeshBatches\` frustum culling with auto-growing dynamic/UI buffers (Vulkan & Metal), shader and audio caches, plus a single-player **8. Run Benchmark : 60S** mode in \`Esc → Config\` (6 scenes, avg FPS, 1% low, worst frame, spikes \`> 33.3 ms\`, per-second bar chart).

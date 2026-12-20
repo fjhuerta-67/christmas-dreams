@@ -1862,6 +1862,8 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             target.ai_state        = EnemyAiState::AllyFollow;
             target.base_pos        = target.pos;
             target.attack_cooldown = 1.4f;
+            target.infight_target  = -1;
+            target.infight_timer   = 0.0f;
             face_happy_timer       = 1.6f;
 
             // Generous Ammo Economy: converted enemies drop a festive one-shot Gift Ammo pack matching your arsenal!
@@ -2152,7 +2154,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
         if (t.is_ally) {
             t.laugh_phase += kSimDt * 8.0f;
-            // Befriended Ally Companion AI: follow player gently at 6-11m & toss Golden Joy Sparkles at hungry foes!
+            // Befriended allies follow gently & celebrate without firing projectiles.
             if (t.patrol_amp > 0.01f && !is_boss_cast(t.kind)) {
                 Vec3 to_p = player_pos - t.pos;
                 if (!is_6dof_lvl) to_p.y = 0.0f;
@@ -2160,22 +2162,6 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
                 if (dp > 8.5f && dp < 38.0f) {
                     Vec3 step_v = (to_p * (1.0f / dp)) * (5.2f * kSimDt);
                     move_enemy_solid(t.pos, t.radius, step_v, active_colliders, is_6dof_lvl);
-                }
-                if (t.attack_cooldown <= 0.0f) {
-                    i32 best_foe = -1;
-                    f32 best_d   = 24.0f;
-                    for (std::size_t j = 0; j < targets.size(); ++j) {
-                        if (targets[j].is_ally) continue;
-                        f32 d = length(targets[j].pos - t.pos);
-                        if (d < best_d) { best_d = d; best_foe = static_cast<i32>(j); }
-                    }
-                    if (best_foe >= 0) {
-                        Vec3 aim = normalize_or(targets[static_cast<std::size_t>(best_foe)].pos - t.pos, {0, 0, 1});
-                        spawn_proj(ProjectileKind::AllySparkle, t.pos + Vec3{0.0f, 0.45f, 0.0f}, aim * 20.0f, 0.30f, 12.0f, static_cast<i32>(i), true);
-                        t.attack_cooldown = 2.6f;
-                    } else {
-                        t.attack_cooldown = 0.8f;
-                    }
                 }
             } else if (t.kind == CastKind::Pterodactyl) {
                 f32 a = sim_time * 0.75f;
@@ -2666,7 +2652,10 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             pr.vel.y -= 18.5f * kSimDt;  // Classic Doom/Quake parabolic grenade gravity arc!
         }
         pr.pos += pr.vel * kSimDt;
-        bool remove = (pr.ttl <= 0.0f);
+        bool remove = (pr.ttl <= 0.0f) ||
+                      (!pr.from_ally && pr.owner_id >= 0 &&
+                       static_cast<std::size_t>(pr.owner_id) < targets.size() &&
+                       targets[static_cast<std::size_t>(pr.owner_id)].is_ally);
         i32 grenade_hit = -1;
 
         if (!remove) {
@@ -3345,6 +3334,8 @@ void GameWorld::detonate_barrel(std::size_t idx) {
                 tg.ai_state        = EnemyAiState::AllyFollow;
                 tg.base_pos        = tg.pos;
                 tg.attack_cooldown = 1.4f;
+                tg.infight_target  = -1;
+                tg.infight_timer   = 0.0f;
                 ++converted_now;
                 emit_sfx(SfxKind::VoiceAllyCheer, tg.pos, {}, 0.95f, 1.0f, false);
             }
@@ -4010,8 +4001,11 @@ void GameWorld::build_dynamic_mesh(
         sculpt_character(verts, indices, t.kind, draw_pos, yaw, anim, joy_ratio, t.is_ally, t.ai_state, t.hit_flash, t.boss_phase, t.armor_tier);
     }
 
-    // 1A-2. Live Dodgeable 3D Enemy Projectiles & Cheering Ally Sparkles!
+    // 1A-2. Live Dodgeable 3D Enemy Projectiles, Player Confetti Grenades & PartyMatch Tracers!
     for (const auto& pr : projectiles) {
+        if (!pr.from_ally && pr.owner_id >= 0 &&
+            static_cast<std::size_t>(pr.owner_id) < targets.size() &&
+            targets[static_cast<std::size_t>(pr.owner_id)].is_ally) continue;
         f32 dist = 0.0f;
         if (!in_view(pr.pos, pr.radius + 0.6f, 120.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 28.0f);
