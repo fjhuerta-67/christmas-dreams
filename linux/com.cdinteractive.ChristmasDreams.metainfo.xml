@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.9" date="2026-12-20">
+      <description>
+        <p>Full 10-level 3D key-reachability audit (all 27 keys and 10 exits verified): removed the East Balcony teleporter trap blocking the L6/L7/L9/L10 Golden Key skybridge path, moved L1's D5 maze teleporter clear of the 16-house maze, stretched Central Hall balcony stairs to a smooth 12m run, cleared L2 Coliseum and L7 Cathedral columns out of the skybridge, and locked continuous FpsController + 6DoF 3D voxel checks into CI.</p>
+      </description>
+    </release>
     <release version="1.0.8" date="2026-12-20">
       <description>
         <p>Fixed Level 1 Golden Star Key physical blockers: moved the rogue pine tree blocking the North Keep staircase landing, interconnected all 4 upper-floor Keep quadrants with open arched doorways, unblocked all Candy-Cane Elevators across L1-L10, and added a direct Jump-Pad past L1's Blue Door up onto the North Keep 2nd floor.</p>

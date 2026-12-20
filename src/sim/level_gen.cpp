@@ -1646,10 +1646,10 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
         out.teleporters.push_back(tp1);
 
         TeleporterSpawn tp2{};
-        tp2.src_pos = { 87.5f, 0.0f, -126.0f};
-        tp2.dst_pos = {-12.0f, 4.80f, -148.5f};  // East Village -> 2nd-Story Keep Balcony!
+        tp2.src_pos = {-36.5f, 0.0f, -126.0f};
+        tp2.dst_pos = {-12.0f, 4.80f, -148.5f};  // D3 Courtyard -> 2nd-Story Keep Balcony!
         tp2.dst_yaw = 0.0f;
-        tp2.two_way = true;
+        tp2.two_way = false;
         std::snprintf(tp2.label, sizeof(tp2.label), "KEEP BALCONY OVERLOOK");
         out.teleporters.push_back(tp2);
     }
@@ -1799,10 +1799,10 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_wolfenstein_room_grid(out, -26.0f, -180.0f, 26.0f, -128.0f, 0.0f, 2, 2, 4.35f, false, true, rng, wall_c, wall_m, trim_c, trim_m);
     }
 
-    // Elevated 2nd-Story Doom Balconies & Climbable Ramps inside the Central Hall!
+    // Elevated 2nd-Story Doom Balconies & Silky 12m Climbable Ramps inside the Central Hall!
     add_solid_box(out, {-44.0f, 3.6f, -30.0f}, {-32.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
     add_solid_box(out, { 32.0f, 3.6f, -30.0f}, { 44.0f, 4.4f, 30.0f}, trim_c, trim_m, 0.0f, true);
-    add_stairs(out,  38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
+    add_stairs(out,  38.0f, 42.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
     // Overhead skybridge linking East Balcony to West Balcony!
     add_solid_box(out, {-32.0f, 4.0f, -24.0f}, {32.0f, 4.5f, -18.0f}, trim_c, trim_m, 0.0f, true);
     if (three_keys) {
@@ -1812,7 +1812,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         add_locked_door(out, KeyColor::GlacierBlue, {-1.0f, 4.5f, -24.0f}, {1.0f, 10.2f, -18.0f}, 6.0f);
         add_key_spawn(out, KeyColor::GoldenStar, {-38.0f, 5.8f, -21.0f});
     } else {
-        add_stairs(out, -38.0f, 38.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
+        add_stairs(out, -38.0f, 42.0f, 30.0f, 3.2f, 0.0f, 4.4f, 16, trim_c, trim_m);
     }
 
     // DISTINCT PER-LEVEL MULTI-STORY ARCHITECTURAL LAYOUTS (L2, L4, L6, L7, L9, L10 — NOT EVERY LEVEL THE SAME!)
@@ -1824,6 +1824,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         for (int k = 0; k < 12; ++k) {
             f32 a = static_cast<f32>(k) * (kTwoPi / 12.0f);
             f32 px = std::cos(a) * 24.0f, pz = std::sin(a) * 24.0f;
+            if (pz < -16.5f && pz > -25.8f) continue;  // Keep overhead Skybridge (z=-24..-18) 100% column-free!
             out.colliders.push_back({{px - 1.7f, 0.0f, pz - 1.7f}, {px + 1.7f, 15.0f, pz + 1.7f}});
             mesh_add_cylinder(out.vertices, out.indices, {px, 0.0f, pz}, {px, 15.0f, pz}, 1.75f, 1.55f, 10, {0.42f, 0.84f, 1.0f}, MAT_GLACIAL_ICE);
             mesh_add_sphere(out.vertices, out.indices, {px, 15.6f, pz}, {1.1f, 1.1f, 1.1f}, 8, 6, accent_c, MAT_ORNAMENT_BRASS, 6.0f);
@@ -1866,7 +1867,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
         // L7: POLAR BEAR GLACIER CATHEDRAL PALACE — Fluted Round Ice Columns + Soaring Semicircular Aurora Vault Ribs!
         mesh_add_box(out.vertices, out.indices, {-4.5f, 0.02f, -192.0f}, {4.5f, 0.14f, 124.0f}, {0.90f, 0.06f, 0.14f}, MAT_VELVET_WOOL, 0.15f);
         for (int k = -3; k <= 3; ++k) {
-            f32 z = static_cast<f32>(k) * 12.0f;
+            f32 z = (k == -2) ? -28.0f : static_cast<f32>(k) * 12.0f;  // Clear of z=-24..-18 Skybridge!
             out.colliders.push_back({{-15.8f, 0.0f, z - 1.5f}, {-13.0f, 16.5f, z + 1.5f}});
             out.colliders.push_back({{ 13.0f, 0.0f, z - 1.5f}, { 15.8f, 16.5f, z + 1.5f}});
             mesh_add_cylinder(out.vertices, out.indices, {-14.4f, 0.0f, z}, {-14.4f, 16.5f, z}, 1.55f, 1.38f, 10, {0.48f, 0.86f, 1.0f}, MAT_GLACIAL_ICE);
@@ -2199,9 +2200,9 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
 
         TeleporterSpawn tp2{};
         tp2.src_pos = {-98.0f, 0.0f,  18.0f};
-        tp2.dst_pos = { 38.0f, 4.50f, -10.5f};  // West Highlands -> East 2nd-Story Balcony Overlook!
-        tp2.dst_yaw = -kPi * 0.5f;
-        tp2.two_way = true;
+        tp2.dst_pos = { 41.2f, 4.40f, 20.0f};  // Tucked cleanly on SE Balcony corner (one-way -> never blocks Skybridge walkway!)
+        tp2.dst_yaw = 0.0f;
+        tp2.two_way = false;
         std::snprintf(tp2.label, sizeof(tp2.label), "EAST BALCONY OVERLOOK");
         out.teleporters.push_back(tp2);
     }

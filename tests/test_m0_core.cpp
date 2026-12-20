@@ -2917,6 +2917,90 @@ void test_m10_3_doom_combat_and_earthquake() {
             }
         }
 
+        // 8. Continuous Physical FpsController Climb + Skybridge Walk to Gold Key on ALL 3-key Balcony Levels (L6, L7, L9, L10)!
+        //    Catches steep stairs, teleporter traps on the East Balcony, and clipping columns on the Skybridge!
+        for (u32 lv : {6u, 7u, 9u, 10u}) {
+            GameWorld gw{};
+            gw.load_level_index(lv, 20261225ULL);
+            gw.targets.clear();
+            gw.keys_owned_mask = 3u;  // Red + Blue already collected
+            for (std::size_t d = 0; d < gw.level.locked_doors.size(); ++d) {
+                if (gw.level.locked_doors[d].color != KeyColor::GoldenStar) {
+                    gw.door_unlocked[d] = true;
+                    gw.door_open_t[d]   = 1.0f;
+                }
+            }
+            gw.rebuild_active_colliders();
+            // Step 1: Climb silky 12m East Balcony stairs (z=44 -> z=28) -> y >= 4.90, ZERO teleporter hijack!
+            gw.fps.reset({38.0f, 0.60f, 44.0f}, 0.0f);
+            for (int i = 0; i < 420 && gw.fps.pos.z > -20.5f; ++i) gw.step(walk, cfg);
+            CHECK(gw.fps.pos.y >= 4.70f);
+            CHECK(gw.fps.pos.x > 34.0f && gw.fps.pos.x < 42.0f);  // Never accidentally teleported away!
+            CHECK(gw.fps.pos.z <= -20.0f);                        // Reached Skybridge entrance cleanly!
+            // Step 2: Turn West (-X) and walk straight across Skybridge through unlocked Blue Door to Gold Key!
+            gw.fps.yaw = kPi * 0.5f;
+            for (int i = 0; i < 550 && !gw.has_key(KeyColor::GoldenStar); ++i) gw.step(walk, cfg);
+            CHECK(gw.has_key(KeyColor::GoldenStar));
+        }
+
+        // 9. True 3D Voxel Flight Staged Key & Map-Piece Reachability Audit across ALL 3 6DoF Levels (L3, L5, L8)!
+        for (u32 lv : {3u, 5u, 8u}) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+            auto can_fly_to = [&](u8 owned_mask, const Vec3& goal) -> bool {
+                const int step = 4, x0 = -84, y0 = -48, z0 = -132, nx = 43, ny = 25, nz = 67;
+                std::vector<Aabb> boxes = ld.colliders;
+                for (const auto& d : ld.locked_doors) {
+                    if (owned_mask & (1u << static_cast<u8>(d.color))) continue;
+                    boxes.push_back(d.closed_box);
+                }
+                auto blocked = [&](f32 wx, f32 wy, f32 wz) -> bool {
+                    for (const auto& b : boxes) {
+                        if (wx > b.min.x - 1.0f && wx < b.max.x + 1.0f &&
+                            wy > b.min.y - 1.0f && wy < b.max.y + 1.0f &&
+                            wz > b.min.z - 1.0f && wz < b.max.z + 1.0f) return true;
+                    }
+                    return false;
+                };
+                std::vector<u8> vis(static_cast<std::size_t>(nx * ny * nz), 0u);
+                struct P3 { int ix, iy, iz; };
+                std::vector<P3> q;
+                int sx = clamp_val(static_cast<int>(std::round((ld.spawn_pos.x - x0) / step)), 0, nx - 1);
+                int sy = clamp_val(static_cast<int>(std::round((ld.spawn_pos.y - y0) / step)), 0, ny - 1);
+                int sz = clamp_val(static_cast<int>(std::round((ld.spawn_pos.z - z0) / step)), 0, nz - 1);
+                vis[static_cast<std::size_t>((sz * ny + sy) * nx + sx)] = 1u;
+                q.push_back({sx, sy, sz});
+                static constexpr int d6[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+                for (std::size_t h = 0; h < q.size(); ++h) {
+                    auto c = q[h];
+                    f32 wx = static_cast<f32>(x0 + c.ix * step);
+                    f32 wy = static_cast<f32>(y0 + c.iy * step);
+                    f32 wz = static_cast<f32>(z0 + c.iz * step);
+                    if (length(Vec3{wx - goal.x, wy - goal.y, wz - goal.z}) <= 5.5f) return true;
+                    for (int k = 0; k < 6; ++k) {
+                        int nix = c.ix + d6[k][0], niy = c.iy + d6[k][1], niz = c.iz + d6[k][2];
+                        if (nix < 0 || nix >= nx || niy < 0 || niy >= ny || niz < 0 || niz >= nz) continue;
+                        std::size_t id = static_cast<std::size_t>((niz * ny + niy) * nx + nix);
+                        if (vis[id]) continue;
+                        f32 nwx = static_cast<f32>(x0 + nix * step);
+                        f32 nwy = static_cast<f32>(y0 + niy * step);
+                        f32 nwz = static_cast<f32>(z0 + niz * step);
+                        if (blocked(nwx, nwy, nwz) || blocked((wx + nwx) * 0.5f, (wy + nwy) * 0.5f, (wz + nwz) * 0.5f)) continue;
+                        vis[id] = 1u;
+                        q.push_back({nix, niy, niz});
+                    }
+                }
+                return false;
+            };
+            u8 all_k = 0u;
+            for (const auto& k : ld.keys) {
+                u8 req = (k.color == KeyColor::PeppermintRed) ? 0u : (k.color == KeyColor::GlacierBlue ? 1u : 3u);
+                CHECK(can_fly_to(req, k.pos));
+                all_k |= static_cast<u8>(1u << static_cast<u8>(k.color));
+            }
+            if (ld.has_map_piece) CHECK(can_fly_to(all_k, ld.map_piece_pos));
+        }
+
         // Verify towering FPS Sky-Beacon renders for uncollected keys & vanishes once collected!
         GameWorld bw{};
         bw.load_level_index(1u, 20261225ULL);
