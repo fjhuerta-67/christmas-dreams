@@ -1136,11 +1136,13 @@ void add_wolfenstein_room_grid(
         f32 ry0 = y0 + story_h;
         f32 ry1 = ry0 + 0.45f;
         add_solid_box(out, {x0 - 0.3f, ry0, z0 - 0.3f}, {x1 + 0.3f, ry1, z1 + 0.3f}, trim_c, trim_m, 0.0f, true);
-        // Upper floor 2x2 blind-bend tactical rooms on the 2nd story (y = ry1..ry1 + 4.1m)!
+        // Upper floor 2x2 blind-bend tactical rooms on the 2nd story (y = ry1..ry1 + 4.1m) — ALL 4 quadrants 100% interconnected!
         f32 mid_x = (x0 + x1) * 0.5f;
         f32 mid_z = (z0 + z1) * 0.5f;
-        add_wall_with_offset_door(out, mid_x, z0 + 1.0f, mid_x, z1 - 1.0f, ry1, ry1 + 3.9f, 0.65f, false, true,  3.5f, 2.4f, 3.1f, wall_c, wall_m, trim_c, trim_m);
-        add_wall_with_offset_door(out, x0 + 1.0f, mid_z, x1 - 1.0f, mid_z, ry1, ry1 + 3.9f, 0.65f, true,  true, -3.5f, 2.4f, 3.1f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, mid_x, z0 + 1.0f, mid_x, mid_z,       ry1, ry1 + 3.9f, 0.65f, false, true,  0.0f, 2.6f, 3.2f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, mid_x, mid_z,     mid_x, z1 - 1.0f,   ry1, ry1 + 3.9f, 0.65f, false, true,  0.0f, 2.6f, 3.2f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, x0 + 1.0f, mid_z, mid_x, mid_z,       ry1, ry1 + 3.9f, 0.65f, true,  true,  0.0f, 2.6f, 3.2f, wall_c, wall_m, trim_c, trim_m);
+        add_wall_with_offset_door(out, mid_x,     mid_z, x1 - 1.0f, mid_z,   ry1, ry1 + 3.9f, 0.65f, true,  true,  0.0f, 2.6f, 3.2f, wall_c, wall_m, trim_c, trim_m);
         // Waist-high (1.16m) sniper window parapets framing the 2nd-story deck!
         add_solid_box(out, {x0, ry1, z0}, {x1, ry1 + 1.16f, z0 + 0.55f}, trim_c, trim_m, 0.0f, false);
         add_solid_box(out, {x0, ry1, z1 - 0.55f}, {x1, ry1 + 1.16f, z1}, trim_c, trim_m, 0.0f, false);
@@ -1447,8 +1449,8 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
             // District 6 Promenade + District 7 Far North Belltower Citadel trees, presents & crouch cover!
             add_tree_solid(v, idx, cols, {-36.0f, 0.0f, -334.0f}, 11.5f, 3.4f);
             add_tree_solid(v, idx, cols, { 36.0f, 0.0f, -334.0f}, 11.5f, 3.4f);
-            add_tree_solid(v, idx, cols, {-28.0f, 0.0f, -260.0f}, 9.5f, 3.0f);
-            add_tree_solid(v, idx, cols, { 28.0f, 0.0f, -260.0f}, 9.5f, 3.0f);
+            add_tree_solid(v, idx, cols, {-44.0f, 0.0f, -266.0f}, 9.5f, 3.0f);
+            add_tree_solid(v, idx, cols, { 44.0f, 0.0f, -266.0f}, 9.5f, 3.0f);
             for (int k = 0; k < 6; ++k) {
                 f32 px = (k < 3) ? -18.0f : 18.0f;
                 f32 pz = -284.0f - static_cast<f32>(k % 3) * 12.0f;
@@ -1599,9 +1601,10 @@ void generate_L1_peppermint_outpost(Rng& rng, LevelData& out) {
     out.jump_pads.push_back({{ 15.2f, 0.0f,  -18.0f}, 2.0f, 16.8f, { 2.2f, 0.0f, 0.0f}});
     out.jump_pads.push_back({{  0.0f, 0.0f, -118.0f}, 2.2f, 17.5f, { 0.0f, 0.0f,-2.0f}});
     out.jump_pads.push_back({{-98.0f, 0.0f, -162.0f}, 2.2f, 17.8f, { 0.0f, 0.0f, 0.0f}});
+    out.jump_pads.push_back({{ 30.8f, 0.0f, -206.0f}, 2.1f, 17.4f, {-3.2f, 0.0f, 0.0f}});  // Direct boost onto North Keep 2nd Story!
 
-    out.elevators.push_back({{-25.5f, 0.0f, -164.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.85f, 0.0f});
-    out.elevators.push_back({{ 25.5f, 0.0f, -232.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.90f, 1.5f});
+    out.elevators.push_back({{-26.8f, 0.0f, -164.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.85f, 0.0f});  // Cleanly outside D3 Keep West edge!
+    out.elevators.push_back({{-30.8f, 0.0f, -206.0f}, {2.2f, 0.35f, 2.2f}, 4.8f, 0.90f, 1.5f});  // Cleanly outside D6 Keep West edge (clear of side house!)
 
     out.ice_patches.push_back({{-100.0f, 0.0f, -152.0f}, 54.0f, 44.0f, 0.0f});  // Entire D4 Frozen Igloo Highlands rink!
 
@@ -2147,7 +2150,7 @@ void generate_themed_fps_megamap(u32 lvl, Rng& rng, LevelData& out) {
     out.jump_pads.push_back({{  0.0f, 0.0f, -84.0f}, 2.2f, 18.0f, { 0.0f, 0.0f, 0.0f}});
 
     out.elevators.push_back({{-28.5f, 0.0f,  79.0f}, {2.2f, 0.35f, 2.2f}, 5.0f, 0.85f, 0.0f});
-    out.elevators.push_back({{ 28.5f, 0.0f, -96.0f}, {2.2f, 0.35f, 2.2f}, 5.0f, 0.90f, 1.8f});
+    out.elevators.push_back({{-28.8f, 0.0f, -70.0f}, {2.2f, 0.35f, 2.2f}, 5.0f, 0.90f, 1.8f});  // Cleanly outside North Keep West edge!
 
     // Glacial Skating Ice Rink zones (huge on L2/L7 glacier worlds, dedicated West Skating Rink on warm levels!)
     out.ice_patches.push_back({{-112.0f, 0.0f, 0.0f}, (lvl == 2u || lvl == 7u) ? 44.0f : 22.0f, (lvl == 2u || lvl == 7u) ? 36.0f : 22.0f, 0.0f});

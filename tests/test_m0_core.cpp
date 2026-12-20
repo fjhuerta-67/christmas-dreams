@@ -2879,14 +2879,43 @@ void test_m10_3_doom_combat_and_earthquake() {
         // Now climb the North Keep East Exterior Stairs from (29.65, -234.5) straight North up to 2nd Story (y>=4.80)!
         w.fps.reset({29.65f, 0.60f, -234.5f}, 0.0f);  // Facing -Z (North, straight up the stairs!)
         for (int i = 0; i < 210; ++i) w.step(walk, cfg);
-        CHECK(w.fps.pos.y >= 4.95f);  // Reached 2nd-story landing cleanly with ZERO jumping!
+        CHECK(w.fps.pos.y >= 4.95f);                  // Reached 2nd-story landing cleanly with ZERO jumping!
+        CHECK(std::fabs(w.fps.pos.x - 29.65f) < 0.25f);  // ZERO sideways tree blockage on the stairs/landing!
 
-        // Turn West & walk diagonally onto the NE Keep Rooftop Vault -> grabs the Golden Star Key at (14.0, 6.15, -248.0)!
+        // Step straight West onto the NE 2nd-Story Keep Vault -> grabs Golden Star Key at (14.0, 6.15, -248.0)!
         f32 dx = 14.0f - w.fps.pos.x;
         f32 dz = -248.0f - w.fps.pos.z;
         w.fps.yaw = std::atan2(-dx, -dz);
         for (int i = 0; i < 160 && !w.has_key(KeyColor::GoldenStar); ++i) w.step(walk, cfg);
         CHECK(w.has_key(KeyColor::GoldenStar));
+
+        // Route B: Starting on SW 2nd-story quadrant (-14, 5.4, -216), walk straight East -> North through open interior doors to Gold Key!
+        GameWorld w2{};
+        w2.load_level_index(1u, 20261225ULL);
+        w2.targets.clear();
+        w2.fps.reset({-14.0f, 5.40f, -216.0f}, -kPi * 0.5f);  // Facing East (+X) through South 2nd-floor door
+        for (int i = 0; i < 190 && w2.fps.pos.x < 13.5f; ++i) w2.step(walk, cfg);
+        CHECK(w2.fps.pos.x >= 13.0f);
+        w2.fps.yaw = 0.0f;  // Facing North (-Z) through East 2nd-floor door straight to Gold Key!
+        for (int i = 0; i < 220 && !w2.has_key(KeyColor::GoldenStar); ++i) w2.step(walk, cfg);
+        CHECK(w2.has_key(KeyColor::GoldenStar));
+
+        // Verify ZERO blocked elevators across ALL 7 FPS campaign levels (L1, L2, L4, L6, L7, L9, L10)!
+        for (u32 lv : {1u, 2u, 4u, 6u, 7u, 9u, 10u}) {
+            LevelData ld{};
+            generate_level_by_index(lv, 20261225ULL, ld);
+            for (const auto& el : ld.elevators) {
+                Vec3 p0 = el.base_pos - el.half_ext + Vec3{0.08f, 0.20f, 0.08f};
+                Vec3 p1 = el.base_pos + el.half_ext + Vec3{-0.08f, el.travel_y + 1.6f, -0.08f};
+                for (const auto& b : ld.colliders) {
+                    if (b.max.y <= 0.15f) continue;
+                    bool ov = (p0.x < b.max.x && p1.x > b.min.x &&
+                               p0.y < b.max.y && p1.y > b.min.y &&
+                               p0.z < b.max.z && p1.z > b.min.z);
+                    CHECK(!ov);
+                }
+            }
+        }
 
         // Verify towering FPS Sky-Beacon renders for uncollected keys & vanishes once collected!
         GameWorld bw{};

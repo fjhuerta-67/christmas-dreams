@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.8" date="2026-12-20">
+      <description>
+        <p>Fixed Level 1 Golden Star Key physical blockers: moved the rogue pine tree blocking the North Keep staircase landing, interconnected all 4 upper-floor Keep quadrants with open arched doorways, unblocked all Candy-Cane Elevators across L1-L10, and added a direct Jump-Pad past L1's Blue Door up onto the North Keep 2nd floor.</p>
+      </description>
+    </release>
     <release version="1.0.7" date="2026-12-19">
       <description>
         <p>Added towering color-coded Key Sky-Beacon spires (Red/Blue/Gold beams rising above rooftops on FPS worlds + 3-axis radiant beacon cages in 6DoF tunnels, vanishing automatically on pickup), moved Level 1 Yellow/Gold Key to the North Keep 2nd-story rooftop vault, and shifted 2-story Keep exterior stairs cleanly north of the central East doorway so every Keep door is 100% open.</p>
