@@ -6,15 +6,18 @@
 #include <windows.h>
 #undef WIN32_NO_STATUS
 #include <ntstatus.h>
+#ifndef _NTDEF_
+typedef LONG NTSTATUS;
+#endif
 #include <mmsystem.h>
 #include <xinput.h>
 #pragma warning(push, 0)
-#include <hidusage.h>
-#include <hidpi.h>
 #include <objbase.h>
 #include <hstring.h>
 #include <roapi.h>
 #include <windows.gaming.input.h>
+#include <hidusage.h>
+#include <hidpi.h>
 #pragma warning(pop)
 #include <cmath>
 #include <cstddef>
