@@ -807,7 +807,7 @@ void test_dashboard_config_menu_and_treat_jar() {
         for (int i = 0; i < 80; ++i) sqw.step(idle, sqcfg);  // >1.1s so squad aggro engages!
         u32 chasing = 0;
         for (const auto& t : sqw.targets) if (t.ai_state == EnemyAiState::Chase) ++chasing;
-        CHECK(chasing >= 1u && chasing <= 3u);  // Capped cleanly at 3 attackers (never an 8-enemy dogpile)!
+        CHECK(chasing >= 1u && chasing <= 5u);  // Capped cleanly at 5 attackers on FestiveBaker (never an 8-enemy dogpile)!
 
         // 12B: Befriending Santa Claus in L10 triggers campaign_victory -> auto-plays Cartoon Ending!
         CHECK(l10w.campaign_victory);
@@ -3255,6 +3255,142 @@ void test_m10_3_doom_combat_and_earthquake() {
     }
 }
 
+void test_m10_4_dof6_nav_and_pad_diag() {
+    using namespace cd;
+    // 1. 6DoF voxel occupancy + benchmark mine_path cells stay open on L3/L5/L8.
+    for (u32 lv : {3u, 5u, 8u}) {
+        GameWorld w{};
+        w.load_level_index(lv, 20261225ULL);
+        int open_cnt = 0;
+        for (u8 v : w.level.dof6_open) if (v) ++open_cnt;
+        CHECK(open_cnt >= 35);
+        CHECK(w.level.dof6_open[LevelData::dof6_idx(3, 1, 10)] == 1u);
+        CHECK(w.level.dof6_open[LevelData::dof6_idx(3, 1, 9)]  == 1u);
+        // Spawn is visited (2); adjacent same-deck open cell (3,1,9) is peeked (1); adjacent decks stay 0.
+        CHECK(w.dof6_explored[LevelData::dof6_idx(3, 1, 10)] == 2u);
+        CHECK(w.dof6_explored[LevelData::dof6_idx(3, 1, 9)]  == 1u);
+        CHECK(w.dof6_explored[LevelData::dof6_idx(3, 0, 10)] == 0u);
+        CHECK(w.dof6_explored[LevelData::dof6_idx(3, 2, 10)] == 0u);
+        // Even inside a 4-deck open vertical shaft, revealing Deck 1 does NOT leak onto Deck 0 or Deck 2!
+        int sx = (lv == 5u) ? 5 : 1;
+        CHECK(w.level.dof6_open[LevelData::dof6_idx(sx, 0, 7)] == 1u);
+        CHECK(w.level.dof6_open[LevelData::dof6_idx(sx, 1, 7)] == 1u);
+        CHECK(w.level.dof6_open[LevelData::dof6_idx(sx, 2, 7)] == 1u);
+        CHECK(w.reveal_dof6_around(LevelData::dof6_cell_center(sx, 1, 7)));
+        CHECK(w.dof6_explored[LevelData::dof6_idx(sx, 1, 7)] == 2u);
+        CHECK(w.dof6_explored[LevelData::dof6_idx(sx, 0, 7)] == 0u);
+        CHECK(w.dof6_explored[LevelData::dof6_idx(sx, 2, 7)] == 0u);
+        CHECK(!w.reveal_dof6_around(LevelData::dof6_cell_center(sx, 1, 7)));
+    }
+    {
+        GameWorld w3{};
+        w3.load_level_index(3u, 20261225ULL);
+        const int mp[][3] = {{3,1,10},{3,1,9},{2,1,9},{1,1,9},{1,1,8},{1,1,7},{1,2,7},{1,3,7}};
+        for (const auto& c : mp) CHECK(w3.level.dof6_open[LevelData::dof6_idx(c[0], c[1], c[2])] == 1u);
+
+        // 2. Guide Pulse progression: RED KEY -> RED DOOR -> BLUE KEY -> BLUE DOOR -> MAP PIECE (L3).
+        CHECK(w3.guide_has_goal);
+        CHECK(std::strcmp(w3.guide_label, "RED KEY") == 0);
+        CHECK(w3.guide_path.size() >= 2u);
+        CHECK(w3.guide_goal_dist > 10.0f);
+        CHECK(w3.guide_pulse_timer <= 0.0f);  // Not on by default!
+
+        w3.trigger_dof6_guide_pulse();
+        CHECK(w3.guide_pulse_timer > 6.5f);
+
+        // Grant Red Key -> RED DOOR
+        w3.keys_owned_mask |= static_cast<u8>(1u << static_cast<u8>(KeyColor::PeppermintRed));
+        w3.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w3.guide_label, "RED DOOR") == 0);
+        CHECK(w3.guide_path.size() >= 2u);
+
+        // Unlock Red Door -> BLUE KEY
+        w3.door_unlocked[0] = true;
+        w3.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w3.guide_label, "BLUE KEY") == 0);
+
+        // Grant Blue Key -> BLUE DOOR
+        w3.keys_owned_mask |= static_cast<u8>(1u << static_cast<u8>(KeyColor::GlacierBlue));
+        w3.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w3.guide_label, "BLUE DOOR") == 0);
+
+        // Unlock Blue Door -> MAP PIECE
+        w3.door_unlocked[1] = true;
+        w3.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w3.guide_label, "MAP PIECE") == 0);
+        CHECK(w3.guide_path.size() >= 2u);
+
+        // 3. Guide Pulse emits 3D dynamic geometry & 2D HUD chevron.
+        w3.targets.clear(); w3.pickups.clear(); w3.barrels.clear();
+        w3.level.special_props.clear(); w3.level.keys.clear();
+        w3.dof6.reset(LevelData::dof6_cell_center(3, 1, 10), Quat::identity());
+        w3.curr_cam_pos = w3.dof6.eye_position();
+        w3.curr_cam_rot = w3.dof6.camera_rotation();
+        std::vector<PbrVertex> dv_off, dv_on;
+        std::vector<u32> di_off, di_on;
+        w3.guide_pulse_timer = 0.0f;
+        w3.build_dynamic_mesh(w3.curr_cam_pos, w3.curr_cam_rot, dv_off, di_off);
+        w3.guide_pulse_timer = 6.0f;
+        w3.build_dynamic_mesh(w3.curr_cam_pos, w3.curr_cam_rot, dv_on, di_on);
+        CHECK(dv_on.size() > dv_off.size() + 40u);
+    }
+    {
+        // L5 3-key progression hits GOLD KEY -> GOLD DOOR -> MAP PIECE.
+        GameWorld w5{};
+        w5.load_level_index(5u, 20261225ULL);
+        w5.keys_owned_mask |= (1u << 0u) | (1u << 1u);
+        for (std::size_t d = 0; d < w5.level.locked_doors.size(); ++d) {
+            if (w5.level.locked_doors[d].color != KeyColor::GoldenStar) w5.door_unlocked[d] = true;
+        }
+        w5.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w5.guide_label, "GOLD KEY") == 0);
+        w5.keys_owned_mask |= (1u << 2u);
+        w5.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w5.guide_label, "GOLD DOOR") == 0);
+        for (std::size_t d = 0; d < w5.door_unlocked.size(); ++d) w5.door_unlocked[d] = true;
+        w5.update_dof6_guide(false, false);
+        CHECK(std::strcmp(w5.guide_label, "MAP PIECE") == 0);
+    }
+    {
+        // 4. Auto-pulse triggers after 18s of idling without entering a new cell, and new cell resets lost timer.
+        GameWorld wa{};
+        wa.load_level_index(3u, 20261225ULL);
+        wa.targets.clear();
+        wa.invincible_timer = 60.0f;
+        Config cfg{};
+        UnifiedInput idle{};
+        for (int t = 0; t < 600; ++t) wa.step(idle, cfg);  // 10s
+        CHECK(wa.guide_pulse_timer <= 0.0f);
+        CHECK(wa.guide_lost_timer > 9.0f);
+        // Moving into a brand-new cell (3,1,9) resets guide_lost_timer!
+        wa.dof6.pos = LevelData::dof6_cell_center(3, 1, 9);
+        wa.step(idle, cfg);
+        CHECK(wa.guide_lost_timer < 0.1f);
+        CHECK(wa.dof6_explored[LevelData::dof6_idx(3, 1, 9)] == 2u);
+        // Idling 18.2s inside (3,1,9) fires quiet auto-pulse!
+        for (int t = 0; t < 1095; ++t) wa.step(idle, cfg);
+        CHECK(wa.guide_pulse_timer > 5.0f);
+
+        // 5. Controls menu diagnostic footer renders extra geometry cleanly without NaNs.
+        UiState ui{};
+        ui.menu_open = true;
+        ui.page = MenuPage::Controls;
+        std::vector<UiVertex> v0, v1;
+        build_hud_and_menu_ui(wa, cfg, ui, 16.0f / 9.0f, 60.0f, "SDR", v0, "ATMOS", "XI14 P1", nullptr);
+        build_hud_and_menu_ui(wa, cfg, ui, 16.0f / 9.0f, 60.0f, "SDR", v1, "ATMOS", "XI14 P1",
+                              "XI:1 WGI:1(0000/1) RAW:1(42) MM:1 0B05:1B4C L+0.0,+0.0 R+0.0,+0.0 T0.0,0.0 B0000");
+        CHECK(v1.size() > v0.size() + 100u);
+        for (const auto& v : v1) CHECK(std::isfinite(v.x) && std::isfinite(v.y));
+
+        // 6DoF per-deck slice map renders cleanly with deck stack.
+        ui.menu_open = false;
+        wa.automap_open = true;
+        build_hud_and_menu_ui(wa, cfg, ui, 16.0f / 9.0f, 60.0f, "SDR", v1, "ATMOS", nullptr, nullptr);
+        CHECK(v1.size() > 200u);
+        for (const auto& v : v1) CHECK(std::isfinite(v.x) && std::isfinite(v.y));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -3275,6 +3411,7 @@ int main() {
     test_m9_audio_visual_cinema_tricks();
     test_m10_pinata_party_elevators_and_ammo();
     test_m10_3_doom_combat_and_earthquake();
+    test_m10_4_dof6_nav_and_pad_diag();
 
     // Continuous play from spawn, including the upper floors that a ground-only search skips.
     for (cd::u64 seed : {20261225ULL, 1225ULL, 42ULL, 999999ULL, 0xDEADBEEFULL}) {

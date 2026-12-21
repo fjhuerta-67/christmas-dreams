@@ -380,7 +380,7 @@ void poll_linux_gamepad(PlatformInputState& in) {
     const bool dleft  = (p.axes[6] < -0.5f) || p.dpad[2];
     const bool dright = (p.axes[6] >  0.5f) || p.dpad[3];
     // Instant edge-triggered D-Pad response for razor-sharp Steam Deck / ROG Ally menu & Utility Belt navigation!
-    if (dup    && !g_lin.prev_dup)    in.menu_ev.nav_up    = true;
+    if (dup    && !g_lin.prev_dup)    { in.menu_ev.nav_up    = true; in.req_guide_ping = true; }
     if (ddown  && !g_lin.prev_ddown)  { in.menu_ev.nav_down  = true; in.req_belt_use    = true; }
     if (dleft  && !g_lin.prev_dleft)  { in.menu_ev.nav_left  = true; in.req_belt_cycle -= 1; }
     if (dright && !g_lin.prev_dright) { in.menu_ev.nav_right = true; in.req_belt_cycle += 1; }
@@ -564,6 +564,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_level_step        = 0;
     input.req_fx_toggle         = 0;
     input.req_toggle_map        = false;
+    input.req_guide_ping        = false;
     input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
     input.req_ending_video      = false;
@@ -624,6 +625,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
                 else if (ks == XK_f || ks == XK_F) input.req_belt_use          = true;
                 else if (ks == XK_h || ks == XK_H) input.req_belt_milk         = true;
                 else if (ks == XK_m || ks == XK_M) input.req_toggle_map        = true;
+                else if (ks == XK_p || ks == XK_P) input.req_guide_ping        = true;
                 else if (ks == XK_v || ks == XK_V) input.req_toggle_camera     = true;
                 else if (ks == XK_n || ks == XK_N) input.req_new_seed          = true;
                 else if (ks == XK_bracketleft)     input.req_level_step       -= 1;

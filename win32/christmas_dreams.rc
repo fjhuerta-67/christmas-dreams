@@ -3,8 +3,8 @@
 101 ICON "christmas_dreams.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,11,0
- PRODUCTVERSION 1,0,11,0
+ FILEVERSION 1,0,12,0
+ PRODUCTVERSION 1,0,12,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -17,12 +17,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "CDInteractive\0"
             VALUE "FileDescription",  "Christmas Dreams - Procedural 3D Holiday Adventure\0"
-            VALUE "FileVersion",      "1.0.11.0\0"
+            VALUE "FileVersion",      "1.0.12.0\0"
             VALUE "InternalName",     "ChristmasDreams\0"
             VALUE "LegalCopyright",   "Copyright (C) 2026 CDInteractive (Javier Huerta)\0"
             VALUE "OriginalFilename", "ChristmasDreams.exe\0"
             VALUE "ProductName",      "CDInteractive - Christmas Dreams\0"
-            VALUE "ProductVersion",   "1.0.11\0"
+            VALUE "ProductVersion",   "1.0.12\0"
         END
     END
     BLOCK "VarFileInfo"

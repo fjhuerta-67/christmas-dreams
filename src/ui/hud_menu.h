@@ -117,7 +117,8 @@ void build_hud_and_menu_ui(
     const char* hdr_label,
     std::vector<UiVertex>& out_verts,
     const char* audio_label = nullptr,
-    const char* pad_label = nullptr);
+    const char* pad_label = nullptr,
+    const char* pad_diag = nullptr);
 
 // Replaces the gameplay HUD and menu while a benchmark is running or showing results.
 void build_benchmark_ui(

@@ -41,6 +41,7 @@ struct PlatformInputState {
     i32  req_level_step   = 0;      // Keys '[' (-1) and ']' (+1) -> step through all 10 distinct mega-maps!
     u32  req_fx_toggle    = 0;      // Keys F4=8 (Cycle), F5=1 (8-Bit), F6=2 (CRT TV), F7=3 (Hallucination), F8=4 (Disco)!
     bool req_toggle_map        = false;  // Key 'M' / Gamepad Back -> toggle Doom-style Automap!
+    bool req_guide_ping        = false;  // Key 'P' / Gamepad D-Pad Up -> trigger 6DoF 3D Guide Pulse!
     bool req_toggle_camera     = false;  // Key 'V' / Gamepad X -> toggle 1st-Person <-> 3rd-Person camera (FPS & 6DoF)!
     bool req_toggle_fullscreen = false;  // Key 'F11' or Alt+Enter -> toggle Fullscreen / Windowed!
     bool req_ending_video      = false;  // Key 'F9' -> Play Old-School Limited-Motion Cartoon Ending!
@@ -52,6 +53,7 @@ struct PlatformInputState {
     // Universal Plug-and-Play Gamepad State (Windows: Dual XInput + DirectInput/HID PS5/PS4/Switch; macOS: GameController)!
     bool pad_connected = false;
     char pad_label[24] = {};
+    char pad_diag[128] = {};
     f32  pad_lx = 0.0f, pad_ly = 0.0f;  // Left stick:  +X right, +Y forward/up
     f32  pad_rx = 0.0f, pad_ry = 0.0f;  // Right stick: +X turn right, +Y pitch up
     f32  pad_lt = 0.0f, pad_rt = 0.0f;  // Triggers [0..1]: LT=Sniper Scope, RT=Fire

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace cd {
@@ -291,6 +292,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     locked_hint_cooldown = 0.0f;
     rebuild_active_colliders();
     reset_automap_fog();
+    reset_dof6_guide();
 
     // Strict Level-Gated Arsenal: replaying/jumping to an earlier level strips higher-tier weapons & resets belt!
     u8 base_w = baseline_weapons_for_level(level.level_index);
@@ -379,6 +381,7 @@ void GameWorld::load_level_index(u32 level_1_to_10, u64 seed, PickupRuleMode rul
     prev_body_pos = curr_body_pos;
     curr_tp_t     = third_person ? 1.0f : 0.0f;
     prev_tp_t     = curr_tp_t;
+    if (level.mode == LevelMode::Flight6DoF) update_dof6_guide(false, false);
 }
 
 void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
@@ -448,6 +451,7 @@ void GameWorld::load_pacman_secret_level(u32 from_level_1_to_10, u64 seed) {
     speed_warp      = 0.0f;
     rebuild_active_colliders();
     reset_automap_fog();
+    reset_dof6_guide();
 
     crumb_meter            = 100.0f;
     invincible_timer       = 2.2f;  // 2.2s head-start out of spawn!
@@ -518,9 +522,221 @@ void GameWorld::reset_automap_fog() {
     map_min_z = mnz - 6.0f;
     map_max_z = mxz + 6.0f;
     std::memset(map_explored, level.is_pacman_secret ? 1 : 0, sizeof(map_explored));
+    std::memset(dof6_explored, 0, sizeof(dof6_explored));
     if (!level.is_pacman_secret) {
         reveal_automap_around(level.spawn_pos.x, level.spawn_pos.z, (level.mode == LevelMode::Flight6DoF) ? 44.0f : 26.0f);
+        if (level.mode == LevelMode::Flight6DoF) reveal_dof6_around(level.spawn_pos);
     }
+}
+
+bool GameWorld::reveal_dof6_around(const Vec3& pos) {
+    if (level.mode != LevelMode::Flight6DoF || level.is_pacman_secret) return false;
+    int cx = 0, cy = 0, cz = 0;
+    LevelData::dof6_cell_of(pos, cx, cy, cz);
+    int cidx = LevelData::dof6_idx(cx, cy, cz);
+    bool newly_visited = (dof6_explored[cidx] < 2u);
+    if (level.dof6_open[cidx]) dof6_explored[cidx] = 2u;
+    // Peek directly open orthogonal neighbors on the SAME deck only (never leak into decks above/below!).
+    static constexpr int kDx[4] = {1, -1, 0, 0};
+    static constexpr int kDz[4] = {0, 0, 1, -1};
+    for (int d = 0; d < 4; ++d) {
+        int nx = cx + kDx[d], nz = cz + kDz[d];
+        if (!LevelData::dof6_in_bounds(nx, cy, nz)) continue;
+        int nidx = LevelData::dof6_idx(nx, cy, nz);
+        if (level.dof6_open[nidx] && dof6_explored[nidx] == 0u) dof6_explored[nidx] = 1u;
+    }
+    return newly_visited;
+}
+
+void GameWorld::reset_dof6_guide() {
+    guide_pulse_timer = 0.0f;
+    guide_lost_timer  = 0.0f;
+    guide_last_cell   = -1;
+    guide_last_keys   = keys_owned_mask;
+    guide_last_doors  = 0u;
+    guide_goal_deck   = -1;
+    guide_has_goal    = false;
+    guide_goal_dist   = 0.0f;
+    guide_color       = {1.0f, 0.25f, 0.35f};
+    guide_next_wp     = {};
+    guide_label[0]    = '\0';
+    guide_path.clear();
+}
+
+void GameWorld::update_dof6_guide(bool trigger_pulse, bool play_sfx) {
+    if (level.mode != LevelMode::Flight6DoF || level.is_pacman_secret) {
+        guide_has_goal = false;
+        guide_path.clear();
+        return;
+    }
+    const Vec3 cur_pos = dof6.pos;
+    int sx = 0, sy = 0, sz = 0;
+    LevelData::dof6_cell_of(cur_pos, sx, sy, sz);
+    int start_idx = LevelData::dof6_idx(sx, sy, sz);
+
+    // Track currently unlocked doors & closed door cells whose key is NOT owned yet.
+    constexpr int kTotal = LevelData::kDof6X * LevelData::kDof6Y * LevelData::kDof6Z;
+    bool blocked[kTotal] = {};
+    u8 cur_doors = 0u;
+    for (std::size_t d = 0; d < level.locked_doors.size() && d < door_unlocked.size(); ++d) {
+        bool is_open = door_unlocked[d] || (d < door_open_t.size() && door_open_t[d] >= 0.72f);
+        if (door_unlocked[d] && d < 8u) cur_doors |= static_cast<u8>(1u << d);
+        if (!is_open && !has_key(level.locked_doors[d].color)) {
+            Vec3 dc = (level.locked_doors[d].closed_box.min + level.locked_doors[d].closed_box.max) * 0.5f;
+            int dx = 0, dy = 0, dz = 0;
+            LevelData::dof6_cell_of(dc, dx, dy, dz);
+            blocked[LevelData::dof6_idx(dx, dy, dz)] = true;
+        }
+    }
+    guide_last_cell  = static_cast<i32>(start_idx);
+    guide_last_keys  = keys_owned_mask;
+    guide_last_doors = cur_doors;
+
+    // Pick the next real objective in strict key/door progression order.
+    bool found_goal = false;
+    Vec3 goal_pos{};
+    Vec3 goal_col{1.0f, 0.36f, 0.92f};
+    const char* goal_lbl = "MAP PIECE";
+    auto try_key_or_door = [&](KeyColor kc, const char* klbl, const char* dlbl) -> bool {
+        if (!has_key(kc)) {
+            for (std::size_t k = 0; k < level.keys.size() && k < key_collected.size(); ++k) {
+                if (!key_collected[k] && level.keys[k].color == kc) {
+                    goal_pos = level.keys[k].pos;
+                    goal_col = key_color_rgb(kc);
+                    goal_lbl = klbl;
+                    return true;
+                }
+            }
+        }
+        for (std::size_t d = 0; d < level.locked_doors.size() && d < door_unlocked.size(); ++d) {
+            bool is_open = door_unlocked[d] || (d < door_open_t.size() && door_open_t[d] >= 0.72f);
+            if (!is_open && level.locked_doors[d].color == kc) {
+                goal_pos = (level.locked_doors[d].closed_box.min + level.locked_doors[d].closed_box.max) * 0.5f;
+                goal_col = key_color_rgb(kc);
+                goal_lbl = dlbl;
+                return true;
+            }
+        }
+        return false;
+    };
+    found_goal = try_key_or_door(KeyColor::PeppermintRed, "RED KEY",  "RED DOOR") ||
+                 try_key_or_door(KeyColor::GlacierBlue,   "BLUE KEY", "BLUE DOOR") ||
+                 try_key_or_door(KeyColor::GoldenStar,    "GOLD KEY", "GOLD DOOR");
+    if (!found_goal && level.has_map_piece && !map_piece_collected) {
+        found_goal = true;
+        goal_pos   = level.map_piece_pos;
+        goal_col   = {1.0f, 0.36f, 0.92f};
+        goal_lbl   = "MAP PIECE";
+    }
+    if (!found_goal) {
+        guide_has_goal = false;
+        guide_goal_deck = -1;
+        guide_path.clear();
+        return;
+    }
+
+    int gx = 0, gy = 0, gz = 0;
+    LevelData::dof6_cell_of(goal_pos, gx, gy, gz);
+    int goal_idx = LevelData::dof6_idx(gx, gy, gz);
+    auto snap_open = [&](int idx) -> int {
+        if (level.dof6_open[idx]) return idx;
+        int bx = idx % LevelData::kDof6X;
+        int by = (idx / LevelData::kDof6X) % LevelData::kDof6Y;
+        int bz = idx / (LevelData::kDof6X * LevelData::kDof6Y);
+        int best = idx, best_d = 999;
+        for (int z = 0; z < LevelData::kDof6Z; ++z) {
+            for (int y = 0; y < LevelData::kDof6Y; ++y) {
+                for (int x = 0; x < LevelData::kDof6X; ++x) {
+                    int ti = LevelData::dof6_idx(x, y, z);
+                    if (!level.dof6_open[ti]) continue;
+                    int md = std::abs(x - bx) + std::abs(y - by) + std::abs(z - bz);
+                    if (md < best_d) { best_d = md; best = ti; }
+                }
+            }
+        }
+        return best;
+    };
+    start_idx = snap_open(start_idx);
+    goal_idx  = snap_open(goal_idx);
+    gx = goal_idx % LevelData::kDof6X;
+    gy = (goal_idx / LevelData::kDof6X) % LevelData::kDof6Y;
+    gz = goal_idx / (LevelData::kDof6X * LevelData::kDof6Y);
+
+    int q[kTotal];
+    int parent[kTotal];
+    for (int i = 0; i < kTotal; ++i) parent[i] = -2;
+    int qh = 0, qt = 0;
+    q[qt++] = start_idx;
+    parent[start_idx] = -1;
+    static constexpr int kDx[6] = {1, -1, 0, 0, 0, 0};
+    static constexpr int kDy[6] = {0, 0, 1, -1, 0, 0};
+    static constexpr int kDz[6] = {0, 0, 0, 0, 1, -1};
+    while (qh < qt) {
+        int ci = q[qh++];
+        if (ci == goal_idx) break;
+        int cx = ci % LevelData::kDof6X;
+        int cy = (ci / LevelData::kDof6X) % LevelData::kDof6Y;
+        int cz = ci / (LevelData::kDof6X * LevelData::kDof6Y);
+        for (int d = 0; d < 6; ++d) {
+            int nx = cx + kDx[d], ny = cy + kDy[d], nz = cz + kDz[d];
+            if (!LevelData::dof6_in_bounds(nx, ny, nz)) continue;
+            int ni = LevelData::dof6_idx(nx, ny, nz);
+            if (parent[ni] != -2 || !level.dof6_open[ni]) continue;
+            if (blocked[ni] && ni != goal_idx) continue;
+            parent[ni] = ci;
+            q[qt++] = ni;
+        }
+    }
+
+    guide_has_goal  = true;
+    guide_goal_deck = gy;
+    guide_color     = goal_col;
+    std::snprintf(guide_label, sizeof(guide_label), "%s", goal_lbl);
+    guide_path.clear();
+
+    if (parent[goal_idx] != -2) {
+        int rev[kTotal];
+        int rlen = 0;
+        for (int cur = goal_idx; cur != -1 && rlen < kTotal; cur = parent[cur]) rev[rlen++] = cur;
+        f32 total_d = 0.0f;
+        Vec3 prev_p = cur_pos;
+        guide_path.push_back(cur_pos);
+        for (int i = rlen - 2; i >= 0; --i) {
+            int ci = rev[i];
+            int cx = ci % LevelData::kDof6X;
+            int cy = (ci / LevelData::kDof6X) % LevelData::kDof6Y;
+            int cz = ci / (LevelData::kDof6X * LevelData::kDof6Y);
+            Vec3 wp = (i == 0) ? goal_pos : LevelData::dof6_cell_center(cx, cy, cz);
+            total_d += length(wp - prev_p);
+            prev_p = wp;
+            if (guide_path.size() < 10u) guide_path.push_back(wp);
+        }
+        if (rlen == 1) {
+            total_d = length(goal_pos - cur_pos);
+            guide_path.push_back(goal_pos);
+        }
+        guide_goal_dist = total_d;
+        guide_next_wp   = (guide_path.size() >= 2u) ? guide_path[1] : goal_pos;
+        if (guide_path.size() >= 3u && length(guide_next_wp - cur_pos) < 8.5f) {
+            guide_next_wp = guide_path[2];
+        }
+    } else {
+        guide_path.push_back(cur_pos);
+        guide_path.push_back(goal_pos);
+        guide_goal_dist = length(goal_pos - cur_pos);
+        guide_next_wp   = goal_pos;
+    }
+
+    if (trigger_pulse) {
+        guide_pulse_timer = 7.0f;
+        if (play_sfx) emit_sfx(SfxKind::PickupChime, cur_pos + dof6.rot.forward() * 3.0f, {}, 0.65f, 1.32f, true);
+    }
+}
+
+void GameWorld::trigger_dof6_guide_pulse() {
+    if (level.mode != LevelMode::Flight6DoF || level.is_pacman_secret) return;
+    guide_lost_timer = 0.0f;
+    update_dof6_guide(true, true);
 }
 
 void GameWorld::reveal_automap_around(f32 wx, f32 wz, f32 radius) {
@@ -1381,6 +1597,38 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     }
     if (doors_changed) rebuild_active_colliders();
 
+    // 6DoF 3D per-cell fog-of-war + BFS Guide Pulse timer (auto-fires quietly after 18s without entering a new cell).
+    if (guide_pulse_timer > 0.0f) guide_pulse_timer = max_val(0.0f, guide_pulse_timer - kSimDt);
+    if (level.mode == LevelMode::Flight6DoF && !level.is_pacman_secret) {
+        if (map_piece_collected) {
+            guide_pulse_timer = 0.0f;
+            guide_has_goal    = false;
+            guide_path.clear();
+        } else {
+            bool new_cell = reveal_dof6_around(dof6.pos);
+            int cx = 0, cy = 0, cz = 0;
+            LevelData::dof6_cell_of(dof6.pos, cx, cy, cz);
+            i32 cur_cell = static_cast<i32>(LevelData::dof6_idx(cx, cy, cz));
+            u8 cur_doors = 0u;
+            for (std::size_t d = 0; d < door_unlocked.size() && d < 8u; ++d) {
+                if (door_unlocked[d]) cur_doors |= static_cast<u8>(1u << d);
+            }
+            bool progress = new_cell || (keys_owned_mask != guide_last_keys) || (cur_doors != guide_last_doors);
+            if (progress) {
+                guide_lost_timer = 0.0f;
+            } else if (!is_eaten() && !pinata_active()) {
+                guide_lost_timer += kSimDt;
+            }
+            if (progress || cur_cell != guide_last_cell || !guide_has_goal) {
+                update_dof6_guide(false, false);
+            }
+            if (guide_lost_timer >= 18.0f && guide_pulse_timer <= 0.0f && guide_has_goal) {
+                guide_lost_timer = 0.0f;
+                update_dof6_guide(true, false);
+            }
+        }
+    }
+
     // All 7 Interactive Reality-Bending World Situations (Rebalanced Punchy Durations & 1 Earned Elf DJ Club Room!)
     for (std::size_t i = 0; i < level.special_props.size() && i < special_cooldown.size(); ++i) {
         if (special_cooldown[i] > 0.0f) continue;
@@ -2062,9 +2310,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
     };
 
     const bool is_6dof_lvl = (level.mode == LevelMode::Flight6DoF);
-    const f32 diff_aggro = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 0.72f
-                         : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 1.18f
-                         : (cfg.difficulty == DifficultyLevel::SantasOven) ? 1.38f : 1.0f;
+    const f32 diff_aggro = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 0.86f
+                         : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 1.46f
+                         : (cfg.difficulty == DifficultyLevel::SantasOven) ? 1.70f : 1.22f;
 
     // Classic Doom P_NoiseAlert: loud weapons wake room guards in the same wing (<= 1 interior wall); Flute [1] is QUIET!
     auto alert_nearby_guards = [&](const Vec3& noise_pos, f32 noise_radius) {
@@ -2083,44 +2331,48 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
 
     // 0. Room-Guard Ambush Sight Check + Anti-Horde Attack-Token Squad Cap (ONLY alerted enemies engage!)
     // Enemies start tucked inside rooms/behind blind bends in RoomGuard state -> ZERO instant spawn rushes!
-    const u32 max_squad_attackers = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 2u
-                                  : (cfg.difficulty == DifficultyLevel::FestiveBaker) ? 3u
-                                  : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 4u : 5u;
-    f32 squad_d[6] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
-    i32 squad_i[6] = {-1, -1, -1, -1, -1, -1};
+    const u32 max_squad_attackers = (cfg.difficulty == DifficultyLevel::CozyCocoa) ? 3u
+                                  : (cfg.difficulty == DifficultyLevel::FestiveBaker) ? 5u
+                                  : (cfg.difficulty == DifficultyLevel::BlizzardBlitz) ? 7u : 10u;
+    f32 squad_d[10];
+    i32 squad_i[10];
+    for (u32 s = 0; s < 10u; ++s) { squad_d[s] = 1e9f; squad_i[s] = -1; }
     if (sim_time > 0.55f && pinata_phase == PinataPhase::Idle) {
         const bool player_sprinting = !is_6dof_lvl && (length(Vec3{fps.vel.x, 0.0f, fps.vel.z}) > 8.5f);
+        const f32 sight_scale = clamp_val(0.84f + 0.14f * diff_aggro, 0.92f, 1.12f);
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
             auto& cand = targets[idx];
             if (cand.is_ally || cand.patrol_amp <= 0.01f || is_boss_cast(cand.kind)) continue;
             Vec3 dp = player_pos - cand.pos;
             f32 dist_c = length(dp);
-            f32 sight_r = is_6dof_lvl ? 28.0f : (cand.alerted ? 28.0f : 22.0f);
-            f32 dy_lim  = is_6dof_lvl ? 24.0f : 9.0f;  // Lets 2nd-story & rooftop snipers spot street sprinters!
+            f32 base_sight = is_6dof_lvl ? (cand.alerted ? 56.0f : 42.0f) : (cand.alerted ? 44.0f : 34.0f);
+            f32 sight_r = base_sight * sight_scale;
+            f32 dy_lim  = is_6dof_lvl ? 36.0f : 11.5f;  // Lets 2nd-story/rooftop snipers & vertical-shaft birds engage!
             bool has_los = (dist_c < sight_r) && (std::fabs(dp.y) < dy_lim) &&
                            enemy_has_los(cand.pos + Vec3{0, 0.75f, 0}, player_aim_pos, active_colliders);
-            bool heard_sprint = player_sprinting && (dist_c < 12.5f) && (std::fabs(dp.y) < 5.5f);
+            bool heard_sprint = player_sprinting && (dist_c < 18.0f) && (std::fabs(dp.y) < 6.5f);
             if (!cand.alerted) {
                 if (has_los || heard_sprint) {
-                    cand.alerted        = true;
-                    cand.ai_state       = EnemyAiState::Chase;
-                    cand.los_lost_timer = 0.0f;
-                    ambush_spike_timer  = max_val(ambush_spike_timer, 1.35f);
+                    cand.alerted         = true;
+                    cand.ai_state        = EnemyAiState::Chase;
+                    cand.los_lost_timer  = 0.0f;
+                    cand.attack_cooldown = min_val(cand.attack_cooldown, 0.50f / diff_aggro);
+                    ambush_spike_timer   = max_val(ambush_spike_timer, 1.35f);
                 } else {
                     continue;  // Remains peacefully hidden in RoomGuard ambush!
                 }
             }
             if (!has_los) {
                 cand.los_lost_timer += kSimDt;
-                if (cand.los_lost_timer > 8.5f && dist_c > 24.0f) {
+                if (cand.los_lost_timer > 13.0f && dist_c > 38.0f) {
                     cand.alerted  = false;
                     cand.ai_state = EnemyAiState::RoomGuard;
                     continue;
                 }
-                if (cand.los_lost_timer > 4.5f || dist_c > 26.0f) {
+                if (cand.los_lost_timer > 7.0f || dist_c > 38.0f) {
                     continue;
                 }
-                // Alerted guard actively pursues around blind bends for 4.5s so sprinting gets chased!
+                // Alerted guard actively pursues around blind bends for 7.0s so sprinting gets chased!
             } else {
                 cand.los_lost_timer = 0.0f;
             }
@@ -2382,9 +2634,11 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (squad_i[s] == static_cast<i32>(i)) { in_squad = true; break; }
         }
         bool sees_player = in_squad ||
-                           ((sim_time > 0.55f) && (dist_p < 7.2f) &&
-                            (std::fabs(to_p.y) < (is_6dof_lvl ? 24.0f : 4.2f)) &&
+                           ((sim_time > 0.55f) && (dist_p < 8.5f) &&
+                            (std::fabs(to_p.y) < (is_6dof_lvl ? 36.0f : 5.5f)) &&
                             enemy_has_los(t.pos + Vec3{0, 0.75f, 0}, ai_aim_pos, active_colliders));
+        const f32 windup_inv = 1.0f / clamp_val(diff_aggro, 0.85f, 1.50f);
+        const f32 move_s     = clamp_val(diff_aggro, 0.90f, 1.40f);
 
         if (t.ai_state == EnemyAiState::Stunned) {
             if (t.state_timer <= 0.0f) t.ai_state = EnemyAiState::Patrol;
@@ -2392,22 +2646,22 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             if (t.state_timer <= 0.0f) {
                 if (t.kind == CastKind::GigglyElf) {
                     Vec3 aim = normalize_or(ai_aim_pos - (t.pos + Vec3{0, 0.65f, 0}), fdir);
-                    spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.65f, 0} + fdir * 0.5f, aim * (17.5f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
+                    spawn_proj(ProjectileKind::Snowball, t.pos + Vec3{0, 0.65f, 0} + fdir * 0.5f, aim * (19.0f * diff_aggro), 0.30f, 9.0f, static_cast<i32>(i), false);
                     t.ai_state        = EnemyAiState::Chase;
-                    t.attack_cooldown = 2.4f / diff_aggro;
+                    t.attack_cooldown = 1.85f / diff_aggro;
                 } else if (t.kind == CastKind::PolarBear) {
                     for (int k = -1; k <= 1; ++k) {
-                        Vec3 v = normalize_or(fdir + fside * (static_cast<f32>(k) * 0.25f), fdir) * (13.5f * diff_aggro);
+                        Vec3 v = normalize_or(fdir + fside * (static_cast<f32>(k) * 0.25f), fdir) * (15.0f * diff_aggro);
                         spawn_proj(ProjectileKind::SnowBoulder, t.pos + Vec3{0, 0.85f, 0} + fdir * 0.9f, v, 0.55f, 14.0f, static_cast<i32>(i), false);
                     }
                     t.ai_state        = EnemyAiState::Chase;
-                    t.attack_cooldown = 2.9f / diff_aggro;
+                    t.attack_cooldown = 2.25f / diff_aggro;
                 } else if (t.kind == CastKind::Penguin || t.kind == CastKind::Reindeer) {
                     t.charge_dir  = fdir;
                     t.ai_state    = EnemyAiState::Charge;
                     t.state_timer = (t.kind == CastKind::Reindeer) ? 1.25f : 1.10f;
                 } else if (t.kind == CastKind::NastyBird) {
-                    spawn_proj(ProjectileKind::IceDart, t.pos + dir_p * 1.1f, dir_p * (23.0f * diff_aggro), 0.35f, 10.0f, static_cast<i32>(i), false);
+                    spawn_proj(ProjectileKind::IceDart, t.pos + dir_p * 1.1f, dir_p * (25.0f * diff_aggro), 0.35f, 10.0f, static_cast<i32>(i), false);
                     t.charge_dir  = dir_p;
                     t.ai_state    = EnemyAiState::Charge;
                     t.state_timer = 0.95f;
@@ -2420,48 +2674,48 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             bool bonk = move_enemy_solid(t.pos, t.radius, t.charge_dir * (spd * diff_aggro * kSimDt), active_colliders, is_6dof_lvl);
             if (bonk) {
                 t.ai_state        = EnemyAiState::Stunned;
-                t.state_timer     = 1.2f;
-                t.attack_cooldown = 2.2f;
+                t.state_timer     = 0.85f;
+                t.attack_cooldown = 1.55f;
             } else if (t.state_timer <= 0.0f) {
                 t.ai_state        = EnemyAiState::Chase;
-                t.attack_cooldown = 2.0f / diff_aggro;
+                t.attack_cooldown = 1.55f / diff_aggro;
             }
         } else if (sees_player) {
             t.ai_state = EnemyAiState::Chase;
             if (t.kind == CastKind::CandyCane) {
                 // Fast bouncy zigzag hopper chasing you around maze corners!
                 Vec3 zig = normalize_or(fdir + fside * (std::sin(sim_time * 4.8f + static_cast<f32>(i)) * 0.65f), fdir);
-                move_enemy_solid(t.pos, t.radius, zig * (6.2f * diff_aggro * kSimDt), active_colliders, false);
+                move_enemy_solid(t.pos, t.radius, zig * (6.8f * move_s * kSimDt), active_colliders, false);
             } else if (t.kind == CastKind::GigglyElf) {
                 // Nimble flanking strafer who pauses to toss Snowballs!
                 f32 side_sign = (i % 2 == 0) ? 1.0f : -1.0f;
-                Vec3 move = fside * (side_sign * 4.6f * std::cos(sim_time * 1.3f + static_cast<f32>(i)));
-                if (flat_d > 16.0f) move += fdir * 4.5f;
+                Vec3 move = fside * (side_sign * 4.8f * std::cos(sim_time * 1.3f + static_cast<f32>(i)));
+                if (flat_d > 16.0f) move += fdir * 5.0f;
                 else if (flat_d < 8.5f) move -= fdir * 3.5f;
-                move_enemy_solid(t.pos, t.radius, move * kSimDt, active_colliders, false);
-                if (t.attack_cooldown <= 0.0f && flat_d < 26.0f) {
-                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.40f;
+                move_enemy_solid(t.pos, t.radius, move * (move_s * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 34.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.40f * windup_inv;
                 }
             } else if (t.kind == CastKind::Penguin) {
-                move_enemy_solid(t.pos, t.radius, fdir * (4.2f * kSimDt), active_colliders, false);
-                if (t.attack_cooldown <= 0.0f && flat_d < 22.0f) {
-                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.45f;
+                move_enemy_solid(t.pos, t.radius, fdir * (4.8f * move_s * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 28.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.45f * windup_inv;
                 }
             } else if (t.kind == CastKind::Reindeer) {
-                move_enemy_solid(t.pos, t.radius, fdir * (5.2f * kSimDt), active_colliders, false);
-                if (t.attack_cooldown <= 0.0f && flat_d < 28.0f) {
-                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.55f;
+                move_enemy_solid(t.pos, t.radius, fdir * (5.8f * move_s * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 34.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.52f * windup_inv;
                 }
             } else if (t.kind == CastKind::PolarBear) {
-                if (flat_d > 7.0f) move_enemy_solid(t.pos, t.radius, fdir * (3.8f * kSimDt), active_colliders, false);
-                if (t.attack_cooldown <= 0.0f && flat_d < 26.0f) {
-                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.55f;
+                if (flat_d > 7.0f) move_enemy_solid(t.pos, t.radius, fdir * (4.4f * move_s * kSimDt), active_colliders, false);
+                if (t.attack_cooldown <= 0.0f && flat_d < 32.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.52f * windup_inv;
                 }
             } else if (t.kind == CastKind::NastyBird) {
-                Vec3 orbit = normalize_or(cross(dir_p, {0, 1, 0}), {1, 0, 0}) * 7.5f + dir_p * (dist_p > 18.0f ? 6.0f : -3.0f);
-                move_enemy_solid(t.pos, t.radius, orbit * kSimDt, active_colliders, true);
-                if (t.attack_cooldown <= 0.0f && dist_p < 36.0f) {
-                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.48f;
+                Vec3 orbit = normalize_or(cross(dir_p, {0, 1, 0}), {1, 0, 0}) * 7.8f + dir_p * (dist_p > 18.0f ? 6.8f : -3.0f);
+                move_enemy_solid(t.pos, t.radius, orbit * (move_s * kSimDt), active_colliders, true);
+                if (t.attack_cooldown <= 0.0f && dist_p < 50.0f) {
+                    t.ai_state = EnemyAiState::Windup; t.state_timer = 0.46f * windup_inv;
                 }
             }
         } else {
@@ -2790,7 +3044,7 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             gr.owner_id  = -1;
             gr.from_ally = true;
             if (projectiles.size() < 48u) projectiles.push_back(gr);
-            alert_nearby_guards(player_pos, 26.0f);  // Loud mortar thoomp!
+            alert_nearby_guards(player_pos, 34.0f);  // Loud mortar thoomp!
             add_rumble(0.45f, 0.30f);
             emit_sfx(SfxKind::WeaponConfettiGrenadeLaunch, muzzle, dir * 18.0f, 1.05f, 1.0f, true);
             last_pulse.start      = muzzle;
@@ -2805,9 +3059,9 @@ void GameWorld::step(const UnifiedInput& in, const Config& cfg) {
             f32 cd_sec = 0.14f, joy_dmg = 18.0f, splash_r = 0.0f, fx_ttl = 0.20f, noise_r = 0.0f;
             switch (active_weapon) {
                 case WeaponSlot::ChristmasFlute:       cd_sec = 0.14f; joy_dmg =  18.0f; splash_r = 1.5f; fx_ttl = 0.20f; noise_r =  0.0f; emit_sfx(SfxKind::WeaponFlute, muzzle, {}, 0.90f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
-                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; noise_r = 24.0f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
-                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; noise_r = 32.0f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
-                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 44.0f; --ammo_cream;    speed_warp = max_val(speed_warp, 0.72f); blast_kick = max_val(blast_kick, 1.00f); emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
+                case WeaponSlot::CandyThrower:         cd_sec = 0.14f; joy_dmg =  42.0f; splash_r = 0.0f; fx_ttl = 0.22f; noise_r = 30.0f; --ammo_candy;    emit_sfx(SfxKind::WeaponCandy, muzzle, {}, 0.92f, 1.0f, true, static_cast<u8>(tick_count & 3u)); break;
+                case WeaponSlot::PartyPopper:          cd_sec = 0.38f; joy_dmg =  92.0f; splash_r = 5.0f; fx_ttl = 0.34f; noise_r = 40.0f; --ammo_confetti; emit_sfx(SfxKind::WeaponPartyPopper, muzzle, {}, 1.15f, 1.0f, true); break;
+                case WeaponSlot::WhippedCreamLauncher: cd_sec = 0.58f; joy_dmg = 360.0f; splash_r = 9.0f; fx_ttl = 0.44f; noise_r = 52.0f; --ammo_cream;    speed_warp = max_val(speed_warp, 0.72f); blast_kick = max_val(blast_kick, 1.00f); emit_sfx(SfxKind::WeaponWhippedCreamBfg, muzzle, {}, 1.25f, 1.0f, true); break;
                 case WeaponSlot::ConfettiGrenadeLauncher: break;
             }
             if (noise_r > 0.0f) alert_nearby_guards(player_pos, noise_r);
@@ -4194,10 +4448,19 @@ void GameWorld::build_dynamic_mesh(
         if (key_collected[k]) continue;
         f32 dist = 0.0f;
         Vec3 cull_c = fps_key_spire ? (level.keys[k].pos + Vec3{0.0f, 5.0f, 0.0f}) : level.keys[k].pos;
-        if (!in_view(cull_c, fps_key_spire ? 13.0f : 3.2f, 240.0f, dist)) continue;
+        if (!in_view(cull_c, fps_key_spire ? 13.0f : 6.5f, 240.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 48.0f);
         f32 bob = std::sin(sim_time * 3.2f + static_cast<f32>(k)) * 0.25f;
-        sculpt_holiday_key(verts, indices, level.keys[k].color, level.keys[k].pos + Vec3{0.0f, bob, 0.0f}, sim_time * 2.2f, fps_key_spire);
+        Vec3 kpos = level.keys[k].pos + Vec3{0.0f, bob, 0.0f};
+        sculpt_holiday_key(verts, indices, level.keys[k].color, kpos, sim_time * 2.2f, fps_key_spire);
+        if (!fps_key_spire) {
+            Vec3 kcol = key_color_rgb(level.keys[k].color);
+            f32 hr = 3.2f + 0.55f * std::sin(sim_time * 3.6f + static_cast<f32>(k));
+            f32 ang = sim_time * 1.4f;
+            Vec3 ar{std::cos(ang), 0.0f, -std::sin(ang)};
+            mesh_add_torus_ring(verts, indices, kpos, {1, 0, 0}, {0, 0, 1}, hr, 0.14f, 18, 5, kcol, MAT_ORNAMENT_BRASS, 5.4f);
+            mesh_add_torus_ring(verts, indices, kpos, ar, {0, 1, 0}, hr * 0.84f, 0.11f, 16, 4, kcol, MAT_ORNAMENT_BRASS, 4.8f);
+        }
     }
     for (std::size_t d = 0; world_collapse_t() < 0.10f && d < level.locked_doors.size() && d < door_open_t.size(); ++d) {
         if (door_open_t[d] >= 0.99f) continue;
@@ -4209,6 +4472,39 @@ void GameWorld::build_dynamic_mesh(
         if (!in_view((mn + mx) * 0.5f, length(mx - mn) * 0.5f + 1.5f, 195.0f, dist)) continue;
         ScopedMeshLod lod(dist >= 34.0f);
         sculpt_locked_door(verts, indices, mn, mx, ld.color, sim_time);
+    }
+
+    // 1D-2. 6DoF 3D Guide Pulse: sweeping wave of holographic chevron rings & forward cones along first 6 BFS segments!
+    if (level.mode == LevelMode::Flight6DoF && !level.is_pacman_secret &&
+        guide_pulse_timer > 0.0f && guide_path.size() >= 2u) {
+        const f32 fade = clamp_val(guide_pulse_timer / 1.5f, 0.0f, 1.0f);
+        const std::size_t seg_count = min_val(guide_path.size() - 1u, static_cast<std::size_t>(6u));
+        const std::size_t v_start = verts.size();
+        for (std::size_t s = 0; s < seg_count; ++s) {
+            Vec3 a = guide_path[s];
+            Vec3 b = guide_path[s + 1u];
+            Vec3 seg = b - a;
+            f32 slen = length(seg);
+            if (slen < 1.0f) continue;
+            Vec3 dir = seg * (1.0f / slen);
+            Vec3 ref = (std::fabs(dir.y) < 0.85f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+            Vec3 ar  = normalize_or(cross(ref, dir), {1.0f, 0.0f, 0.0f});
+            Vec3 au  = normalize_or(cross(dir, ar),  {0.0f, 1.0f, 0.0f});
+            static constexpr f32 kFracs[2] = {0.36f, 0.72f};
+            for (int fi = 0; fi < 2; ++fi) {
+                Vec3 p = a + seg * kFracs[fi];
+                f32 dist = 0.0f;
+                if (length_sq(p - cam_pos) < 4.5f * 4.5f) continue;
+                if (!in_view(p, 3.2f, 220.0f, dist)) continue;
+                f32 phase = static_cast<f32>(s) * 2.0f + static_cast<f32>(fi);
+                f32 wave  = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(sim_time * 6.5f - phase * 0.95f));
+                f32 em    = (2.8f + 4.4f * wave) * fade;
+                Vec3 col  = lerp(guide_color, {1.0f, 1.0f, 1.0f}, wave * 0.34f) * (0.45f + 0.55f * fade);
+                mesh_add_torus_ring(verts, indices, p, ar, au, 2.3f * (0.85f + 0.20f * wave), 0.16f, 14, 4, col, MAT_ORNAMENT_BRASS, em);
+                mesh_add_cylinder(verts, indices, p - dir * 0.8f, p + dir * 2.1f, 0.95f, 0.0f, 8, col, MAT_ORNAMENT_BRASS, em * 1.15f, -2.0f);
+            }
+        }
+        for (std::size_t vi = v_start; vi < verts.size(); ++vi) verts[vi].rough_hint = -2.0f;
     }
 
     // 1E. M5/M10.3 Doom & Duke-3D Interactive Toys: Jump-Pads, Elevators, Cracked Walls, Explosive Barrels & Swirling Teleporters!

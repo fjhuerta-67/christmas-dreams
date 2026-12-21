@@ -58,6 +58,7 @@ void process_android_input(AndroidApp* app, AInputQueue* q, const PlatformWindow
     pin.req_belt_tap          = -1;
     pin.req_zoom_cycle        = false;
     pin.req_toggle_map        = false;
+    pin.req_guide_ping        = false;
     pin.req_toggle_camera     = false;
     pin.req_secret_credits    = false;
     pin.menu_ev               = MenuEvents{};
@@ -169,7 +170,7 @@ void process_android_input(AndroidApp* app, AInputQueue* q, const PlatformWindow
             else if (kc == AKEYCODE_BUTTON_Y)            { pin.pad_y = down; if (down) pin.req_weapon_delta += 1; handled = 1; }
             else if (kc == AKEYCODE_BUTTON_L1)           { pin.pad_lb = down; if (down) pin.pad_lb_edge = true; handled = 1; }
             else if (kc == AKEYCODE_BUTTON_R1)           { pin.pad_rb = down; if (down) pin.pad_rb_edge = true; handled = 1; }
-            else if (kc == AKEYCODE_DPAD_UP && down)     { pin.menu_ev.nav_up = true; handled = 1; }
+            else if (kc == AKEYCODE_DPAD_UP && down)     { pin.menu_ev.nav_up = true; pin.req_guide_ping = true; handled = 1; }
             else if (kc == AKEYCODE_DPAD_DOWN && down)   { pin.menu_ev.nav_down = true; pin.req_belt_use = true; handled = 1; }
             else if (kc == AKEYCODE_DPAD_LEFT && down)   { pin.menu_ev.nav_left = true; pin.req_belt_cycle -= 1; handled = 1; }
             else if (kc == AKEYCODE_DPAD_RIGHT && down)  { pin.menu_ev.nav_right = true; pin.req_belt_cycle += 1; handled = 1; }
@@ -340,6 +341,9 @@ void android_game_thread(AndroidApp* app) {
             }
 
             if (!ui_state.menu_open && ui_state.cutscene == CutsceneMode::None) {
+                if (pin.req_guide_ping && world.level.mode == LevelMode::Flight6DoF && !world.level.is_pacman_secret) {
+                    world.trigger_dof6_guide_pulse();
+                }
                 if (pin.req_toggle_camera) {
                     cfg.third_person = !cfg.third_person;
                     world.set_third_person(cfg.third_person, true);
@@ -369,6 +373,7 @@ void android_game_thread(AndroidApp* app) {
                 uin.jump          = app->touch_jump || pin.pad_a;
                 uin.crouch        = pin.pad_b;
                 uin.sprint_boost  = (std::fabs(uin.move_fwd) > 0.85f) || pin.pad_l3;
+                uin.level_horizon = (world.level.mode == LevelMode::Flight6DoF && pin.pad_lb && pin.pad_rb);
                 uin.fire_pulse    = app->touch_fire || (pin.pad_rt > 0.25f);
                 uin.zoom_hold     = (pin.pad_lt > 0.25f);
                 uin.tickle_press  = app->touch_fire || app->touch_jump || pin.pad_a;

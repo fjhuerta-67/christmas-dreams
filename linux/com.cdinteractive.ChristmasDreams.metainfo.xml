@@ -27,6 +27,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.12" date="2026-12-21">
+      <description>
+        <p>Overhauled the Win32 gamepad stack for ROG Xbox Ally (stopped dead/noisy XI14 P1 slots from hijacking active controllers, added xinput9_1_0 fallback, subscribed to Windows.Gaming.Input GamepadAdded/Removed with an agile handler, added dynamic Raw Input HID via hid.dll, polled all 16 WinMM slots unconditionally, updated Controls profile display to KEYBOARD + PAD (AUTO), and added a live gamepad diagnostic line). Upgraded 6DoF levels (L3, L5, L8) with tighter mazes, distinct per-deck colors/materials, emerald UP vs. amber DOWN shaft double-halos, glowing torus door frames, subway-style colored door guide stripes, per-deck 3D slice automap with [D4-D1] stack, on-demand and auto-lost 3D Guide Pulse (P / D-Pad Up), subtle horizon roll ticks, and LB+RB quick-level. Raised enemy difficulty and aggression across all 4 tiers while preserving quiet-Flute stealth and zero instant spawn rushes.</p>
+      </description>
+    </release>
     <release version="1.0.11" date="2026-12-20">
       <description>
         <p>Converted allies no longer shoot AllySparkle bolts (they celebrate and follow gently instead), and in-flight hostile projectiles from a newly converted enemy are immediately cleared and hidden. Classic Doom-style cross-species infighting between unconverted enemies remains active.</p>

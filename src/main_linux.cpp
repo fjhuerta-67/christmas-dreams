@@ -268,6 +268,9 @@ int main(int argc, char** argv) {
                 const bool in_pm = (world.party.role != PartyRole::Off);
                 world.scoreboard_open = in_pm && pin.is_bound_down(CdKey::Tab);
                 if (pin.req_toggle_map) world.automap_open = !world.automap_open;
+                if (pin.req_guide_ping && world.level.mode == LevelMode::Flight6DoF && !world.level.is_pacman_secret) {
+                    world.trigger_dof6_guide_pulse();
+                }
                 if (pin.req_toggle_camera) {
                     cfg.third_person = !cfg.third_person;
                     world.set_third_person(cfg.third_person, true);
@@ -348,7 +351,8 @@ int main(int argc, char** argv) {
                     uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(CdKey::C) || pin.pad_b;
                     uin.jetpack       = pin.is_bound_down(CdKey::J);
                     uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost) || pin.pad_l3;
-                    uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
+                    uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl) ||
+                                        (world.level.mode == LevelMode::Flight6DoF && pin.pad_lb && pin.pad_rb);
                     uin.fire_pulse    = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || (pin.pad_rt > 0.25f);
                     uin.zoom_hold     = (pin.mouse_locked && pin.is_bound_down(CdKey::MouseRight)) || (pin.pad_lt > 0.25f);
                     uin.tickle_press  = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || pin.is_bound_down(CdKey::Space) || pin.is_bound_down(CdKey::E) || (pin.pad_rt > 0.25f) || pin.pad_a || pin.pad_x;

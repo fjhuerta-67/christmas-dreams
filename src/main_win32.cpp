@@ -283,12 +283,17 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
                 if (pin.req_toggle_map) {
                     world.automap_open = !world.automap_open;
                 }
+                bool guide_fired = false;
+                if (pin.req_guide_ping && world.level.mode == LevelMode::Flight6DoF && !world.level.is_pacman_secret) {
+                    world.trigger_dof6_guide_pulse();
+                    guide_fired = true;
+                }
                 if (pin.req_toggle_camera) {
                     cfg.third_person = !cfg.third_person;
                     world.set_third_person(cfg.third_person, true);
                     save_config("config.ini", cfg);
                 }
-                if (pin.req_fx_toggle != 0u) {
+                if (pin.req_fx_toggle != 0u && !(guide_fired && pin.req_fx_toggle == 8u)) {
                     if (cfg.dev_mode_unlocked) {
                         world.toggle_special_fx(pin.req_fx_toggle);
                     } else {
@@ -356,7 +361,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
                     uin.crouch        = pin.is_bound_down(cfg.binds.crouch_down) || pin.is_bound_down(KeyCode::C) || pin.pad_b;
                     uin.jetpack       = pin.is_bound_down(KeyCode::J);
                     uin.sprint_boost  = pin.is_bound_down(cfg.binds.sprint_boost) || pin.pad_l3;
-                    uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl);
+                    uin.level_horizon = pin.is_bound_down(cfg.binds.horizon_lvl) ||
+                                        (world.level.mode == LevelMode::Flight6DoF && pin.pad_lb && pin.pad_rb);
                     uin.fire_pulse    = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || (pin.pad_rt > 0.25f);
                     uin.zoom_hold     = (pin.mouse_locked && pin.is_bound_down(KeyCode::MouseRight)) || (pin.pad_lt > 0.25f);
                     uin.tickle_press  = (pin.mouse_locked && pin.is_bound_down(cfg.binds.fire)) || pin.is_bound_down(KeyCode::Space) || pin.is_bound_down(KeyCode::E) || (pin.pad_rt > 0.25f) || pin.pad_a || pin.pad_x;
@@ -521,7 +527,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         SceneUniforms uniforms{};
         world.fill_scene_uniforms(cfg, cam_pos, cam_rot, aspect, true, renderer.output_mode, uniforms);
         world.build_dynamic_mesh(cam_pos, cam_rot, dyn_verts, dyn_indices, alpha);
-        build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts, audio.output_mode_label(), pin.pad_connected ? pin.pad_label : nullptr);
+        build_hud_and_menu_ui(world, cfg, ui_state, aspect, display_fps, renderer.output_mode_label(), ui_verts, audio.output_mode_label(), pin.pad_connected ? pin.pad_label : nullptr, pin.pad_diag[0] ? pin.pad_diag : nullptr);
         renderer.draw_frame(win, cfg, uniforms, dyn_verts, dyn_indices, ui_verts);
         win.resized = false;
 

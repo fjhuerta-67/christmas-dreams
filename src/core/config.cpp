@@ -18,12 +18,12 @@ f32 treat_jar_invincibility_sec(DifficultyLevel d) {
 
 f32 nibble_damage_scale(DifficultyLevel d) {
     switch (d) {
-        case DifficultyLevel::CozyCocoa:     return 0.65f;
-        case DifficultyLevel::FestiveBaker:  return 1.00f;
-        case DifficultyLevel::BlizzardBlitz: return 1.35f;
-        case DifficultyLevel::SantasOven:    return 1.75f;
+        case DifficultyLevel::CozyCocoa:     return 0.85f;
+        case DifficultyLevel::FestiveBaker:  return 1.25f;
+        case DifficultyLevel::BlizzardBlitz: return 1.65f;
+        case DifficultyLevel::SantasOven:    return 2.15f;
     }
-    return 1.00f;
+    return 1.25f;
 }
 
 const char* difficulty_label(DifficultyLevel d) {

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include "core/jobs.h"
 #include "core/rng.h"
 
@@ -2224,14 +2225,11 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     const Vec3 col_snow  = {0.90f, 0.95f, 1.00f};
     const Vec3 col_ice   = {0.42f, 0.78f, 0.98f};
     const Vec3 col_gold  = {1.00f, 0.84f, 0.26f};
-    const Vec3 col_cyan  = {0.24f, 0.96f, 1.00f};
     const Vec3 col_pink  = {1.00f, 0.30f, 0.88f};
 
     // Distinct per-level palette, material & verticality personality (L3, L5, L8 never look or fly the same!)
-    Vec3 wall_col   = (lvl == 5u) ? Vec3{0.28f, 0.20f, 0.78f} : (lvl == 8u ? Vec3{0.18f, 0.30f, 0.62f} : col_ice);
-    Vec3 rib_col    = (lvl == 5u) ? col_pink : (lvl == 8u ? col_gold : col_snow);
-    Vec3 beacon_col = (lvl == 5u) ? col_cyan : (lvl == 8u ? col_pink : col_gold);
-    MaterialId wall_mat = (lvl == 5u) ? MAT_TOY_ENAMEL : MAT_GLACIAL_ICE;
+    Vec3 wall_col = (lvl == 5u) ? Vec3{0.28f, 0.20f, 0.78f} : (lvl == 8u ? Vec3{0.18f, 0.30f, 0.62f} : col_ice);
+    Vec3 rib_col  = (lvl == 5u) ? col_pink : (lvl == 8u ? col_gold : col_snow);
 
     // 7 x 4 x 11 3D Voxel Grid (cell = 24m -> roomy 24m flight shafts, zero wide-open rectangular halls!)
     constexpr int kNX = 7, kNY = 4, kNZ = 11;
@@ -2342,7 +2340,7 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     // Force an immediate side-bend right out of spawn so (3,1,8) stays solid rock!
     int first_x = (lvl == 5u) ? 4 : 2;
     open[first_x][1][9] = true;
-    carve_3d_region(first_x, 1, 9, 0, kNX - 1, 6, 10, 32, vert_bias);
+    carve_3d_region(first_x, 1, 9, 0, kNX - 1, 6, 10, 20, vert_bias);
     // Guarantee dramatic vertical elevator shaft in Band 0 (all 4 vertical floors y=0..3!) + connection to Red Gate!
     int shaft0_x = (lvl == 5u) ? 5 : 1;
     for (int y = 0; y < kNY; ++y) open[shaft0_x][y][7] = true;
@@ -2369,7 +2367,7 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         open[g1x][g1y][4] = true;
         open[b1_xmax][g1y][4] = true;
     }
-    carve_3d_region(b1_entry_x, g1y, 4, 0, b1_xmax, 3, 4, 24, vert_bias);
+    carve_3d_region(b1_entry_x, g1y, 4, 0, b1_xmax, 3, 4, 14, vert_bias);
     // Carve an iconic 2x2x2 Enclosed Crystal Reactor Atrium in the heart of Band 1 (tension -> reveal -> tighten!)
     for (int ax = 2; ax <= 3; ++ax) {
         for (int ay = 1; ay <= 2; ++ay) {
@@ -2414,6 +2412,25 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     }
     tunnel_connect(g2_eff_x, g2y, 1, 3, 1, 1);
 
+    // Export voxel occupancy for 3D per-cell fog-of-war, Guide Pulse BFS & per-deck slice automap.
+    for (int z = 0; z < kNZ; ++z) {
+        for (int y = 0; y < kNY; ++y) {
+            for (int x = 0; x < kNX; ++x) {
+                out.dof6_open[LevelData::dof6_idx(x, y, z)] = open[x][y][z] ? 1u : 0u;
+            }
+        }
+    }
+
+    const MaterialId deck_mat[4] = {
+        (lvl == 5u) ? MAT_TOY_ENAMEL  : MAT_GLACIAL_ICE,  // Deck 1: Sapphire Ice/Enamel
+        (lvl == 8u) ? MAT_GLACIAL_ICE : MAT_TOY_ENAMEL,   // Deck 2: Mint Enamel/Ice
+        MAT_GINGERBREAD,                                  // Deck 3: Warm Gold Gingerbread
+        MAT_VELVET_WOOL,                                  // Deck 4: Royal Magenta Velvet
+    };
+    auto deck_wall_col = [&](int y) -> Vec3 {
+        return lerp(wall_col, dof6_deck_color(y) * 0.72f, 0.68f);
+    };
+
     // 1. WATERTIGHT 6-FACE OUTER ROCK/ICE SHELL (Zero leaks in 3D space!)
     out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, {hx + 4.0f, -hy, hz + 4.0f}});
     out.colliders.push_back({{-hx - 4.0f,  hy,        -hz - 4.0f}, {hx + 4.0f,  hy + 4.0f, hz + 4.0f}});
@@ -2421,13 +2438,19 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
     out.colliders.push_back({{ hx,        -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, hz + 4.0f}});
     out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f, -hz - 4.0f}, { hx + 4.0f, hy + 4.0f, -hz}});
     out.colliders.push_back({{-hx - 4.0f, -hy - 4.0f,  hz},        { hx + 4.0f, hy + 4.0f,  hz + 4.0f}});
-    // Visible inner skin on outer shell walls where open cells touch the grid boundary!
+    // Visible inner skin on outer shell walls (split into 4 deck bands so boundary walls match deck identity!)
     mesh_add_box(out.vertices, out.indices, {-hx, -hy - 1.5f, -hz}, {hx, -hy, hz}, col_snow, MAT_POWDER_SNOW);
-    mesh_add_box(out.vertices, out.indices, {-hx,  hy,        -hz}, {hx,  hy + 1.5f, hz}, wall_col * 0.72f, wall_mat);
-    mesh_add_box(out.vertices, out.indices, {-hx - 1.5f, -hy, -hz}, {-hx, hy, hz}, wall_col, wall_mat);
-    mesh_add_box(out.vertices, out.indices, { hx,        -hy, -hz}, { hx + 1.5f, hy, hz}, wall_col, wall_mat);
-    mesh_add_box(out.vertices, out.indices, {-hx, -hy, -hz - 1.5f}, {hx, hy, -hz}, wall_col, wall_mat);
-    mesh_add_box(out.vertices, out.indices, {-hx, -hy,  hz},        {hx, hy,  hz + 1.5f}, wall_col, wall_mat);
+    mesh_add_box(out.vertices, out.indices, {-hx,  hy,        -hz}, {hx,  hy + 1.5f, hz}, {0.06f, 0.08f, 0.16f}, MAT_VELVET_WOOL);
+    for (int y = 0; y < kNY; ++y) {
+        f32 y0 = -hy + static_cast<f32>(y) * kCell;
+        f32 y1 = y0 + kCell;
+        Vec3 dc = deck_wall_col(y);
+        MaterialId dm = deck_mat[y];
+        mesh_add_box(out.vertices, out.indices, {-hx - 1.5f, y0, -hz}, {-hx, y1, hz}, dc, dm);
+        mesh_add_box(out.vertices, out.indices, { hx,        y0, -hz}, { hx + 1.5f, y1, hz}, dc, dm);
+        mesh_add_box(out.vertices, out.indices, {-hx, y0, -hz - 1.5f}, {hx, y1, -hz}, dc, dm);
+        mesh_add_box(out.vertices, out.indices, {-hx, y0,  hz},        {hx, y1,  hz + 1.5f}, dc, dm);
+    }
 
     // 2. X-RUN MERGED SOLID VOXEL CAVERN WALLS (Emits ONLY solid rock cells adjacent to carved tunnels!)
     auto has_open_neighbor = [&](int x, int y, int z) -> bool {
@@ -2440,26 +2463,21 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         }
         return false;
     };
-    const Vec3 tier_tint[4] = {
-        {0.18f, 0.56f, 1.00f},  // Floor 0 (Deep Abyss): Sapphire Blue
-        {0.22f, 0.96f, 1.00f},  // Floor 1 (Mid-Low): Polar Cyan
-        {1.00f, 0.82f, 0.22f},  // Floor 2 (Mid-High): Warm Gold
-        {1.00f, 0.28f, 0.90f},  // Floor 3 (High Crown): Aurora Magenta
-    };
     for (int z = 0; z < kNZ; ++z) {
         for (int y = 0; y < kNY; ++y) {
             int x = 0;
+            Vec3 bcol = deck_wall_col(y);
+            MaterialId bmat = deck_mat[y];
             while (x < kNX) {
                 if (open[x][y][z] || !has_open_neighbor(x, y, z)) { ++x; continue; }
                 int x0 = x;
                 while (x + 1 < kNX && !open[x + 1][y][z] && has_open_neighbor(x + 1, y, z)) ++x;
                 Vec3 c0 = c_center(x0, y, z);
                 Vec3 c1 = c_center(x,  y, z);
-                Vec3 bcol = lerp(wall_col, tier_tint[y] * 0.65f, 0.22f);
                 add_solid_box(out,
                               {c0.x - kHalf, c0.y - kHalf, c0.z - kHalf},
                               {c1.x + kHalf, c1.y + kHalf, c1.z + kHalf},
-                              bcol, wall_mat, 0.0f, true);
+                              bcol, bmat, 0.0f, true);
                 ++x;
             }
         }
@@ -2473,26 +2491,42 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
                 if (!open[x][y][z]) continue;
                 open_list.push_back({x, y, z});
                 Vec3 c = c_center(x, y, z);
-                Vec3 tc = tier_tint[y];
+                Vec3 tc = dof6_deck_color(y);
 
-                // Distinct Floor-vs-Ceiling orientation strips so you read UP vs DOWN even when flying upside-down!
-                // Solid floor below -> bright white snowy floor-pad + twin cyan/tier guide rails!
+                // Distinct Floor-vs-Ceiling contrast so UP vs DOWN reads instantaneously even upside-down!
+                // Solid floor below -> bright white snowy deck pad + glowing dual rails!
                 if (y == 0 || !open[x][y - 1][z]) {
-                    mesh_add_box(out.vertices, out.indices, {c.x - 9.5f, c.y - kHalf + 0.05f, c.z - 9.5f},
-                                 {c.x + 9.5f, c.y - kHalf + 0.55f, c.z + 9.5f}, col_snow, MAT_POWDER_SNOW);
-                    mesh_add_box(out.vertices, out.indices, {c.x - 10.2f, c.y - kHalf + 0.55f, c.z - 1.1f},
-                                 {c.x + 10.2f, c.y - kHalf + 1.05f, c.z + 1.1f}, tc, MAT_ORNAMENT_BRASS, 2.8f);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 10.4f, c.y - kHalf + 0.05f, c.z - 10.4f},
+                                 {c.x + 10.4f, c.y - kHalf + 0.55f, c.z + 10.4f}, col_snow, MAT_POWDER_SNOW);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 4.4f, c.y - kHalf + 0.55f, c.z - 10.6f},
+                                 {c.x - 3.3f, c.y - kHalf + 1.05f, c.z + 10.6f}, tc, MAT_ORNAMENT_BRASS, 3.2f);
+                    mesh_add_box(out.vertices, out.indices, {c.x + 3.3f, c.y - kHalf + 0.55f, c.z - 10.6f},
+                                 {c.x + 4.4f, c.y - kHalf + 1.05f, c.z + 10.6f}, tc, MAT_ORNAMENT_BRASS, 3.2f);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 10.6f, c.y - kHalf + 0.55f, c.z - 0.65f},
+                                 {c.x + 10.6f, c.y - kHalf + 0.95f, c.z + 0.65f}, tc * 0.9f, MAT_ORNAMENT_BRASS, 2.4f);
                 }
-                // Solid ceiling above -> sweeping curved barrel-vault crystal ceiling arch ribs (unmistakably CEILING!)
+                // Solid ceiling above -> dark midnight overhead panel + bright gold-lit vault arch ribs!
                 if (y == kNY - 1 || !open[x][y + 1][z]) {
-                    add_vault_arch_rib(out, {c.x, c.y + kHalf - 5.2f, c.z}, {1, 0, 0}, {0, 0, 1}, kHalf - 0.45f, 5.0f, 0.95f, 0.52f, 8, rib_col, wall_mat, 0.35f);
+                    mesh_add_box(out.vertices, out.indices, {c.x - 11.4f, c.y + kHalf - 0.42f, c.z - 11.4f},
+                                 {c.x + 11.4f, c.y + kHalf - 0.04f, c.z + 11.4f}, {0.05f, 0.07f, 0.14f}, MAT_VELVET_WOOL);
+                    add_vault_arch_rib(out, {c.x, c.y + kHalf - 5.2f, c.z}, {1, 0, 0}, {0, 0, 1}, kHalf - 0.45f, 5.0f, 0.95f, 0.52f, 8, lerp(rib_col, col_gold, 0.55f), MAT_ORNAMENT_BRASS, 1.35f);
                     mesh_add_box(out.vertices, out.indices, {c.x - 2.6f, c.y + kHalf - 1.45f, c.z - 2.6f},
-                                 {c.x + 2.6f, c.y + kHalf - 0.9f, c.z + 2.6f}, col_gold, MAT_ORNAMENT_BRASS, 4.4f);
+                                 {c.x + 2.6f, c.y + kHalf - 0.90f, c.z + 2.6f}, col_gold, MAT_ORNAMENT_BRASS, 4.8f);
                 }
-                // VERTICAL ELEVATOR SHAFT PORTAL RING wherever open cell connects straight UP!
+                // Distinct UP (emerald-cyan funnel) vs DOWN (amber-orange funnel) vertical shaft double-halos!
                 if (y + 1 < kNY && open[x][y + 1][z]) {
-                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y + kHalf, c.z}, {1, 0, 0}, {0, 0, 1},
-                                        9.8f, 0.42f, 20, 6, beacon_col, MAT_ORNAMENT_BRASS, 4.8f);
+                    const Vec3 up_col{0.18f, 1.00f, 0.66f};
+                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y + kHalf - 1.90f, c.z}, {1, 0, 0}, {0, 0, 1},
+                                        10.1f, 0.30f, 20, 6, up_col, MAT_ORNAMENT_BRASS, 4.2f);
+                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y + kHalf - 0.45f, c.z}, {1, 0, 0}, {0, 0, 1},
+                                        8.8f, 0.42f, 20, 6, up_col, MAT_ORNAMENT_BRASS, 5.4f);
+                }
+                if (y > 0 && open[x][y - 1][z]) {
+                    const Vec3 dn_col{1.00f, 0.52f, 0.12f};
+                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y - kHalf + 1.90f, c.z}, {1, 0, 0}, {0, 0, 1},
+                                        10.1f, 0.30f, 20, 6, dn_col, MAT_ORNAMENT_BRASS, 4.2f);
+                    mesh_add_torus_ring(out.vertices, out.indices, {c.x, c.y - kHalf + 0.45f, c.z}, {1, 0, 0}, {0, 0, 1},
+                                        8.8f, 0.42f, 20, 6, dn_col, MAT_ORNAMENT_BRASS, 5.4f);
                 }
                 // Warm interior cavern light + corner Christmas ornaments/garlands (off center flight tube!)
                 if (((x + y + z) & 1) == 0) {
@@ -2523,6 +2557,117 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
         }
     }
 
+    // 3B. GLOWING COLORED TORUS FRAMES ON BOTH SIDES OF EVERY LOCKED 6DoF IRIS DOOR!
+    for (const auto& ld : out.locked_doors) {
+        Vec3 dc = (ld.closed_box.min + ld.closed_box.max) * 0.5f;
+        Vec3 dcol = key_color_rgb(ld.color);
+        bool z_thin = (ld.closed_box.max.x - ld.closed_box.min.x) > (ld.closed_box.max.z - ld.closed_box.min.z);
+        if (z_thin) {
+            mesh_add_torus_ring(out.vertices, out.indices, dc + Vec3{0.0f, 0.0f, -2.1f}, {1, 0, 0}, {0, 1, 0},
+                                10.6f, 0.46f, 24, 6, dcol, MAT_ORNAMENT_BRASS, 5.5f);
+            mesh_add_torus_ring(out.vertices, out.indices, dc + Vec3{0.0f, 0.0f,  2.1f}, {1, 0, 0}, {0, 1, 0},
+                                10.6f, 0.46f, 24, 6, dcol, MAT_ORNAMENT_BRASS, 5.5f);
+            add_light(out, dc + Vec3{0.0f, 0.0f, 5.0f}, 44.0f, dcol, 30.0f);
+        } else {
+            mesh_add_torus_ring(out.vertices, out.indices, dc + Vec3{-2.1f, 0.0f, 0.0f}, {0, 0, 1}, {0, 1, 0},
+                                10.6f, 0.46f, 24, 6, dcol, MAT_ORNAMENT_BRASS, 5.5f);
+            mesh_add_torus_ring(out.vertices, out.indices, dc + Vec3{ 2.1f, 0.0f, 0.0f}, {0, 0, 1}, {0, 1, 0},
+                                10.6f, 0.46f, 24, 6, dcol, MAT_ORNAMENT_BRASS, 5.5f);
+            add_light(out, dc + Vec3{-5.0f, 0.0f, 0.0f}, 44.0f, dcol, 30.0f);
+        }
+    }
+
+    // 3C. SUBWAY-STYLE COLORED DOOR GUIDE STRIPES (reverse 3D BFS pointing every cell toward each locked door!)
+    auto add_door_subway_stripes = [&](int tx, int ty, int tz, int x0, int x1, int z0, int z1, KeyColor kc, f32 lane_off, Vec3 door_hint_dir) {
+        if (!in_grid(tx, ty, tz) || !open[tx][ty][tz]) return;
+        static constexpr int kDx[6] = {1, -1, 0, 0, 0, 0};
+        static constexpr int kDy[6] = {0, 0, 1, -1, 0, 0};
+        static constexpr int kDz[6] = {0, 0, 0, 0, 1, -1};
+        static constexpr int kOpp[6] = {1, 0, 3, 2, 5, 4};
+        i8 pdir[kNX][kNY][kNZ];
+        std::memset(pdir, -1, sizeof(pdir));
+        pdir[tx][ty][tz] = 6;  // root
+        std::vector<Cell3> q;
+        q.push_back({tx, ty, tz});
+        for (std::size_t h = 0; h < q.size(); ++h) {
+            Cell3 cur = q[h];
+            for (int d = 0; d < 6; ++d) {
+                int nx = cur.x + kDx[d], ny = cur.y + kDy[d], nz = cur.z + kDz[d];
+                if (nx < x0 || nx > x1 || ny < 0 || ny >= kNY || nz < z0 || nz > z1) continue;
+                if (!open[nx][ny][nz] || pdir[nx][ny][nz] >= 0) continue;
+                pdir[nx][ny][nz] = static_cast<i8>(kOpp[d]);
+                q.push_back({nx, ny, nz});
+            }
+        }
+        const Vec3 scol = key_color_rgb(kc);
+        const f32 wpos = kHalf - 0.55f;
+        auto is_solid = [&](int x, int y, int z) -> bool {
+            return !in_grid(x, y, z) || !open[x][y][z];
+        };
+        auto emit_stripe = [&](const Vec3& p0, const Vec3& p1, const Vec3& dir) {
+            Vec3 mn{min_val(p0.x, p1.x) - 0.24f, min_val(p0.y, p1.y) - 0.28f, min_val(p0.z, p1.z) - 0.24f};
+            Vec3 mx{max_val(p0.x, p1.x) + 0.24f, max_val(p0.y, p1.y) + 0.28f, max_val(p0.z, p1.z) + 0.24f};
+            mesh_add_box(out.vertices, out.indices, mn, mx, scol, MAT_ORNAMENT_BRASS, 3.8f);
+            Vec3 base = p1 - dir * 2.2f;
+            Vec3 tip  = p1 + dir * 0.4f;
+            mesh_add_cylinder(out.vertices, out.indices, base, tip, 0.78f, 0.0f, 6, scol, MAT_ORNAMENT_BRASS, 5.2f);
+        };
+        for (const auto& cell : q) {
+            i8 pd = pdir[cell.x][cell.y][cell.z];
+            Vec3 dir = (pd == 6) ? door_hint_dir : Vec3{static_cast<f32>(kDx[pd]), static_cast<f32>(kDy[pd]), static_cast<f32>(kDz[pd])};
+            Vec3 c = c_center(cell.x, cell.y, cell.z);
+            bool placed = false;
+            if (std::fabs(dir.x) > 0.5f) {
+                for (int s : {-1, 1}) {
+                    if (!is_solid(cell.x, cell.y, cell.z + s)) continue;
+                    Vec3 off{0.0f, lane_off, static_cast<f32>(s) * wpos};
+                    emit_stripe(c + off - dir * 8.2f, c + off + dir * 8.8f, dir);
+                    placed = true;
+                }
+                if (!placed) {
+                    int sy = is_solid(cell.x, cell.y - 1, cell.z) ? -1 : (is_solid(cell.x, cell.y + 1, cell.z) ? 1 : 0);
+                    if (sy != 0) {
+                        Vec3 off{0.0f, static_cast<f32>(sy) * (kHalf - 0.85f), lane_off};
+                        emit_stripe(c + off - dir * 8.2f, c + off + dir * 8.8f, dir);
+                    }
+                }
+            } else if (std::fabs(dir.z) > 0.5f) {
+                for (int s : {-1, 1}) {
+                    if (!is_solid(cell.x + s, cell.y, cell.z)) continue;
+                    Vec3 off{static_cast<f32>(s) * wpos, lane_off, 0.0f};
+                    emit_stripe(c + off - dir * 8.2f, c + off + dir * 8.8f, dir);
+                    placed = true;
+                }
+                if (!placed) {
+                    int sy = is_solid(cell.x, cell.y - 1, cell.z) ? -1 : (is_solid(cell.x, cell.y + 1, cell.z) ? 1 : 0);
+                    if (sy != 0) {
+                        Vec3 off{lane_off, static_cast<f32>(sy) * (kHalf - 0.85f), 0.0f};
+                        emit_stripe(c + off - dir * 8.2f, c + off + dir * 8.8f, dir);
+                    }
+                }
+            } else if (std::fabs(dir.y) > 0.5f) {
+                for (int s : {-1, 1}) {
+                    if (is_solid(cell.x + s, cell.y, cell.z)) {
+                        Vec3 off{static_cast<f32>(s) * wpos, 0.0f, lane_off};
+                        emit_stripe(c + off - dir * 7.8f, c + off + dir * 8.4f, dir);
+                        break;
+                    }
+                    if (is_solid(cell.x, cell.y, cell.z + s)) {
+                        Vec3 off{lane_off, 0.0f, static_cast<f32>(s) * wpos};
+                        emit_stripe(c + off - dir * 7.8f, c + off + dir * 8.4f, dir);
+                        break;
+                    }
+                }
+            }
+        }
+    };
+    add_door_subway_stripes(g1x, g1y, 6, 0, kNX - 1, 6, 10, KeyColor::PeppermintRed, -2.4f, {0.0f, 0.0f, -1.0f});
+    add_door_subway_stripes(g2_eff_x, g2y, 3, 0, b1_xmax, 3, 4,
+                            three_sky_keys ? KeyColor::GoldenStar : KeyColor::GlacierBlue, -2.4f, {0.0f, 0.0f, -1.0f});
+    if (three_sky_keys) {
+        add_door_subway_stripes(4, 2, 3, 0, b1_xmax, 3, 4, KeyColor::GlacierBlue, 2.4f, {1.0f, 0.0f, 0.0f});
+    }
+
     // 4. MAP PIECE REACTOR CORE inside the Vaulted North Sanctum!
     Vec3 mp = c_center(3, 1, 0) + Vec3{0.0f, kHalf, 0.0f};
     mesh_add_torus_ring(out.vertices, out.indices, mp, {1, 0, 0}, {0, 1, 0}, 7.2f, 0.36f, 22, 7, col_pink, MAT_ORNAMENT_BRASS, 5.4f);
@@ -2534,11 +2679,12 @@ void generate_6dof_megamap(u32 lvl, Rng& rng, LevelData& out) {
 
     // 5. 36 AMBUSHING NASTY BIRDS tucked around blind 3D tunnel bends & vertical shafts (ZERO spawn LOS!)
     u32 placed_birds = 0;
-    for (u32 pass = 0; pass < 2u && placed_birds < 36u; ++pass) {
+    for (u32 pass = 0; pass < 3u && placed_birds < 36u; ++pass) {
         for (std::size_t idx = 0; idx < open_list.size() && placed_birds < 36u; ++idx) {
             std::size_t pick = (idx * 5u + lvl * 3u + pass * 11u) % open_list.size();
             const auto& c3 = open_list[pick];
-            if (c3.x == 3 && c3.y == 1 && c3.z >= 9) continue;  // Never in Spawn Airlock!
+            int sdx = c3.x - 3, sdy = c3.y - 1, sdz = c3.z - 10;
+            if ((sdx < 0 ? -sdx : sdx) + (sdy < 0 ? -sdy : sdy) + (sdz < 0 ? -sdz : sdz) <= 2) continue;  // Keep Spawn Airlock & entry corner free of instant LOS!
             if (c3.z == 5 || c3.z == 2 || (three_sky_keys && c3.x == 5 && c3.y == 2 && c3.z == 3)) continue;
             Vec3 bp = c_center(c3.x, c3.y, c3.z) + Vec3{rng.range_f32(-4.5f, 4.5f), rng.range_f32(-3.5f, 3.5f), rng.range_f32(-4.5f, 4.5f)};
             add_target(out, CastKind::NastyBird, bp, {rng.range_f32(-1, 1), rng.range_f32(-1, 1), rng.range_f32(-1, 1)}, 3.0f, 1.8f, armor_tier_for_level(lvl, static_cast<int>(placed_birds)));

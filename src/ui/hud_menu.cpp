@@ -1107,6 +1107,78 @@ void draw_hud_crosshair(UiBuilder& ui, const GameWorld& w) {
     const f32 pip_r = w.scope_has_target ? 0.0044f : 0.0034f;
     ui.dot(cx, cy, pip_r + 0.0022f, 0.02f, 0.02f, 0.04f, 0.94f);
     ui.dot(cx, cy, pip_r, locked_ok ? 0.96f : 1.00f, locked_ok ? 1.00f : 0.96f, locked_ok ? 0.45f : 0.92f, 1.00f);
+
+    // 6DoF subtle artificial-horizon roll ticks (always on) + Guide Pulse directional chevron (ONLY while pulse active!).
+    if (is_6dof && !w.level.is_pacman_secret) {
+        auto draw_seg = [&](f32 x0, f32 y0, f32 x1, f32 y1, f32 ht, f32 r, f32 g, f32 b, f32 a) {
+            f32 dx = (x1 - x0) * asp;
+            f32 dy = (y1 - y0);
+            f32 len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1e-5f) return;
+            f32 nx = (-dy / len) * (ht / asp);
+            f32 ny = ( dx / len) * ht;
+            ui.tri(x0 - nx, y0 - ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, r, g, b, a);
+            ui.tri(x0 - nx, y0 - ny, x1 + nx, y1 + ny, x0 + nx, y0 + ny, r, g, b, a);
+        };
+        Vec3 cam_r = w.curr_cam_rot.right();
+        Vec3 cam_u = w.curr_cam_rot.up();
+        Vec3 cam_f = w.curr_cam_rot.forward();
+        f32 ux =  cam_r.y;   // dot(world_up, cam_r)
+        f32 uy = -cam_u.y;   // screen Y points down -> -dot(world_up, cam_u)
+        f32 ulen = std::sqrt(ux * ux + uy * uy);
+        f32 h_alpha = clamp_val((0.92f - std::fabs(cam_f.y)) / 0.16f, 0.0f, 1.0f) * 0.76f;
+        if (ulen > 0.08f && h_alpha > 0.05f) {
+            ux /= ulen; uy /= ulen;
+            f32 hx = -uy, hy = ux;  // Horizon line perpendicular to world-up
+            for (f32 s : {-1.0f, 1.0f}) {
+                f32 ax = cx + (hx * s * 0.068f) / asp, ay = cy + hy * s * 0.068f;
+                f32 bx = cx + (hx * s * 0.098f) / asp, by = cy + hy * s * 0.098f;
+                f32 tx = bx + (ux * 0.011f) / asp,     ty = by + uy * 0.011f;
+                draw_seg(ax, ay, bx, by, 0.0032f, 0.02f, 0.03f, 0.05f, h_alpha);
+                draw_seg(bx, by, tx, ty, 0.0030f, 0.02f, 0.03f, 0.05f, h_alpha);
+                draw_seg(ax, ay, bx, by, 0.0017f, 0.78f, 0.96f, 1.00f, h_alpha);
+                draw_seg(bx, by, tx, ty, 0.0016f, 1.00f, 0.88f, 0.34f, h_alpha);
+            }
+            // Tiny gold "UP" pip so inverted roll (180 deg) reads immediately without auto-leveling!
+            f32 nx0 = cx + (ux * 0.066f) / asp, ny0 = cy + uy * 0.066f;
+            f32 nxl = cx + (ux * 0.056f - hx * 0.007f) / asp, nyl = cy + uy * 0.056f - hy * 0.007f;
+            f32 nxr = cx + (ux * 0.056f + hx * 0.007f) / asp, nyr = cy + uy * 0.056f + hy * 0.007f;
+            ui.tri(nx0, ny0, nxl, nyl, nxr, nyr, 1.00f, 0.88f, 0.30f, h_alpha);
+        }
+
+        if (w.guide_pulse_timer > 0.0f && w.guide_has_goal) {
+            Vec3 to_wp = w.guide_next_wp - w.curr_cam_pos;
+            f32 lx =  dot(to_wp, cam_r);
+            f32 ly = -dot(to_wp, cam_u);
+            f32 lz =  dot(to_wp, cam_f);
+            bool behind = (lz < 0.0f);
+            f32 sl = std::sqrt(lx * lx + ly * ly);
+            if (sl < 0.001f && behind) { lx = 0.0f; ly = 1.0f; sl = 1.0f; }
+            if (sl > 0.14f * max_val(std::fabs(lz), 1.0f) || behind) {
+                f32 dx = lx / sl, dy = ly / sl;
+                f32 px = -dy, py = dx;
+                f32 fade  = clamp_val(w.guide_pulse_timer / 1.5f, 0.0f, 1.0f);
+                f32 pulse = behind ? (0.48f + 0.52f * (0.5f + 0.5f * std::sin(w.sim_time * 12.0f))) : 1.0f;
+                f32 ga    = fade * pulse * 0.96f;
+                f32 gr = clamp_val(w.guide_color.x * 1.15f + 0.10f, 0.25f, 1.0f);
+                f32 gg = clamp_val(w.guide_color.y * 1.15f + 0.10f, 0.25f, 1.0f);
+                f32 gb = clamp_val(w.guide_color.z * 1.15f + 0.10f, 0.25f, 1.0f);
+                auto draw_chev = [&](f32 r_in, f32 len, f32 hw) {
+                    f32 tx = cx + (dx * (r_in + len)) / asp, ty = cy + dy * (r_in + len);
+                    f32 bx = cx + (dx * r_in) / asp,         by = cy + dy * r_in;
+                    f32 o = 0.0032f;
+                    ui.tri(cx + (dx * (r_in + len + o)) / asp, cy + dy * (r_in + len + o),
+                           cx + (dx * (r_in - o) - px * (hw + o)) / asp, cy + dy * (r_in - o) - py * (hw + o),
+                           cx + (dx * (r_in - o) + px * (hw + o)) / asp, cy + dy * (r_in - o) + py * (hw + o),
+                           0.02f, 0.02f, 0.04f, ga * 0.90f);
+                    ui.tri(tx, ty, bx - (px * hw) / asp, by - py * hw, bx + (px * hw) / asp, by + py * hw,
+                           gr, gg, gb, ga);
+                };
+                draw_chev(0.112f, 0.026f, 0.014f);
+                if (behind) draw_chev(0.142f, 0.018f, 0.011f);
+            }
+        }
+    }
     (void)th_o;
 }
 
@@ -2524,11 +2596,13 @@ void build_hud_and_menu_ui(
     const char* hdr_label,
     std::vector<UiVertex>& out_verts,
     const char* audio_label,
-    const char* pad_label) {
+    const char* pad_label,
+    const char* pad_diag) {
     out_verts.clear();
     UiBuilder ui{out_verts, max_val(aspect, 0.5f)};
 
-    const bool is_6dof = (world.level.mode == LevelMode::Flight6DoF);
+    const bool is_6dof      = (world.level.mode == LevelMode::Flight6DoF);
+    const bool has_real_pad = (pad_label && pad_label[0] && std::strcmp(pad_label, "TOUCH") != 0);
     char buf[192];
 
     // ==================== 0. OPENING BACKSTORY, SECRET CREDITS, BRIEFING, ULTRA-SECRET & ENDING ====================
@@ -2620,16 +2694,24 @@ void build_hud_and_menu_ui(
         std::snprintf(buf, sizeof(buf), "MAP PIECE FOUND! | SECRETS %u/%zu | [ ] NEXT LVL",
                       world.secrets_found_count(), world.level.secrets.size());
         ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.84f, 0.22f);
+    } else if (world.guide_has_goal) {
+        int px = 0, py = 0, pz = 0;
+        LevelData::dof6_cell_of(world.dof6.pos, px, py, pz);
+        int dd = world.guide_goal_deck - py;
+        char dstr[20];
+        if (dd > 0)      std::snprintf(dstr, sizeof(dstr), "UP %d DECK", dd);
+        else if (dd < 0) std::snprintf(dstr, sizeof(dstr), "DN %d DECK", -dd);
+        else             std::snprintf(dstr, sizeof(dstr), "SAME DECK");
+        std::snprintf(buf, sizeof(buf), "%s - %.0fM - %s %s",
+                      world.guide_label, world.guide_goal_dist, dstr, has_real_pad ? "[DPAD-UP]" : "[P]");
+        ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.019f, buf,
+                             clamp_val(world.guide_color.x * 1.20f + 0.26f, 0.38f, 1.0f),
+                             clamp_val(world.guide_color.y * 1.20f + 0.26f, 0.38f, 1.0f),
+                             clamp_val(world.guide_color.z * 1.20f + 0.26f, 0.38f, 1.0f));
     } else {
-        Vec3 to_mp = world.level.map_piece_pos - world.curr_cam_pos;
-        f32 dist   = length(to_mp);
-        Vec3 dir   = normalize_or(to_mp);
-        f32 side   = dot(dir, world.curr_cam_rot.right());
-        f32 fwd    = dot(dir, world.curr_cam_rot.forward());
-        const char* arrow = (fwd < 0.0f) ? "BEHIND" : (side < -0.25f ? "<<<" : (side > 0.25f ? ">>>" : "^"));
-        std::snprintf(buf, sizeof(buf), "MAP PIECE %.0fM %s | SECRETS %u/%zu",
-                      dist, arrow, world.secrets_found_count(), world.level.secrets.size());
-        ui.text_centered(0.51f, 0.017f, 0.020f, buf, 1.00f, 0.45f, 0.92f);
+        std::snprintf(buf, sizeof(buf), "6DOF FLIGHT | SECRETS %u/%zu | %s GUIDE",
+                      world.secrets_found_count(), world.level.secrets.size(), has_real_pad ? "[DPAD-UP]" : "[P]");
+        ui.text_centered_fit(0.51f, 0.017f, 0.39f, 0.019f, buf, 1.00f, 0.45f, 0.92f);
     }
 
     // Right FPS + Live 3D Resolution + HDR + Audio Backend + Live Gamepad Badge + Camera Mode + Menu Hint
@@ -3110,7 +3192,161 @@ void build_hud_and_menu_ui(
     }
 
     // ==================== 4B. CLASSIC DOOM EXPLORED-ONLY AUTOMAP OVERLAY ('M' TOGGLE) ====================
-    if (world.automap_open && !ui_state.menu_open) {
+    if (world.automap_open && !ui_state.menu_open && is_6dof && !world.level.is_pacman_secret) {
+        // 6DoF Per-Deck Slice Automap + 4-Deck Vertical Stack [D4][D3][D2][D1]!
+        const f32 mx0 = 0.695f, my0 = 0.074f, mw = 0.288f, mh = 0.420f;
+        int pcx = 0, pcy = 0, pcz = 0;
+        LevelData::dof6_cell_of(world.dof6.pos, pcx, pcy, pcz);
+        (void)pcx; (void)pcz;
+        const Vec3 dcol = dof6_deck_color(pcy);
+        ui.box_framed(mx0, my0, mw, mh, 0.003f, dcol.x, dcol.y, dcol.z, 0.96f, 0.02f, 0.04f, 0.09f, 0.92f);
+        std::snprintf(buf, sizeof(buf), "DECK %d/4 MAP [M]", pcy + 1);
+        ui.text_centered_fit(mx0 + mw * 0.5f, my0 + 0.010f, mw - 0.016f, 0.016f, buf,
+                             clamp_val(dcol.x + 0.20f, 0.3f, 1.0f),
+                             clamp_val(dcol.y + 0.20f, 0.3f, 1.0f),
+                             clamp_val(dcol.z + 0.20f, 0.3f, 1.0f));
+
+        constexpr int kNX = LevelData::kDof6X, kNY = LevelData::kDof6Y, kNZ = LevelData::kDof6Z;
+        const f32 stack_w = 0.038f;
+        const f32 stack_x = mx0 + mw - 0.012f - stack_w;
+        const f32 area_x  = mx0 + 0.012f, area_y = my0 + 0.038f;
+        const f32 area_w  = stack_x - area_x - 0.012f, area_h = mh - 0.070f;
+        const f32 asp     = max_val(aspect, 0.5f);
+        const f32 ch      = min_val(area_h / static_cast<f32>(kNZ), (area_w / static_cast<f32>(kNX)) * asp);
+        const f32 cw      = ch / asp;
+        const f32 gx0     = area_x + (area_w - cw * static_cast<f32>(kNX)) * 0.5f;
+        const f32 gy0     = area_y + (area_h - ch * static_cast<f32>(kNZ)) * 0.5f;
+        ui.quad(gx0 - 0.003f, gy0 - 0.003f, cw * kNX + 0.006f, ch * kNZ + 0.006f, 0.01f, 0.02f, 0.05f, 0.85f);
+
+        auto cell_exp = [&](int x, int y, int z) -> u8 {
+            if (!LevelData::dof6_in_bounds(x, y, z)) return 0u;
+            int i = LevelData::dof6_idx(x, y, z);
+            return world.level.dof6_open[i] ? world.dof6_explored[i] : 0u;
+        };
+        const f32 gap_y = 0.0022f, gap_x = gap_y / asp;
+
+        // Pass 1: Faintly ghosted explored open cells on adjacent decks (pcy - 1, pcy + 1).
+        for (int dy : {-1, 1}) {
+            int ny = pcy + dy;
+            if (ny < 0 || ny >= kNY) continue;
+            Vec3 gc = dof6_deck_color(ny);
+            for (int z = 0; z < kNZ; ++z) {
+                for (int x = 0; x < kNX; ++x) {
+                    if (cell_exp(x, ny, z) == 0u || cell_exp(x, pcy, z) > 0u) continue;
+                    f32 sx = gx0 + static_cast<f32>(x) * cw + gap_x * 1.4f;
+                    f32 sy = gy0 + static_cast<f32>(z) * ch + gap_y * 1.4f;
+                    ui.quad(sx, sy, cw - gap_x * 2.8f, ch - gap_y * 2.8f, gc.x, gc.y, gc.z, 0.16f);
+                }
+            }
+        }
+        // Pass 2: Bright explored open cells on current deck (connect seamlessly across open neighbors).
+        for (int z = 0; z < kNZ; ++z) {
+            for (int x = 0; x < kNX; ++x) {
+                u8 ev = cell_exp(x, pcy, z);
+                if (ev == 0u) continue;
+                f32 a  = (ev >= 2u) ? 0.62f : 0.36f;
+                f32 sx = gx0 + static_cast<f32>(x) * cw;
+                f32 sy = gy0 + static_cast<f32>(z) * ch;
+                f32 lx = cell_exp(x - 1, pcy, z) ? 0.0f : gap_x;
+                f32 rx = cell_exp(x + 1, pcy, z) ? 0.0f : gap_x;
+                f32 ty = cell_exp(x, pcy, z - 1) ? 0.0f : gap_y;
+                f32 by = cell_exp(x, pcy, z + 1) ? 0.0f : gap_y;
+                ui.quad(sx + lx, sy + ty, cw - lx - rx, ch - ty - by, dcol.x * 0.78f, dcol.y * 0.78f, dcol.z * 0.78f, a);
+                // Pass 3: UP (emerald ^) and DOWN (amber v) vertical shaft indicators!
+                bool has_up = (pcy + 1 < kNY) && world.level.dof6_open[LevelData::dof6_idx(x, pcy + 1, z)] != 0u;
+                bool has_dn = (pcy > 0)       && world.level.dof6_open[LevelData::dof6_idx(x, pcy - 1, z)] != 0u;
+                f32 mcx = sx + cw * 0.5f, mcy = sy + ch * 0.5f;
+                f32 tw = cw * (has_up && has_dn ? 0.20f : 0.28f);
+                f32 th = ch * 0.24f;
+                if (has_up) {
+                    f32 ux = mcx - (has_dn ? cw * 0.20f : 0.0f);
+                    ui.tri(ux, mcy - th, ux - tw, mcy + th * 0.8f, ux + tw, mcy + th * 0.8f, 0.18f, 1.00f, 0.66f, 0.98f);
+                }
+                if (has_dn) {
+                    f32 dx = mcx + (has_up ? cw * 0.20f : 0.0f);
+                    ui.tri(dx, mcy + th, dx - tw, mcy - th * 0.8f, dx + tw, mcy - th * 0.8f, 1.00f, 0.56f, 0.14f, 0.98f);
+                }
+            }
+        }
+        // Pass 4: Discovered locked door bars on current deck (and remember closed-door decks for stack dots).
+        bool deck_has_door[kNY] = {};
+        Vec3 deck_door_col[kNY]{};
+        for (std::size_t d = 0; d < world.level.locked_doors.size() && d < world.door_open_t.size(); ++d) {
+            if (world.door_open_t[d] >= 0.72f) continue;
+            const auto& ld = world.level.locked_doors[d];
+            Vec3 dc = (ld.closed_box.min + ld.closed_box.max) * 0.5f;
+            int dx = 0, dy = 0, dz = 0;
+            LevelData::dof6_cell_of(dc, dx, dy, dz);
+            bool seen = cell_exp(dx, dy, dz) > 0u || cell_exp(dx - 1, dy, dz) > 0u ||
+                        cell_exp(dx + 1, dy, dz) > 0u || cell_exp(dx, dy, dz - 1) > 0u ||
+                        cell_exp(dx, dy, dz + 1) > 0u;
+            if (!seen) continue;
+            Vec3 kc = key_color_rgb(ld.color);
+            deck_has_door[dy] = true;
+            deck_door_col[dy] = kc;
+            if (dy != pcy) continue;
+            bool z_thin = (ld.closed_box.max.x - ld.closed_box.min.x) > (ld.closed_box.max.z - ld.closed_box.min.z);
+            f32 sx = gx0 + static_cast<f32>(dx) * cw;
+            f32 sy = gy0 + static_cast<f32>(dz) * ch;
+            if (z_thin) ui.quad(sx + gap_x, sy + ch * 0.36f, cw - gap_x * 2.0f, ch * 0.28f, kc.x, kc.y, kc.z, 1.0f);
+            else        ui.quad(sx + cw * 0.36f, sy + gap_y, cw * 0.28f, ch - gap_y * 2.0f, kc.x, kc.y, kc.z, 1.0f);
+        }
+        // Pass 5: Guide Pulse breadcrumb dots on current deck (only while pulse active!).
+        auto to_d6 = [&](f32 wx, f32 wz, f32& ox, f32& oy) {
+            f32 fx = clamp_val(wx / LevelData::kDof6Cell + 3.5f, 0.0f, static_cast<f32>(kNX));
+            f32 fz = clamp_val(wz / LevelData::kDof6Cell + 5.5f, 0.0f, static_cast<f32>(kNZ));
+            ox = gx0 + fx * cw;
+            oy = gy0 + fz * ch;
+        };
+        if (world.guide_pulse_timer > 0.0f && world.guide_path.size() >= 2u) {
+            f32 fade = clamp_val(world.guide_pulse_timer / 1.5f, 0.0f, 1.0f);
+            for (std::size_t i = 1u; i < world.guide_path.size(); ++i) {
+                int wx = 0, wy = 0, wz = 0;
+                LevelData::dof6_cell_of(world.guide_path[i], wx, wy, wz);
+                (void)wx; (void)wz;
+                if (wy != pcy) continue;
+                f32 bx, by;
+                to_d6(world.guide_path[i].x, world.guide_path[i].z, bx, by);
+                ui.dot(bx, by, 0.0046f, world.guide_color.x, world.guide_color.y, world.guide_color.z, fade * 0.95f);
+            }
+        }
+        // Pass 6: Player position & facing indicator!
+        Vec3 pfwd = world.curr_cam_rot.forward();
+        f32 px, py, fx, fy;
+        to_d6(world.dof6.pos.x, world.dof6.pos.z, px, py);
+        to_d6(world.dof6.pos.x + pfwd.x * 14.0f, world.dof6.pos.z + pfwd.z * 14.0f, fx, fy);
+        ui.dot(fx, fy, 0.0046f, 1.0f, 0.96f, 0.30f, 1.0f);
+        ui.dot(px, py, 0.0076f, 1.0f, 1.0f, 1.0f, 1.0f);
+
+        // Pass 7: 4-Deck vertical stack [D4][D3][D2][D1] on the right edge!
+        const f32 pill_h = 0.044f, pill_gap = 0.012f;
+        const f32 stack_h = pill_h * 4.0f + pill_gap * 3.0f;
+        const f32 stack_y0 = area_y + (area_h - stack_h) * 0.5f;
+        for (int row = 0; row < kNY; ++row) {
+            int d = (kNY - 1) - row;  // Top = D4 (y=3), bottom = D1 (y=0)
+            f32 py0 = stack_y0 + static_cast<f32>(row) * (pill_h + pill_gap);
+            Vec3 sc = dof6_deck_color(d);
+            bool cur = (d == pcy);
+            ui.box_framed(stack_x, py0, stack_w, pill_h, cur ? 0.0026f : 0.0014f,
+                          cur ? 1.0f : sc.x * 0.65f, cur ? 1.0f : sc.y * 0.65f, cur ? 1.0f : sc.z * 0.65f, cur ? 1.0f : 0.65f,
+                          sc.x * (cur ? 0.62f : 0.20f), sc.y * (cur ? 0.62f : 0.20f), sc.z * (cur ? 0.62f : 0.20f), cur ? 0.95f : 0.72f);
+            char dlbl[4];
+            std::snprintf(dlbl, sizeof(dlbl), "D%d", d + 1);
+            ui.text_centered_fit(stack_x + stack_w * 0.5f, py0 + pill_h * 0.30f, stack_w - 0.006f, 0.015f, dlbl,
+                                 cur ? 1.0f : 0.78f, cur ? 1.0f : 0.84f, cur ? 1.0f : 0.90f);
+            if (deck_has_door[d]) {
+                ui.dot(stack_x + 0.005f, py0 + 0.008f, 0.0038f, deck_door_col[d].x, deck_door_col[d].y, deck_door_col[d].z, 0.98f);
+            }
+            if (world.guide_pulse_timer > 0.0f && world.guide_has_goal && world.guide_goal_deck == d) {
+                f32 pulse = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(world.sim_time * 10.0f));
+                ui.dot(stack_x + stack_w - 0.005f, py0 + pill_h - 0.008f, 0.0048f,
+                       world.guide_color.x, world.guide_color.y, world.guide_color.z, pulse);
+            }
+        }
+        ui.text_centered_fit(mx0 + mw * 0.5f, my0 + mh - 0.022f, mw - 0.016f, 0.0115f,
+                             has_real_pad ? "^:UP V:DN DPAD:GUIDE LB+RB:LVL" : "^:UP V:DN [P]:GUIDE [R]:LVL",
+                             0.78f, 0.90f, 1.0f);
+    } else if (world.automap_open && !ui_state.menu_open) {
         const f32 mx0 = 0.695f, my0 = 0.074f, mw = 0.288f, mh = 0.420f;
         ui.box_framed(mx0, my0, mw, mh, 0.003f, 0.96f, 0.76f, 0.22f, 0.95f, 0.02f, 0.04f, 0.09f, 0.90f);
         ui.text_centered(mx0 + mw * 0.5f, my0 + 0.010f, 0.016f,
@@ -3417,7 +3653,10 @@ void build_hud_and_menu_ui(
                                                       : "RETURN TO SOLO CAMPAIGN");
         std::snprintf(rows[13], sizeof(rows[13]), "<- BACK TO MAIN MENU");
     } else if (ui_state.page == MenuPage::Controls) {
-        std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", control_device_label(cfg.control_device));
+        const char* prof_lbl = (cfg.control_device == ControlDevice::KeyboardMouse && has_real_pad)
+                                   ? "KEYBOARD + PAD (AUTO)"
+                                   : control_device_label(cfg.control_device);
+        std::snprintf(rows[0],  sizeof(rows[0]),  "CONTROL PROFILE     : < %s >", prof_lbl);
         std::snprintf(rows[1],  sizeof(rows[1]),  "TOUCH HUD OVERLAY   : < %s >", cfg.touch_hud_overlay ? "ON" : "OFF");
         std::snprintf(rows[2],  sizeof(rows[2]),  "MOUSE SENSITIVITY   : < %.2fX >", cfg.mouse_sens_fps / 0.0022f);
         std::snprintf(rows[3],  sizeof(rows[3]),  "MOVE STICK SENS     : < %.2fX >", cfg.gamepad_move_sens);
@@ -3507,20 +3746,26 @@ void build_hud_and_menu_ui(
 
     // Bottom Menu Footer / Saved Status + Live STUN Public IP (PartyMatch) + Tiny Hidden "CDi" Easter Egg Crest!
     if (ui_state.saved_flash > 0.0f && ui_state.status_msg[0]) {
-        ui.text_centered_fit(0.49f, 0.835f, 0.56f, 0.022f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
+        ui.text_centered_fit(0.488f, (ui_state.page == MenuPage::Controls && pad_diag && pad_diag[0]) ? 0.827f : 0.835f,
+                             0.56f, 0.020f, ui_state.status_msg, 0.24f, 1.00f, 0.54f);
     } else if (ui_state.page == MenuPage::PartyMatch) {
         std::snprintf(buf, sizeof(buf), "YOUR INTERNET IP (STUN): %s  |  LAN: %zu  |  TAB: SCOREBOARD  |  --dedicated FOR CLOUD",
                       world.party.public_str, world.party.lan_servers.size());
         ui.text_centered_fit(0.49f, 0.838f, 0.58f, 0.015f, buf, 0.36f, 0.96f, 1.00f);
     } else if (ui_state.page == MenuPage::Controls) {
+        const f32 ly1 = (pad_diag && pad_diag[0]) ? 0.829f : 0.838f;
         if (pad_label && pad_label[0]) {
-            std::snprintf(buf, sizeof(buf), "DETECTED PAD: %s  |  RT:FIRE  LT:SCOPE  LB/RB:GUN  A:JUMP  B:CROUCH  START:MENU", pad_label);
-            ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, buf, 0.28f, 1.00f, 0.62f);
+            std::snprintf(buf, sizeof(buf), "DETECTED PAD: %s  |  RT:FIRE  LT:SCOPE  LB+RB:LVL  DPAD-UP:GUIDE  START:MENU", pad_label);
+            ui.text_centered_fit(0.488f, ly1, 0.562f, 0.014f, buf, 0.28f, 1.00f, 0.62f);
         } else {
-            ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.015f, "NO CONTROLLER DETECTED YET - SWITCH TO GAMEPAD MODE & MOVE ANY STICK!", 1.00f, 0.80f, 0.30f);
+            ui.text_centered_fit(0.488f, ly1, 0.562f, 0.014f, "NO CONTROLLER DETECTED YET - SWITCH TO GAMEPAD MODE & MOVE ANY STICK!", 1.00f, 0.80f, 0.30f);
         }
     } else {
         ui.text_centered_fit(0.49f, 0.838f, 0.56f, 0.016f, "ARROWS / WHEEL / GAMEPAD: NAVIGATE  |  LEFT/RIGHT: CHANGE  |  ENTER/A: SELECT  |  ESC/B: BACK", 0.76f, 0.86f, 0.96f);
+    }
+    if (ui_state.page == MenuPage::Controls && pad_diag && pad_diag[0]) {
+        std::snprintf(buf, sizeof(buf), "DIAG: %s", pad_diag);
+        ui.text_centered_fit(0.488f, 0.855f, 0.562f, 0.012f, buf, 0.62f, 0.90f, 1.00f);
     }
     ui.box_framed(0.778f, 0.840f, 0.052f, 0.036f, 0.0018f, 0.82f, 0.68f, 0.24f, 0.52f, 0.07f, 0.10f, 0.20f, 0.65f);
     ui.text_centered_fit(0.804f, 0.850f, 0.044f, 0.013f, "CDi", 0.92f, 0.80f, 0.36f, 0.72f);

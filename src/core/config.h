@@ -5,10 +5,10 @@
 namespace cd {
 
 enum class DifficultyLevel : u8 {
-    CozyCocoa     = 0,  // Easy      (Treat Jar Invincibility = 20s, 0.65x nibbles)
-    FestiveBaker  = 1,  // Normal    (Treat Jar Invincibility = 15s, 1.00x nibbles)
-    BlizzardBlitz = 2,  // Hard      (Treat Jar Invincibility = 10s, 1.35x nibbles)
-    SantasOven    = 3,  // Nightmare (Treat Jar Invincibility =  6s, 1.75x nibbles)
+    CozyCocoa     = 0,  // Easy      (Treat Jar Invincibility = 20s, 0.85x nibbles)
+    FestiveBaker  = 1,  // Normal    (Treat Jar Invincibility = 15s, 1.25x nibbles)
+    BlizzardBlitz = 2,  // Hard      (Treat Jar Invincibility = 10s, 1.65x nibbles)
+    SantasOven    = 3,  // Nightmare (Treat Jar Invincibility =  6s, 2.15x nibbles)
 };
 
 enum class ControlDevice : u8 {

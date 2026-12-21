@@ -368,6 +368,23 @@ struct GameWorld {
     f32 map_min_z = -200.0f, map_max_z = 130.0f;
     u8  map_explored[kMapFogDim * kMapFogDim] = {};
 
+    // 6DoF 3D per-cell fog-of-war (0=unseen, 1=peeked same-deck neighbor, 2=visited; never leaks across decks!).
+    u8 dof6_explored[LevelData::kDof6X * LevelData::kDof6Y * LevelData::kDof6Z] = {};
+
+    // 6DoF On-Demand & Auto-Lost 3D Guide Pulse ([P] / D-Pad Up, or quiet auto-pulse after 18s without a new cell).
+    f32               guide_pulse_timer = 0.0f;
+    f32               guide_lost_timer  = 0.0f;
+    i32               guide_last_cell   = -1;
+    u8                guide_last_keys   = 0u;
+    u8                guide_last_doors  = 0u;
+    i32               guide_goal_deck   = -1;
+    bool              guide_has_goal    = false;
+    f32               guide_goal_dist   = 0.0f;
+    Vec3              guide_color       = {1.0f, 0.25f, 0.35f};
+    Vec3              guide_next_wp     = {};
+    char              guide_label[24]   = {};
+    std::vector<Vec3> guide_path;
+
     // M5 Game Feel: Gamepad Rumble/Haptics, Crisp Crosshair Hit-Markers & Joy Combo Streaks!
     f32  rumble_low       = 0.0f;
     f32  rumble_high      = 0.0f;
@@ -433,6 +450,10 @@ struct GameWorld {
     void reveal_automap_around(f32 wx, f32 wz, f32 radius);
     bool is_automap_explored(f32 wx, f32 wz) const;
     bool is_automap_box_explored(f32 x0, f32 z0, f32 x1, f32 z1) const;
+    bool reveal_dof6_around(const Vec3& pos);
+    void reset_dof6_guide();
+    void update_dof6_guide(bool trigger_pulse, bool play_sfx);
+    void trigger_dof6_guide_pulse();
     bool has_key(KeyColor kc) const { return (keys_owned_mask & (1u << static_cast<u8>(kc))) != 0u; }
     bool has_weapon(WeaponSlot w) const { return (weapons_owned_mask & (1u << static_cast<u8>(w))) != 0u; }
     u32  belt_slot_amount(BeltSlot slot) const;

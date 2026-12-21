@@ -203,8 +203,8 @@ jobs:
             <key>CFBundleName</key><string>Christmas Dreams</string>
             <key>CFBundleDisplayName</key><string>Christmas Dreams</string>
             <key>CFBundleIdentifier</key><string>com.cdinteractive.christmasdreams</string>
-            <key>CFBundleVersion</key><string>1.0.11</string>
-            <key>CFBundleShortVersionString</key><string>1.0.11</string>
+            <key>CFBundleVersion</key><string>1.0.12</string>
+            <key>CFBundleShortVersionString</key><string>1.0.12</string>
             <key>CFBundleExecutable</key><string>ChristmasDreams</string>
             <key>CFBundleIconFile</key><string>ChristmasDreams</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -438,7 +438,10 @@ jobs:
           * **Linux / Steam Deck x64 (Native Vulkan 1.2 + X11 + ALSA 48kHz + Steam Deck / Gamepad):** \`ChristmasDreams-linux-steamdeck-x64.tar.gz\` (**$LIN_KB**)
           * **Android arm64-v8a (NativeActivity Vulkan 1.2 + AAudio + API 36 + 16 KB Aligned):** \`ChristmasDreams-android-arm64.apk\` (**$AND_KB** sideload) • \`ChristmasDreams-android-arm64.aab\` (**$AAB_KB** Google Play App Bundle!)
 
-          **Highlights (v1.0.11 — Converted Allies No Longer Shoot):**
+          **Highlights (v1.0.12 — ROG Xbox Ally Gamepad Lock, 6DoF 3D Navigation & Raised Difficulty):**
+          * **ROG Xbox Ally / Win32 4-Layer Gamepad Stack:** Fixed dead or noisy \`XI14 P1\` slots hijacking focus back from a live pad by requiring a real normalized quantized control change or digital press to earn \`ever_live\` across all four backends (\`XInput\`, \`WGI\`, \`Raw Input HID\`, \`WinMM\`), with \`(IDLE)\` tagging on unverified slots. Added \`xinput9_1_0.dll\` fallback when no primary XInput slot is live, subscribed to \`Windows.Gaming.Input\` \`GamepadAdded\`/\`GamepadRemoved\` using an agile handler, added dynamic \`Raw Input HID\` (\`hid.dll\`) parsing for Gamepad/Joystick devices, switched WinMM to unconditional 16-slot polling with cached caps, updated **Config → Controls** to show \`KEYBOARD + PAD (AUTO)\`, and added a live 1-line \`DIAG:\` readout.
+          * **6DoF 3D Navigation & Visual Overhaul (\`L3\`, \`L5\`, \`L8\`):** Tightened Band 0/1 mazes while keeping all 36 birds and the spawn-airlock corner clear; gave all 4 decks distinct high-contrast colors & materials (Sapphire Ice/Enamel, Mint Enamel/Ice, Warm Gold Gingerbread, Royal Magenta Velvet); boosted snow-floor vs. dark-ceiling contrast; added emerald **UP** vs. amber **DOWN** shaft double-halos, \`10.6 m\` glowing iris-door torus frames, dual key halos, and reverse-BFS subway-style colored door guide stripes; replaced the flat 2D map with a non-leaking **per-deck 3D slice automap** + \`[D4–D1]\` stack; added an **on-demand & auto-lost 3D Guide Pulse** (\`P\` / \`D-Pad Up\`, or quiet auto-pulse after \`18 s\` without entering a new cell); and added subtle rotated artificial-horizon roll ticks plus \`LB + RB\` (or \`R\`) quick-level.
+          * **Raised Enemy Difficulty & Aggression:** Boosted aggro multipliers (\`0.86 / 1.22 / 1.46 / 1.70\`), damage scaling (\`0.85 / 1.25 / 1.65 / 2.15\`), active attacker squad caps (\`3 / 5 / 7 / 10\`), sight and vertical ranges (especially in 6DoF), pursuit duration, loud-weapon alert radii, chase speeds, and attack/windup cadence across all 4 tiers while preserving quiet-Flute stealth, Treat Jar durations, and zero instant spawn rushes.
           * **Peaceful Converted Allies:** Befriended enemies now celebrate and follow gently without firing \`AllySparkle\` bolts (so bolts no longer zip past you from behind or wake dormant guards/hit barrels). Any in-flight hostile projectiles from a newly converted enemy are also immediately cleared and hidden, while classic *Doom*-style cross-species infighting between unconverted enemies remains active.
           * **Ultra-Secret Pac-Man (\`L11\`) & HUD Fixes:** Fixed missing maze walls when entering Pac-Man during an active Piñata Party (resets Piñata state before rebuilding colliders and guards Piñata/Earthquake inside \`L11\`), cleared residual FX/buff timers on entry, restored the player's prior automap toggle and one-per-level Piñata flag on return, removed the bogus Santa boss bar/audio for the Pac-Man Santa chaser, fitted top banners/meters clear of the open automap, and updated the splash subtitle.
           * **5-Seed × 10-Level Key-Reachability Audit (\`50/50\` Replay Pass!):** Flushed the themed FPS skybridge at \`y = 4.40 m\`, repositioned \`tp1\`/\`tp2\`, moved L9's secret portal off the Gold Key, tuned L1's D6 jump pad, offset Piñata switches off walls/centerlines, preserved collected keys when returning from Pac-Man to the same map/seed, and added permanent 5-seed input-only replays (\`tests/campaign_routes.h\`).
@@ -460,7 +463,7 @@ jobs:
           * **Real 16-Player Internet & LAN Cross-Play PartyMatch (M2):** Play over the Internet via **RFC-5389 STUN + UDP NAT Hole-Punching**, auto-discovered **LAN**, or built-in \`--dedicated\` cloud server mode (\`< 15 KB/s\` at 16 players, up to 15 AI bots)!
           * **Sealed Exit Sanctums, L1–L10 Key Chains, Dev Mode Gate & 6-Scene Cartoon Ending:** Roofed Sealed Exit Sanctums, **Gingerbread Man Flying on Santa's Reindeer** finale scene, and **"Special Thanks to: Arturo Garza"**!
 
-          **Controls:** \`G\`/\`F\`/\`H\` (Duke-3D Utility Belt: Next / Use / Sip Milk) • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`Q\`/\`E\` 6DoF Roll • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1P/3P Cam • \`M\` Automap • \`Tab\` Scoreboard • \`Esc\` Config
+          **Controls:** \`G\`/\`F\`/\`H\` (Duke-3D Utility Belt: Next / Use / Sip Milk) • \`Scroll Wheel\` / \`1–5\` / \`LB–RB\` Weapons • \`LMB\` / \`RT\` Fire • \`RMB\` / \`LT\` / \`Z\` Sniper Scope • \`Q\`/\`E\` 6DoF Roll • \`R\` / \`LB+RB\` Level Horizon • \`P\` / \`D-Pad Up\` 6DoF Guide Pulse • \`F11\` Fullscreen • \`J\` Bubble Jetpack • \`V\` 1P/3P Cam • \`M\` Automap • \`Tab\` Scoreboard • \`Esc\` Config
           EOF
           )
           EXISTS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq 'map(select(.tagName == "latest")) | length')

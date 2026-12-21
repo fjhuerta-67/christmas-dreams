@@ -110,7 +110,7 @@ void poll_macos_gamepad(cd::PlatformInputState& input) {
         if (e_start) input.menu_ev.toggle_menu = true;
         if (e_a)     input.menu_ev.nav_enter   = true;
         if (e_b)     input.menu_ev.nav_back    = true;
-        if (e_du)    { input.menu_ev.nav_up    = true; input.req_fx_toggle = 8u; }
+        if (e_du)    { input.menu_ev.nav_up    = true; input.req_guide_ping = true; input.req_fx_toggle = 8u; }
         if (e_dd)    { input.menu_ev.nav_down  = true; input.req_belt_use  = true; }
         if (e_dl)    { input.menu_ev.nav_left  = true; input.req_belt_cycle -= 1; }
         if (e_dr)    { input.menu_ev.nav_right = true; input.req_belt_cycle += 1; }
@@ -246,6 +246,7 @@ void mac_set_key(unsigned short code, bool down, bool is_repeat) {
         case 0x67: g_input->req_toggle_fullscreen = true; break;  // F11 -> Toggle Native Metal Fullscreen!
         case 0x6F: g_input->req_secret_credits    = true; break;  // F12 -> Hidden CDInteractive Credits!
         case 0x2E: g_input->req_toggle_map        = true; break;  // M -> Toggle Doom Automap!
+        case 0x23: g_input->req_guide_ping        = true; break;  // P -> 6DoF 3D Guide Pulse!
         case 0x09: g_input->req_toggle_camera     = true; break;  // V -> Toggle 1st-Person <-> 3rd-Person!
         case 0x06: g_input->req_zoom_cycle        = true; break;  // Z -> Cycle Sniper Scope Zoom (2.5x / 5x)!
         case 0x05: g_input->req_belt_cycle       += 1;    break;  // G -> Cycle Duke-3D Utility Belt!
@@ -558,6 +559,7 @@ void platform_poll_events(PlatformWindow& win, PlatformInputState& input) {
     input.req_level_step   = 0;
     input.req_fx_toggle    = 0;
     input.req_toggle_map        = false;
+    input.req_guide_ping        = false;
     input.req_toggle_camera     = false;
     input.req_toggle_fullscreen = false;
     input.req_ending_video      = false;
